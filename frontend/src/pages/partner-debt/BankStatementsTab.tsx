@@ -102,6 +102,8 @@ export function BankStatementsTab({
     try {
       const res = await api.partnerDebtBankTransactions({
         statement_id: statementId ?? undefined,
+        from_date: statementId === null ? fromDate || undefined : undefined,
+        to_date: statementId === null ? toDate || undefined : undefined,
         unmapped_only: unmappedOnly,
         category: category || undefined,
         q: q.trim() || undefined,
@@ -115,7 +117,11 @@ export function BankStatementsTab({
     } finally {
       setLoading(false);
     }
-  }, [statementId, unmappedOnly, category, q, offset, onNotify]);
+  }, [statementId, fromDate, toDate, unmappedOnly, category, q, offset, onNotify]);
+
+  useEffect(() => {
+    setOffset(0);
+  }, [fromDate, toDate]);
 
   useEffect(() => {
     loadStatementsAndPartners();
@@ -1093,7 +1099,15 @@ export function BankStatementsTab({
         );
       })()}
 
-      <SectionCard title={`Sổ Giao dịch Ngân hàng (${totalTxs} dòng)`} icon="coins" padding="flush">
+      <SectionCard
+        title={
+          statementId === null && fromDate && toDate
+            ? `Sổ Giao dịch Ngân hàng (${totalTxs} dòng · ${fmtDateVn(fromDate)} – ${fmtDateVn(toDate)})`
+            : `Sổ Giao dịch Ngân hàng (${totalTxs} dòng)`
+        }
+        icon="coins"
+        padding="flush"
+      >
         <div className="ui-pad-3">
           <FilterBar
             search={{

@@ -1,6 +1,7 @@
 """Nghiep vu theo doi va doi chieu cong no doi tac (TK 131 / TK 331) anh xa theo MST."""
 from __future__ import annotations
 
+import html
 import io
 import logging
 import re
@@ -46,6 +47,11 @@ logger = logging.getLogger(__name__)
 
 INUT_MST = "4401053694"
 TECHCOMBANK_MST = "0100230800"
+VIETCOMBANK_MST_PREFIX = "0100112437"
+
+
+def _is_bank_fee_mst(mst_norm: str) -> bool:
+    return bool(mst_norm) and (mst_norm == TECHCOMBANK_MST or mst_norm.startswith(VIETCOMBANK_MST_PREFIX))
 _TPL_DIR = Path(__file__).parent / "templates_bbbg"
 
 _PDF_ENV = Environment(
@@ -63,12 +69,19 @@ _LEGAL_STOPWORDS = (
     "cong ty tnhh thuong mai dich vu ky thuat",
     "cong ty tnhh thuong mai va dich vu",
     "cong ty tnhh thuong mai dich vu",
+    "cty tnhh thuong mai dich vu",
+    "cong ty tnhh tm dv",
+    "cty tnhh tm dv",
+    "cong ty tnhh tmdv",
+    "cty tnhh tmdv",
     "cong ty tnhh thuong mai",
     "cong ty tnhh mot thanh vien",
     "cong ty tnhh mtv",
     "cong ty co phan",
+    "cong ty cp",
     "cong ty tnhh",
     "cty co phan",
+    "cty cp",
     "cty tnhh",
     "ho kinh doanh",
     "joint stock company",
@@ -150,6 +163,64 @@ def strip_legal_prefix(name_norm: str) -> str:
     for prefix in _LEGAL_STOPWORDS:
         s = re.sub(rf"(?<![a-z0-9]){re.escape(prefix)}(?![a-z0-9])", " ", s)
     return re.sub(r"\s+", " ", s).strip()
+
+
+_CANON_ABBREV_RULES: tuple[tuple[str, str], ...] = (
+    (r"\bctcp\b", "cong ty co phan"),
+    (r"\bcty\b", "cong ty"),
+    (r"^ct\b", "cong ty"),
+    (r"\bcp\b", "co phan"),
+    (r"\btmdv\b", "thuong mai dich vu"),
+    (r"\btbi\b", "thiet bi"),
+    (r"\bvn\b", "viet nam"),
+    (r"\bqc\b", "quang cao"),
+    (r"\bsx\b", "san xuat"),
+    (r"\bxd\b", "xay dung"),
+    (r"\bvt\b", "vien thong"),
+    (r"\bkt\b", "ky thuat"),
+    (r"\bdt\b", "dau tu"),
+    (r"\bpt\b", "phat trien"),
+    (r"\bcn\b", "cong nghe"),
+    (r"\btdh\b", "tu dong hoa"),
+    (r"\bmtv\b", "mot thanh vien"),
+    (r"\bhkd\b", "ho kinh doanh"),
+    (r"\btm\b", "thuong mai"),
+    (r"\bdv\b", "dich vu"),
+    (r"\bdich vu th\b", "dich vu tin hoc"),
+)
+
+_GENERIC_MATCH_STOPWORDS: frozenset[str] = frozenset({
+    "cong", "ty", "cty", "ct", "co", "phan", "cp", "ctcp", "tnhh", "tm", "dv", "tmdv",
+    "thuong", "mai", "dich", "vu", "va", "viet", "nam", "vn", "company", "limited", "ltd",
+    "jsc", "international", "service", "trading", "development", "group", "tech", "technology",
+    "nghe", "dau", "tu", "phat", "trien", "ky", "thuat", "san", "xuat", "xay", "dung",
+    "chuyen", "khoan", "tien", "thanh", "toan", "mua", "hang", "ban", "inut", "cho", "cua",
+    "don", "hd", "hoa", "so", "ngay", "thang", "theo", "hop", "dong", "bo", "the", "qua",
+    "tai", "and", "for", "the", "of", "in",
+})
+
+
+def canonicalize_company_name(text: str | None) -> tuple[str, str]:
+    """Chuan hoa ten doanh nghiep khong dau va mo rong viet tat ngan hang (CP, TMDV, TBI, VN, &amp;)."""
+    raw = html.unescape(text or "")
+    if not raw.strip():
+        return "", ""
+    # Collapse single-letter tight ampersands like T&T -> TT, then expand remaining '&' -> ' va '
+    pre = re.sub(r"\b([A-Za-z])&([A-Za-z])\b", r"\1\2", raw)
+    pre = pre.replace("&", " va ")
+    s = normalize_text(pre)
+    for pat, repl in _CANON_ABBREV_RULES:
+        s = re.sub(pat, repl, s)
+    canon = re.sub(r"\s+", " ", s).strip()
+    canon_nova = re.sub(r"\s+", " ", re.sub(r"\bva\b", "", canon)).strip()
+    return canon, canon_nova
+
+
+def _extract_distinctive_tokens(text: str | None) -> set[str]:
+    raw = html.unescape(text or "")
+    pre = re.sub(r"\b([A-Za-z])&([A-Za-z])\b", r"\1\2", raw)
+    norm = normalize_text(pre)
+    return {t for t in norm.split() if len(t) >= 2 and t not in _GENERIC_MATCH_STOPWORDS}
 
 
 def _format_date_vn(iso_date: str) -> str:
@@ -445,6 +516,7 @@ def _classify_non_partner(
     tx: BankTransaction,
     piecework_contracts: list[PieceworkContract] | None = None,
     bounced_wire_refs: dict[str, tuple[int, str]] | None = None,
+    mistaken_credit_ids: dict[int, str] | None = None,
 ) -> tuple[str, str] | None:
     """Tra ve (category, reason) neu la giao dich noi bo/ngan hang/luong/HD khoan/the/thue."""
     ref = (tx.reference_number or "").upper()
@@ -483,6 +555,9 @@ def _classify_non_partner(
         and bounced_wire_refs[ref][0] == tx.debit_amount
     ):
         return "internal_transfer", f"Lệnh CK gốc bị hoàn trả (đối ứng {bounced_wire_refs[ref][1]})"
+
+    if tx.credit_amount > 0 and mistaken_credit_ids and tx.id in mistaken_credit_ids:
+        return "internal_transfer", f"Khoản chuyển nhầm vào TK đã hoàn trả (đối ứng {mistaken_credit_ids[tx.id]})"
 
     if (
         "nttq+" in (tx.description or "").lower()
@@ -657,6 +732,66 @@ def _match_invoice_ref_mst(
     return None
 
 
+def _match_invoice_amount_date_mst(
+    tx: BankTransaction,
+    profiles: dict[str, PartnerProfile],
+    valid_sales: list[IhoadonInvoice],
+    valid_purchs: list[InvPurchase],
+) -> tuple[str, str] | None:
+    """Khop doi tac nho so tien & ngay hoa don (±3 ngay) kem trung tu khoa thuong hieu/ten rieng."""
+    try:
+        tx_dt = date.fromisoformat(tx.txn_date)
+    except ValueError:
+        return None
+
+    cp_tokens = _extract_distinctive_tokens(tx.counterparty_name)
+    tx_tokens = cp_tokens if cp_tokens else _extract_distinctive_tokens(f"{tx.counterparty_name} {tx.description}")
+    if not tx_tokens:
+        return None
+
+    matched_hits: list[tuple[str, str, str]] = []
+    if tx.debit_amount > 0:
+        amt = int(tx.debit_amount)
+        for p in valid_purchs:
+            if int(round(p.tong_tien or 0)) != amt or not p.ngay:
+                continue
+            mst = normalize_mst(p.mst_ban)
+            if not mst or mst not in profiles:
+                continue
+            try:
+                inv_dt = date.fromisoformat(p.ngay)
+            except ValueError:
+                continue
+            if abs((tx_dt - inv_dt).days) > 3:
+                continue
+            prof_tokens = _extract_distinctive_tokens(profiles[mst].name)
+            if prof_tokens & tx_tokens:
+                matched_hits.append((mst, str(p.so_hd or ""), p.ngay))
+    elif tx.credit_amount > 0:
+        amt = int(tx.credit_amount)
+        for s in valid_sales:
+            if int(round(s.total_payment or 0)) != amt or not s.invoice_date:
+                continue
+            mst = s.buyer_tax_code_norm or ""
+            if not mst or mst not in profiles:
+                continue
+            try:
+                inv_dt = date.fromisoformat(s.invoice_date)
+            except ValueError:
+                continue
+            if abs((tx_dt - inv_dt).days) > 3:
+                continue
+            prof_tokens = _extract_distinctive_tokens(profiles[mst].name)
+            if prof_tokens & tx_tokens:
+                matched_hits.append((mst, str(s.invoice_number or ""), s.invoice_date))
+
+    unique_msts = {h[0] for h in matched_hits}
+    if len(unique_msts) == 1:
+        mst, inv_no, inv_dt_str = matched_hits[0]
+        return mst, f"Khớp HĐ #{inv_no} ({_format_date_vn(inv_dt_str)}) & số tiền"
+    return None
+
+
 def _resolve_partner_category(tx: BankTransaction, profile: PartnerProfile | None) -> str:
     desc_norm = normalize_text(tx.description)
     is_cust = profile.is_customer if profile else False
@@ -689,24 +824,39 @@ def classify_and_map_transactions(db: Session, force_rematch: bool = False) -> d
         reverse=True,
     )
 
-    # Precompute full normalized name and core name for prefix/fuzzy matching (handles 30-char TCB truncation)
+    # Precompute full normalized name, core name, and canonical expanded name across all profiles
     profile_norms: list[tuple[str, str, str]] = []
+    profile_canons: list[tuple[str, str, str]] = []
+    canon_by_exact: dict[str, list[str]] = {}
+    canon_nova_by_exact: dict[str, list[str]] = {}
     for mst, p in profiles.items():
         full_n = normalize_text(p.name)
         core_n = strip_legal_prefix(p.name)
         profile_norms.append((mst, full_n, core_n))
+        canon, canon_nova = canonicalize_company_name(p.name)
+        if canon:
+            canon_by_exact.setdefault(canon, []).append(mst)
+        if canon_nova:
+            canon_nova_by_exact.setdefault(canon_nova, []).append(mst)
+        profile_canons.append((mst, canon, canon_nova))
     profile_norms.sort(key=lambda x: len(x[2]), reverse=True)
 
+    valid_sales: list[IhoadonInvoice] = []
     sale_by_num: dict[str, list[IhoadonInvoice]] = {}
     for s in db.scalars(select(IhoadonInvoice)):
-        if _is_valid_sale_invoice(s) and s.invoice_number:
-            sale_by_num.setdefault(str(int(s.invoice_number)) if s.invoice_number.isdigit() else s.invoice_number.strip(), []).append(s)
+        if _is_valid_sale_invoice(s):
+            valid_sales.append(s)
+            if s.invoice_number:
+                sale_by_num.setdefault(str(int(s.invoice_number)) if s.invoice_number.isdigit() else s.invoice_number.strip(), []).append(s)
 
+    valid_purchs: list[InvPurchase] = []
     purch_by_num: dict[str, list[InvPurchase]] = {}
     for p in db.scalars(select(InvPurchase)):
-        if _is_valid_purchase_invoice(p) and p.so_hd:
-            key = str(int(p.so_hd)) if p.so_hd.isdigit() else p.so_hd.strip()
-            purch_by_num.setdefault(key, []).append(p)
+        if _is_valid_purchase_invoice(p):
+            valid_purchs.append(p)
+            if p.so_hd:
+                key = str(int(p.so_hd)) if p.so_hd.isdigit() else p.so_hd.strip()
+                purch_by_num.setdefault(key, []).append(p)
 
     piecework_contracts = [
         c
@@ -726,6 +876,54 @@ def classify_and_map_transactions(db: Session, force_rematch: bool = False) -> d
                 if orig_ref != own_ref:
                     bounced_wire_refs[orig_ref] = (int(row.credit_amount), own_ref)
 
+    # Pair inbound mistaken transfers against outbound "hoan tra ... chuyen khoan nham" refunds
+    mistaken_credit_ids: dict[int, str] = {}
+    for rd in all_txs:
+        if rd.debit_amount <= 0:
+            continue
+        rd_desc = normalize_text(rd.description)
+        if "hoan tra giao dich chuyen khoan nham" not in rd_desc and "tra tien chuyen nham" not in rd_desc:
+            continue
+        try:
+            rd_dt = date.fromisoformat(rd.txn_date)
+        except ValueError:
+            continue
+        rd_amt = int(rd.debit_amount)
+        rd_acct = re.sub(r"\s+", "", rd.counterparty_account or "")
+        rd_cp_raw = (rd.counterparty_name or "").upper()
+        rd_tokens = _extract_distinctive_tokens(rd.counterparty_name)
+        rd_ref = rd.reference_number or f"#{rd.id}"
+
+        tier1_hits: list[BankTransaction] = []
+        tier1b_hits: list[BankTransaction] = []
+        tier2_hits: list[BankTransaction] = []
+        for cr in all_txs:
+            if cr.credit_amount != rd_amt or cr.id in mistaken_credit_ids:
+                continue
+            if cr.mapping_source == "manual" and not force_rematch:
+                continue
+            try:
+                cr_dt = date.fromisoformat(cr.txn_date)
+            except ValueError:
+                continue
+            days = (rd_dt - cr_dt).days
+            if days < 0 or days > 3:
+                continue
+            cr_acct = re.sub(r"\s+", "", cr.counterparty_account or "")
+            if cr_acct and len(cr_acct) >= 6 and (cr_acct == rd_acct or cr_acct in rd_cp_raw):
+                tier1_hits.append(cr)
+            elif rd_tokens and (_extract_distinctive_tokens(cr.counterparty_name) & rd_tokens):
+                tier1b_hits.append(cr)
+            elif days == 0 and not (cr.counterparty_name or "").strip():
+                tier2_hits.append(cr)
+
+        if len(tier1_hits) == 1:
+            mistaken_credit_ids[tier1_hits[0].id] = rd_ref
+        elif not tier1_hits and len(tier1b_hits) == 1:
+            mistaken_credit_ids[tier1b_hits[0].id] = rd_ref
+        elif not tier1_hits and not tier1b_hits and len(tier2_hits) == 1:
+            mistaken_credit_ids[tier2_hits[0].id] = rd_ref
+
     stats = {"processed": 0, "mapped": 0, "non_partner": 0, "unmapped": 0, "skipped_manual": 0}
     for tx in all_txs:
         if tx.mapping_source == "manual" and not force_rematch:
@@ -733,7 +931,12 @@ def classify_and_map_transactions(db: Session, force_rematch: bool = False) -> d
             continue
         stats["processed"] += 1
 
-        non_p = _classify_non_partner(tx, piecework_contracts, bounced_wire_refs=bounced_wire_refs)
+        non_p = _classify_non_partner(
+            tx,
+            piecework_contracts,
+            bounced_wire_refs=bounced_wire_refs,
+            mistaken_credit_ids=mistaken_credit_ids,
+        )
         if non_p is not None:
             tx.category, tx.mapping_reason = non_p
             tx.partner_mst_norm = ""
@@ -769,7 +972,29 @@ def classify_and_map_transactions(db: Session, force_rematch: bool = False) -> d
                     src, conf, reason = "name_alias", 0.95, f"Khớp từ khóa tên TK '{kw}'"
                     break
 
-        # 4. Prefix / core match on counterparty_name (handles 30-char bank truncation)
+        # 4A. Canonical Vietnamese company name match (expands CP/CTCP/TMDV/TBI/VN while preserving TNHH vs CP)
+        if not matched_mst and cp_name_norm:
+            cp_canon, cp_canon_nova = canonicalize_company_name(tx.counterparty_name)
+            if len(cp_canon) >= 8:
+                exact_canon = canon_by_exact.get(cp_canon, [])
+                if len(exact_canon) == 1:
+                    matched_mst = exact_canon[0]
+                    src, conf, reason = "name_canonical", 0.96, f"Khớp chuẩn hóa tên DN '{tx.counterparty_name}'"
+                elif len(cp_canon_nova) >= 8:
+                    exact_nova = canon_nova_by_exact.get(cp_canon_nova, [])
+                    if len(exact_nova) == 1:
+                        matched_mst = exact_nova[0]
+                        src, conf, reason = "name_canonical", 0.95, f"Khớp chuẩn hóa tên DN '{tx.counterparty_name}'"
+                if not matched_mst and len(cp_canon_nova) >= 16:
+                    canon_pref_hits = [
+                        mst for mst, _, p_canon_nova in profile_canons
+                        if p_canon_nova and p_canon_nova.startswith(cp_canon_nova)
+                    ]
+                    if len(canon_pref_hits) == 1:
+                        matched_mst = canon_pref_hits[0]
+                        src, conf, reason = "name_canonical", 0.93, "Khớp tiền tố chuẩn hóa tên DN"
+
+        # 4B. Prefix / core match on counterparty_name (handles 30-char bank truncation)
         if not matched_mst and len(cp_name_norm) >= 10:
             prefix_hits = [mst for mst, full_n, _ in profile_norms if full_n.startswith(cp_name_norm)]
             if len(prefix_hits) == 1:
@@ -786,12 +1011,19 @@ def classify_and_map_transactions(db: Session, force_rematch: bool = False) -> d
                         matched_mst = core_hits[0]
                         src, conf, reason = "fuzzy", 0.88, f"Khớp tên lõi '{cp_core}'"
 
-        # 5. Invoice reference inside description
+        # 5A. Invoice reference inside description
         if not matched_mst:
             inv_hit = _match_invoice_ref_mst(db, tx, sale_by_num, purch_by_num)
             if inv_hit:
                 matched_mst, reason = inv_hit
                 src, conf = "invoice_ref", 0.94
+
+        # 5B. Exact invoice amount & date (±3 days) + distinctive company/brand token overlap
+        if not matched_mst:
+            amt_hit = _match_invoice_amount_date_mst(tx, profiles, valid_sales, valid_purchs)
+            if amt_hit:
+                matched_mst, reason = amt_hit
+                src, conf = "invoice_amt_date", 0.90
 
         # 6. Keyword alias or unique core partner name inside description
         # Only run when counterparty_name didn't already look like another named company
@@ -1546,7 +1778,7 @@ def _load_ledger_inputs(
         if not _is_valid_purchase_invoice(pinv):
             continue
         pmst = normalize_mst(pinv.mst_ban)
-        if hide_bank_fees and pmst == TECHCOMBANK_MST:
+        if hide_bank_fees and _is_bank_fee_mst(pmst):
             continue
         purch_by_mst.setdefault(pmst, []).append(pinv)
 
@@ -1596,12 +1828,15 @@ def compute_partner_summary(
     if not from_date:
         from_date = f"{date.today().year}-01-01"
 
-    unmapped_tx_count = db.scalar(
-        select(func.count(BankTransaction.id)).where(
-            BankTransaction.mapping_source == "unmapped",
-            BankTransaction.category == "unclassified",
-        )
-    ) or 0
+    unmapped_q = select(func.count(BankTransaction.id)).where(
+        BankTransaction.mapping_source == "unmapped",
+        BankTransaction.category == "unclassified",
+    )
+    if from_date:
+        unmapped_q = unmapped_q.where(BankTransaction.txn_date >= from_date)
+    if to_date:
+        unmapped_q = unmapped_q.where(BankTransaction.txn_date <= to_date)
+    unmapped_tx_count = db.scalar(unmapped_q) or 0
 
     all_txs = list(db.scalars(select(BankTransaction)))
     txs_by_acct: dict[tuple[str, str], list[BankTransaction]] = {}
@@ -1628,7 +1863,7 @@ def compute_partner_summary(
     }
 
     for mst, prof in profiles.items():
-        if hide_bank_fees and mst == TECHCOMBANK_MST and ledger_type != "ar_131":
+        if hide_bank_fees and _is_bank_fee_mst(mst) and ledger_type != "ar_131":
             if not data["sales_by_mst"].get(mst):
                 continue
         if q_norm:
@@ -1968,6 +2203,101 @@ def auto_reconcile_partner(
         created += 1
     db.commit()
     return {"created_allocations": created}
+
+
+def bulk_zero_opening_balances(
+    db: Session,
+    *,
+    as_of_date: str,
+    exclude_msts: set[str] | None = None,
+    exclude_pairs: set[tuple[str, str]] | None = None,
+    source: str = "bctc",
+    note: str = "",
+    updated_by: str = "",
+    overwrite_existing: bool = False,
+) -> dict[str, Any]:
+    """Chot so du cuoi ky = 0 tai ngay as_of_date cho toan bo doi tac co phat sinh truoc cutoff (tru danh sach loai tru)."""
+    cutoff = (as_of_date or "").strip()
+    if not cutoff or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cutoff):
+        raise ValueError("as_of_date phải có định dạng YYYY-MM-DD")
+
+    pairs: set[tuple[str, str]] = set()
+    for inv in db.scalars(select(IhoadonInvoice)):
+        if _is_valid_sale_invoice(inv) and inv.invoice_date and inv.invoice_date <= cutoff and inv.buyer_tax_code_norm:
+            pairs.add((inv.buyer_tax_code_norm, "ar_131"))
+    for pinv in db.scalars(select(InvPurchase)):
+        if _is_valid_purchase_invoice(pinv) and pinv.ngay and pinv.ngay <= cutoff:
+            pmst = normalize_mst(pinv.mst_ban)
+            if pmst:
+                pairs.add((pmst, "ap_331"))
+    for tx in db.scalars(select(BankTransaction).where(BankTransaction.partner_mst_norm != "")):
+        if tx.txn_date and tx.txn_date <= cutoff:
+            lt = "ar_131" if tx.category in {"partner_ar", "partner_refund_out"} else "ap_331"
+            pairs.add((tx.partner_mst_norm, lt))
+    for me in db.scalars(select(DebtManualEntry)):
+        if me.entry_date and me.entry_date <= cutoff and me.partner_mst_norm:
+            pairs.add((me.partner_mst_norm, me.ledger_type))
+
+    norm_excl_msts = {normalize_mst(m) for m in (exclude_msts or set()) if normalize_mst(m)}
+    norm_excl_pairs = {
+        (normalize_mst(m), lt)
+        for m, lt in (exclude_pairs or set())
+        if normalize_mst(m)
+    }
+
+    created = 0
+    updated = 0
+    skipped_excluded = 0
+    skipped_existing = 0
+    note_clean = note.strip()
+
+    for mst_norm, lt in sorted(pairs):
+        if mst_norm in norm_excl_msts or (mst_norm, lt) in norm_excl_pairs:
+            skipped_excluded += 1
+            continue
+        existing = db.scalar(
+            select(PartnerOpeningBalance).where(
+                PartnerOpeningBalance.partner_mst_norm == mst_norm,
+                PartnerOpeningBalance.ledger_type == lt,
+                PartnerOpeningBalance.as_of_date == cutoff,
+            )
+        )
+        if existing is not None:
+            if not overwrite_existing:
+                skipped_existing += 1
+                continue
+            existing.opening_debit = 0
+            existing.opening_credit = 0
+            existing.source = source
+            existing.note = note_clean
+            existing.locked = True
+            existing.updated_by = updated_by
+            updated += 1
+        else:
+            db.add(
+                PartnerOpeningBalance(
+                    partner_mst_norm=mst_norm,
+                    ledger_type=lt,
+                    as_of_date=cutoff,
+                    opening_debit=0,
+                    opening_credit=0,
+                    source=source,
+                    note=note_clean,
+                    locked=True,
+                    updated_by=updated_by,
+                )
+            )
+            created += 1
+
+    db.commit()
+    return {
+        "as_of_date": cutoff,
+        "created": created,
+        "updated": updated,
+        "skipped_excluded": skipped_excluded,
+        "skipped_existing": skipped_existing,
+        "total_pre_cutoff_pairs": len(pairs),
+    }
 
 
 def export_debt_excel(

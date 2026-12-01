@@ -879,3 +879,310 @@ def test_customs_import_usd_and_alibaba_reconciliation(debt_client):
 
     tr_rain = next(t for t in rc["in_transit_payments"] if t["reference_number"] == "FT26203464088120")
     assert tr_rain["folder_name"] == "Cảm biến lượng mưa - nhiễu 0.2mm"
+
+
+def test_canonical_vietnamese_name_invoice_amt_and_mistaken_credit_matching(debt_client):
+    gen = get_session()
+    db = next(gen)
+    try:
+        db.add_all([
+            InvPurchase(
+                ngay="2026-11-28",
+                ky_hieu="1C26TMN",
+                so_hd="10",
+                mst_ban="0318867669",
+                ten_ban="CÔNG TY CỔ PHẦN PHÁT TRIỂN ỨNG DỤNG CÔNG NGHỆ MỚI VN",
+                tong_tien=2_730_000,
+                status="active",
+            ),
+            InvPurchase(
+                ngay="2026-04-21",
+                ky_hieu="1C26TMA",
+                so_hd="11",
+                mst_ban="0316022507",
+                ten_ban="CÔNG TY CỔ PHẦN PHÁT TRIỂN ỨNG DỤNG CÔNG NGHỆ MỚI",
+                tong_tien=3_225_000,
+                status="active",
+            ),
+            InvPurchase(
+                ngay="2025-06-09",
+                ky_hieu="1C25TMB",
+                so_hd="12",
+                mst_ban="0316924600",
+                ten_ban="CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ PHÁT TRIỂN ỨNG DỤNG CÔNG NGHỆ MỚI",
+                tong_tien=20_042_000,
+                status="active",
+            ),
+            InvPurchase(
+                ngay="2026-08-06",
+                ky_hieu="1C26TCS",
+                so_hd="15",
+                mst_ban="0318495428",
+                ten_ban="CÔNG TY CỔ PHẦN PHÁT TRIỂN THIẾT BỊ CÔNG NGHỆ SỐ VIỆT NAM",
+                tong_tien=750_000,
+                status="active",
+            ),
+            InvPurchase(
+                ngay="2026-09-24",
+                ky_hieu="1C26TEF",
+                so_hd="19320",
+                mst_ban="0102519041",
+                ten_ban="Công ty Cổ phần Công nghệ Tin học EFY Việt Nam",
+                tong_tien=350_000,
+                status="active",
+            ),
+            InvPurchase(
+                ngay="2026-06-03",
+                ky_hieu="1C26TTD",
+                so_hd="1",
+                mst_ban="0319401528",
+                ten_ban="CÔNG TY TNHH ĐIỆN TỬ TD",
+                tong_tien=816_480,
+                status="active",
+            ),
+            InvPurchase(
+                ngay="2026-05-26",
+                ky_hieu="1C26TTT",
+                so_hd="00000110",
+                mst_ban="0105385702",
+                ten_ban="CÔNG TY TNHH PHÁT TRIỂN THƯƠNG MẠI VÀ DỊCH VỤ QUỐC TẾ T&T",
+                tong_tien=11_718_000,
+                status="active",
+            ),
+            IhoadonInvoice(
+                external_id="ln-2025-10",
+                invoice_number="10",
+                invoice_series="C25TLN",
+                invoice_date="2025-09-09",
+                buyer_tax_code="4101023233",
+                buyer_tax_code_norm="4101023233",
+                buyer_name="CÔNG TY TNHH THƯƠNG MẠI - DỊCH VỤ TIN HỌC VÀ QUẢNG CÁO LONG NHÂN",
+                status="DA_XUAT",
+                total_payment=5_700_000,
+            ),
+            IhoadonInvoice(
+                external_id="king-2026-2",
+                invoice_number="2",
+                invoice_series="C26TK",
+                invoice_date="2026-02-03",
+                buyer_tax_code="4601638588",
+                buyer_tax_code_norm="4601638588",
+                buyer_name="CÔNG TY CỔ PHẦN DỊCH VỤ VÀ THƯƠNG MẠI THE KING",
+                status="DA_XUAT",
+                total_payment=22_000_000,
+            ),
+        ])
+        db.commit()
+    finally:
+        gen.close()
+
+    stmt_bytes = _make_tcb_workbook_bytes(
+        period_label="Từ ngày 01/06/2025 đến 30/11/2026",
+        opening_balance=200_000_000,
+        closing_balance=200_000_000 - (
+            20_042_000 - 5_700_000 - 22_000_000 - 22_000_000 + 22_000_000 + 3_225_000
+            + 11_718_000 + 816_480 + 750_000 + 350_000 + 2_730_000
+        ),
+        tx_rows_oldest_first=[
+            ("09/06/2025", "FT251600001", "TCB", "9999777168", "CTY TNHH TMDV PHAT TRIEN UNG DUNG CONG NGHE MOI", "Chuyen khoan mua cam", 20_042_000, 0),
+            ("08/10/2025", "FT252810001", "TCB", "VND1500266660010", "Cty TNHH TM-DV-TH &amp; QC Long Nhan", "Long Nhan thanh toan", 0, 5_700_000),
+            ("03/02/2026", "FT260340001", "ACB", "110604832688", "CTCP DICH VU VA TM THE KING", "(B/O CTCP DICH VU VA TM THE KING) TT tien hang", 0, 22_000_000),
+            ("03/02/2026", "FT260340002", "TCB", "0923016789", "", "The King Luxury Club chuyen khoan nhanh qua Zalo", 0, 22_000_000),
+            ("03/02/2026", "FT260340003", "TCB", "0923016789", "TONG VAN CHUNG", "Hoan tra giao dich chuyen khoan nham", 22_000_000, 0),
+            ("21/04/2026", "FT261110001", "TCB", "7778168", "CONG TY CP PHAT TRIEN UNG DUNG CONG NGHE MOI", "Chuyen khoan mua cam", 3_225_000, 0),
+            ("26/05/2026", "FT261460001", "TCB", "19039129720012", "TT INTERNATIONAL SERVICE AND TRADI NG DEVELOPMENT COMPANY LIMITED", "Chuyen khoan 2605-OPI-BG-2026", 11_718_000, 0),
+            ("03/06/2026", "FT261540001", "TCB", "152899", "TD ELECTRONIC COMPANY LIMITED", "4401053694 mua hang S26063483", 816_480, 0),
+            ("06/08/2026", "FT262180001", "TCB", "77997799168", "CONG TY CP PHAT TRIEN TBI CONG NGHE SO VIET NAM", "Chuyen khoan mua cam", 750_000, 0),
+            ("24/09/2026", "FT262670001", "CTG", "111000178399", "CTY CP CONG NGHE TIN HOC EFY VN", "Goi gia han hoa don dien tu", 350_000, 0),
+            ("28/11/2026", "FT26332351990488", "TCB", "77799168", "CONG TY CP PHAT TRIEN UNG DUNG CONG NGHE MOI VN", "Chuyen khoan mua camera", 2_730_000, 0),
+        ],
+    )
+    imp = debt_client.post(
+        "/api/partner-debt/bank-statements/import",
+        files={"file": ("canon_names.xlsx", stmt_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert imp.status_code == 200, imp.text
+
+    txs_resp = debt_client.get("/api/partner-debt/bank-transactions?limit=200").json()["items"]
+    by_ref = {t["reference_number"]: t for t in txs_resp}
+    assert by_ref["FT251600001"]["partner_mst_norm"] == "0316924600"
+    assert by_ref["FT261110001"]["partner_mst_norm"] == "0316022507"
+    assert by_ref["FT26332351990488"]["partner_mst_norm"] == "0318867669"
+    assert by_ref["FT26332351990488"]["category"] == "partner_ap"
+    assert by_ref["FT252810001"]["partner_mst_norm"] == "4101023233"
+    assert by_ref["FT260340001"]["partner_mst_norm"] == "4601638588"
+    assert by_ref["FT260340001"]["category"] == "partner_ar"
+    assert by_ref["FT260340002"]["category"] == "internal_transfer"
+    assert by_ref["FT260340003"]["category"] == "internal_transfer"
+    assert by_ref["FT261460001"]["partner_mst_norm"] == "0105385702"
+    assert by_ref["FT261540001"]["partner_mst_norm"] == "0319401528"
+    assert by_ref["FT262180001"]["partner_mst_norm"] == "0318495428"
+    assert by_ref["FT262670001"]["partner_mst_norm"] == "0102519041"
+
+    summ = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31").json()
+    assert summ["kpi"]["unmapped_bank_tx_count"] == 0
+
+
+def test_pymid_vi_en_mistaken_transfer_and_2025_opening_zero_cutoff(debt_client):
+    """Kiem tra:
+    1) PYMID TNHH (+3.642.960) <-> PYMID COMPANY LIMITED (-3.642.960) & token-only fallback deu la internal_transfer;
+    2) Bulk-zero chot so du cuoi 2025 = 0 (tru TTP 2800817718 ar_131) loai bo hoan toan du no ao tu 2025 nhung giu nguyen so 2025 & hoa don TTP;
+    3) unmapped_bank_tx_count theo dung ky from_date..to_date va hide_bank_fees an ca VCB (0100112437-*).
+    """
+    gen = get_session()
+    db = next(gen)
+    try:
+        db.add_all([
+            IhoadonInvoice(
+                external_id="pymid-2026-18",
+                invoice_number="18",
+                invoice_series="C26TPK",
+                invoice_date="2026-07-06",
+                buyer_tax_code="0313610275",
+                buyer_tax_code_norm="0313610275",
+                buyer_name="CÔNG TY TNHH PYMID",
+                status="DA_XUAT",
+                total_payment=1_000_000,
+            ),
+            IhoadonInvoice(
+                external_id="yennhat-2025-9",
+                invoice_number="9",
+                invoice_series="C25TPK",
+                invoice_date="2025-12-05",
+                buyer_tax_code="3401182514",
+                buyer_tax_code_norm="3401182514",
+                buyer_name="CÔNG TY TNHH YẾN NHẤT 2025",
+                status="DA_XUAT",
+                total_payment=33_000_000,
+            ),
+            InvPurchase(
+                ngay="2025-12-01",
+                ky_hieu="1C25TAD",
+                so_hd="100",
+                mst_ban="5500649200",
+                ten_ban="CTY TNHH ACTIVE 2026",
+                tong_tien=31_493_000,
+                status="active",
+            ),
+            InvPurchase(
+                ngay="2026-10-15",
+                ky_hieu="1C26TAD",
+                so_hd="200",
+                mst_ban="5500649200",
+                ten_ban="CTY TNHH ACTIVE 2026",
+                tong_tien=10_000_000,
+                status="active",
+            ),
+            InvPurchase(
+                ngay="2026-01-24",
+                ky_hieu="1C26TVB",
+                so_hd="51660",
+                mst_ban="0100112437-075",
+                ten_ban="Ngân hàng TMCP Ngoại thương Việt Nam - Chi nhánh Phú Yên",
+                tong_tien=22_000,
+                status="active",
+            ),
+        ])
+        db.commit()
+    finally:
+        gen.close()
+
+    stmt_bytes = _make_tcb_workbook_bytes(
+        period_label="Từ ngày 01/12/2025 đến 30/11/2026",
+        opening_balance=100_000_000,
+        closing_balance=287_428_000,
+        tx_rows_oldest_first=[
+            ("15/12/2025", "FT253490001", "TCB", "111222333", "CONG TY TNHH UNMAPPED 2025", "Chuyen khoan nam 2025", 500_000, 0),
+            ("16/12/2025", "FT253500001", "TCB", "14021809266869", "TPC JOIN STOCK COMPANY .", "Thanh toan HD 20", 0, 28_512_000),
+            ("05/01/2026", "FT260050001", "MB", "444555666", "TAN THANH PHUONG", "TT Hoa don so 21 C25TPK", 0, 168_416_000),
+            ("06/07/2026", "FT26187554815912", "TCB", "150912212230", "CONG TY TNHH PYMID", "CONG TY TNHH PYMID chuyen tien", 0, 1_000_000),
+            ("22/09/2026", "FT26265686000938", "TCB", "150912212230", "CONG TY TNHH PYMID", "Chuyen tien vao tai khoan", 0, 3_642_960),
+            ("22/09/2026", "FT26265545606402", "TCB", "150912212230", "PYMID COMPANY LIMITED", "Hoan tra giao dich chuyen khoan nham", 3_642_960, 0),
+            ("23/09/2026", "FT262660001", "TCB", "", "CONG TY TNHH PYMID", "Chuyen nham lan 2", 0, 2_111_000),
+            ("23/09/2026", "FT262660002", "TCB", "", "PYMID COMPANY LIMITED", "Hoan tra giao dich chuyen khoan nham", 2_111_000, 0),
+            ("15/10/2026", "FT262880001", "TCB", "8888999900", "CTY TNHH ACTIVE 2026", "TT mua hang 2026", 10_000_000, 0),
+        ],
+    )
+    imp = debt_client.post(
+        "/api/partner-debt/bank-statements/import",
+        files={"file": ("cutoff_pymid.xlsx", stmt_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert imp.status_code == 200, imp.text
+
+    # 1. Both PYMID mistaken-transfer pairs are excluded from AR/AP as internal_transfer
+    txs = debt_client.get("/api/partner-debt/bank-transactions?limit=100").json()["items"]
+    by_ref = {t["reference_number"]: t for t in txs}
+    for ref in ("FT26265686000938", "FT26265545606402", "FT262660001", "FT262660002"):
+        assert by_ref[ref]["category"] == "internal_transfer"
+        assert by_ref[ref]["partner_mst_norm"] == ""
+    assert by_ref["FT26187554815912"]["category"] == "partner_ar"
+    assert by_ref["FT26187554815912"]["partner_mst_norm"] == "0313610275"
+
+    # 2. Period-scoped unmapped count & VCB fee hiding
+    pre_2026 = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31").json()
+    assert pre_2026["kpi"]["unmapped_bank_tx_count"] == 0
+    pre_2025 = debt_client.get("/api/partner-debt/summary?from_date=2025-01-01&to_date=2025-12-31").json()
+    assert pre_2025["kpi"]["unmapped_bank_tx_count"] == 1
+    assert not any(it["mst_norm"].startswith("0100112437") for it in pre_2026["items"])
+
+    with_fees = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31&hide_bank_fees=false").json()
+    assert any(it["mst_norm"] == "0100112437075" for it in with_fees["items"])
+
+    pre_map = {(it["mst_norm"], it["ledger_type"]): it for it in pre_2026["items"]}
+    assert pre_map[("3401182514", "ar_131")]["opening_net"] == 33_000_000
+    assert pre_map[("5500649200", "ap_331")]["opening_net"] == 31_493_000
+
+    # 3. Bulk-zero 2025-12-31 opening cutoff excluding ONLY TTP (2800817718, ar_131)
+    bz = debt_client.post(
+        "/api/partner-debt/opening-balances/bulk-zero",
+        json={
+            "as_of_date": "2025-12-31",
+            "exclude_pairs": [{"mst": TTP_MST, "ledger_type": "ar_131"}],
+            "source": "bctc",
+            "note": "Chốt sổ 2025 = 0, chỉ giữ TTP",
+        },
+    )
+    assert bz.status_code == 200, bz.text
+    bz_data = bz.json()
+    assert bz_data["skipped_excluded"] == 1
+    assert bz_data["created"] >= 3
+
+    post_2026 = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31").json()
+    post_map = {(it["mst_norm"], it["ledger_type"]): it for it in post_2026["items"]}
+    # 2025-only partners vanish from 2026 view
+    assert ("3401182514", "ar_131") not in post_map
+    assert (ZENO_MST, "ap_331") not in post_map
+    # Active 2026 partner resets opening to 0 and shows closing = 0
+    act = post_map[("5500649200", "ap_331")]
+    assert act["opening_net"] == 0
+    assert act["opening_basis"] == "locked_anchor"
+    assert act["closing_net"] == 0
+    # PYMID has 0 opening, 1M invoice, 1M paid -> closing = 0
+    py = post_map[("0313610275", "ar_131")]
+    assert py["opening_net"] == 0
+    assert py["invoices_total"] == 1_000_000
+    assert py["net_paid"] == 1_000_000
+    assert py["closing_net"] == 0
+    # ONLY TTP keeps 168.416M 2025 carryover and settles against 05/01/2026 receipt
+    assert [it["mst_norm"] for it in post_2026["items"] if it["opening_net"] != 0] == [TTP_MST]
+    ttp_row = post_map[(TTP_MST, "ar_131")]
+    assert ttp_row["opening_net"] == 168_416_000
+    assert ttp_row["invoices_total"] == 1_787_880_330
+    assert ttp_row["closing_net"] == 1_787_880_330
+    ttp_det = debt_client.get(f"/api/partner-debt/partners/{TTP_MST}?ledger_type=ar_131&from_date=2026-01-01&to_date=2026-12-31").json()
+    assert any(inv["ref_code"] == "21/C25TPK" and inv["status"] == "paid" for inv in ttp_det["invoices"])
+
+    # Historical 2025 report stays intact
+    hist_2025 = debt_client.get("/api/partner-debt/summary?from_date=2025-01-01&to_date=2025-12-31").json()
+    hist_map = {(it["mst_norm"], it["ledger_type"]): it for it in hist_2025["items"]}
+    assert hist_map[("3401182514", "ar_131")]["closing_net"] == 33_000_000
+    assert hist_map[("5500649200", "ap_331")]["closing_net"] == 31_493_000
+
+    # Delete opening anchor restores automatic carryover for 5500649200
+    act_det = debt_client.get("/api/partner-debt/partners/5500649200?ledger_type=ap_331&from_date=2026-01-01&to_date=2026-12-31").json()
+    ob_id = act_det["opening_balances"][0]["id"]
+    del_resp = debt_client.delete(f"/api/partner-debt/partners/5500649200/opening-balance/{ob_id}")
+    assert del_resp.status_code == 200
+    restored = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31").json()
+    rest_map = {(it["mst_norm"], it["ledger_type"]): it for it in restored["items"]}
+    assert rest_map[("5500649200", "ap_331")]["opening_net"] == 31_493_000

@@ -139,6 +139,20 @@ class OpeningBalanceBody(BaseModel):
     locked: bool = True
 
 
+class BulkZeroExcludePair(BaseModel):
+    mst: str
+    ledger_type: Literal["ar_131", "ap_331"]
+
+
+class BulkZeroOpeningBody(BaseModel):
+    as_of_date: str
+    exclude_msts: list[str] = Field(default_factory=list)
+    exclude_pairs: list[BulkZeroExcludePair] = Field(default_factory=list)
+    source: Literal["manual", "bctc", "carryover"] = "bctc"
+    note: str = Field(default="", max_length=500)
+    overwrite_existing: bool = False
+
+
 class ManualEntryCreateBody(BaseModel):
     ledger_type: Literal["ar_131", "ap_331"]
     entry_date: str
@@ -511,6 +525,60 @@ def api_partner_opening_balance_upsert(
         "note": ob.note,
         "locked": ob.locked,
     }
+
+
+@router.post("/opening-balances/bulk-zero")
+def api_partner_opening_balance_bulk_zero(
+    body: BulkZeroOpeningBody,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    as_of = _validate_iso_date(body.as_of_date, "as_of_date")
+    if not as_of:
+        raise HTTPException(status_code=400, detail="as_of_date là bắt buộc (YYYY-MM-DD)")
+    res = partner_debt.bulk_zero_opening_balances(
+        db,
+        as_of_date=as_of,
+        exclude_msts=set(body.exclude_msts),
+        exclude_pairs={(p.mst, p.ledger_type) for p in body.exclude_pairs},
+        source=body.source,
+        note=body.note,
+        updated_by=user.username,
+        overwrite_existing=body.overwrite_existing,
+    )
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "partner_debt_opening_bulk_zero",
+        as_of,
+        f"created={res['created']} updated={res['updated']} excluded={res['skipped_excluded']}",
+    )
+    return res
+
+
+@router.delete("/partners/{mst}/opening-balance/{ob_id}")
+def api_partner_opening_balance_delete(
+    mst: str,
+    ob_id: int,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    prof = _require_partner_profile(db, mst)
+    ob = db.scalar(
+        select(PartnerOpeningBalance).where(
+            PartnerOpeningBalance.id == ob_id,
+            PartnerOpeningBalance.partner_mst_norm == prof.mst_norm,
+        )
+    )
+    if ob is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy mốc chốt số dư đầu kỳ")
+    target = f"{ob.partner_mst_norm}:{ob.ledger_type}:{ob.as_of_date}"
+    db.delete(ob)
+    db.commit()
+    audit.record(db, user.username, user.role, user.ip, "partner_debt_opening_delete", target)
+    return {"ok": True}
 
 
 @router.post("/partners/{mst}/manual-entries")
