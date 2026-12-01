@@ -15,10 +15,11 @@ import {
 } from "../components/ui";
 import { BankStatementsTab } from "./partner-debt/BankStatementsTab";
 import { DebtSummaryTab, type DebtSummaryFilterState } from "./partner-debt/DebtSummaryTab";
+import { IndividualsTab } from "./partner-debt/IndividualsTab";
 import { PartnerLedgerDrawer } from "./partner-debt/PartnerLedgerDrawer";
 import { fmtVnd } from "./partner-debt/helpers";
 
-export type PartnerDebtMainTab = "summary" | "bank";
+export type PartnerDebtMainTab = "summary" | "individuals" | "bank";
 
 export interface PartnerDebtProps {
   initialMst?: string | null;
@@ -57,6 +58,7 @@ export function PartnerDebt({
   });
 
   const [summaryResp, setSummaryResp] = useState<PartnerDebtSummaryResp | null>(null);
+  const [individualsBadgeCount, setIndividualsBadgeCount] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<{ msg: string; tone: "success" | "danger" } | null>(null);
 
@@ -249,6 +251,12 @@ export function PartnerDebt({
             badge: summaryResp?.items.length ?? 0,
           },
           {
+            id: "individuals",
+            label: "Khoán & Lương",
+            icon: "users",
+            badge: individualsBadgeCount,
+          },
+          {
             id: "bank",
             label: "Sao kê NH",
             icon: "banknote",
@@ -280,6 +288,17 @@ export function PartnerDebt({
             setBankUnmappedDefault(false);
             setActiveTab("bank");
           }}
+        />
+      ) : activeTab === "individuals" ? (
+        <IndividualsTab
+          fromDate={filters.from_date}
+          toDate={filters.to_date}
+          onNotify={notify}
+          onSummaryLoaded={(ind) =>
+            setIndividualsBadgeCount(
+              ind.kpi.piecework_worker_count + ind.kpi.payroll_employee_count,
+            )
+          }
         />
       ) : (
         <BankStatementsTab

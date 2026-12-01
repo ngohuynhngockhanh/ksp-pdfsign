@@ -34,6 +34,9 @@ from .db import (
     PartnerBankAlias,
     PartnerOpeningBalance,
     PartnerProfile,
+    PayrollEmployee,
+    PayrollStatement,
+    PieceworkContract,
 )
 
 logger = logging.getLogger(__name__)
@@ -297,11 +300,24 @@ def ensure_seed_aliases(db: Session, existing_msts: set[str] | None = None) -> i
     return added
 
 
-def _classify_non_partner(tx: BankTransaction) -> tuple[str, str] | None:
-    """Tra ve (category, reason) neu la giao dich noi bo/ngan hang/luong/thue phi doi tac."""
+def _piecework_code_token(contract_code: str) -> str:
+    prefix = (contract_code or "").split("/")[0]
+    tok = re.sub(r"[^a-z0-9]", "", normalize_text(prefix))
+    if len(tok) >= 6:
+        return tok
+    return re.sub(r"[^a-z0-9]", "", normalize_text(contract_code))
+
+
+def _classify_non_partner(
+    tx: BankTransaction,
+    piecework_contracts: list[PieceworkContract] | None = None,
+) -> tuple[str, str] | None:
+    """Tra ve (category, reason) neu la giao dich noi bo/ngan hang/luong/HD khoan/thue."""
     ref = (tx.reference_number or "").upper()
+    acct_norm = re.sub(r"\s+", "", tx.counterparty_account or "")
     name_norm = normalize_text(tx.counterparty_name)
     desc_norm = normalize_text(tx.description)
+    desc_nospace = re.sub(r"\s+", "", desc_norm)
     combined = f"{name_norm} {desc_norm}".strip()
 
     if tx.credit_amount == 0 and tx.debit_amount == 0 and (tx.fee_amount > 0 or tx.vat_amount > 0):
@@ -331,23 +347,79 @@ def _classify_non_partner(tx: BankTransaction) -> tuple[str, str] | None:
         or "bao hiem xa hoi" in combined
         or "bhxh" in combined
         or "lien doan lao dong" in combined
+        or "quy phong chong thien tai" in combined
+        or "quy pctt" in combined
+        or "phong ke toan nha nuoc" in combined
     ):
-        return "tax_customs", "Nộp thuế / Hải quan / BHXH / Công đoàn"
+        return "tax_customs", "Nộp thuế / Hải quan / BHXH / Công đoàn / Quỹ"
     if "gd credit rev" in combined or "hoan tra lcc" in combined or "hoan tra lenh goc" in combined:
         return "card_refund", "Hoàn tiền giao dịch thẻ / lệnh gốc"
+
+    # Check salary refund / payout FIRST so seed piecework contractors sharing staff bank accounts never hijack payroll
     if (
-        ("chuyen khoan luong" in combined or "chuyen khoan tien luong" in combined or "luong thuong" in combined)
+        tx.credit_amount > 0
+        and ("chuyen khoan nham" in combined or "nham so tie" in combined or "nham so tien" in combined)
+        and ("luong" in combined or "tienluong" in desc_nospace)
+    ):
+        return "payroll_refund", "Hoàn trả lương chuyển nhầm (TK 334)"
+    if (
+        tx.debit_amount > 0
+        and any(
+            k in combined
+            for k in (
+                "chuyen khoan luong",
+                "chuyen khoan tien luong",
+                "luong thuong",
+                "tra luong",
+                "thanh toan luong",
+                "chi luong",
+            )
+        )
         and "chuyen khoan nham" not in combined
     ):
-        return "payroll", "Chi lương / Thưởng nhân viên"
+        return "payroll", "Chi lương / Thưởng HĐLĐ (TK 334)"
+
+    # Piecework / individual contract payouts (Hop dong giao khoan / mua ban ca nhan)
+    if tx.debit_amount > 0:
+        for c in piecework_contracts or ():
+            if (c.status or "").lower() == "cancelled":
+                continue
+            w_norm = normalize_text(c.worker_name)
+            if not w_norm or w_norm == "test":
+                continue
+            code_tok = _piecework_code_token(c.contract_code)
+            w_acct = re.sub(r"\s+", "", c.worker_bank_account or "")
+            c_net = int(round(c.net_amount or 0))
+            if len(code_tok) >= 6 and code_tok in desc_nospace:
+                return "piecework", f"Thanh toán HĐGK {c.contract_code} ({c.worker_name})"
+            name_hit = len(w_norm) >= 5 and (_word_match(name_norm, w_norm) or _word_match(desc_norm, w_norm))
+            acct_hit = bool(w_acct and len(w_acct) >= 6 and acct_norm == w_acct)
+            amt_hit = c_net > 0 and tx.debit_amount == c_net
+            if name_hit and (acct_hit or amt_hit):
+                return "piecework", f"Thanh toán HĐGK {c.contract_code} ({c.worker_name})"
+        if any(
+            k in desc_norm
+            for k in (
+                "hdgk",
+                "hop dong khoan",
+                "hop dong giao khoan",
+                "giao khoan",
+                "thanh toan khoan",
+                "hop dong thoi vu",
+            )
+        ):
+            return "piecework", "Thanh toán Hợp đồng giao khoán / cá nhân"
+
     if (
         "giam doc nop tien" in combined
         or "chuyen khoan noi bo" in combined
         or "tam ung kinh phi" in combined
         or "hoan tra lai tam ung" in combined
         or "rut tien tu tai khoan" in combined
+        or "tra tien chuyen nham" in combined
         or "chuyen lai tien luong vi chuyen khoan nham" in combined
         or "hoan tra giao dich chuyen khoan nham" in combined
+        or (tx.credit_amount > 0 and acct_norm == "19036539311013" and "ngo huynh ngoc khanh" in name_norm)
         or ("inut technology development" in name_norm and "payment" not in desc_norm)
     ):
         return "internal_transfer", "Giao dịch nội bộ / Giám đốc nộp / Chuyển nhầm"
@@ -433,6 +505,12 @@ def classify_and_map_transactions(db: Session, force_rematch: bool = False) -> d
             key = str(int(p.so_hd)) if p.so_hd.isdigit() else p.so_hd.strip()
             purch_by_num.setdefault(key, []).append(p)
 
+    piecework_contracts = [
+        c
+        for c in db.scalars(select(PieceworkContract).order_by(PieceworkContract.id.asc()))
+        if (c.status or "").lower() != "cancelled" and normalize_text(c.worker_name) != "test"
+    ]
+
     stats = {"processed": 0, "mapped": 0, "non_partner": 0, "unmapped": 0, "skipped_manual": 0}
     for tx in db.scalars(select(BankTransaction)):
         if tx.mapping_source == "manual" and not force_rematch:
@@ -440,7 +518,7 @@ def classify_and_map_transactions(db: Session, force_rematch: bool = False) -> d
             continue
         stats["processed"] += 1
 
-        non_p = _classify_non_partner(tx)
+        non_p = _classify_non_partner(tx, piecework_contracts)
         if non_p is not None:
             tx.category, tx.mapping_reason = non_p
             tx.partner_mst_norm = ""
@@ -1944,4 +2022,424 @@ def export_debt_pdf(
         "doc_id": doc.doc_id,
         "filename": doc.filename,
         "customer_id": doc.customer_id,
+    }
+
+
+def _extract_payroll_month(description: str, txn_date: str) -> str:
+    """Trich xuat ky luong YYYY-MM tu dien giai sao ke (vd: t12-2025, 06 2026, thang 11 nam 2025)."""
+    d = normalize_text(description)
+    m = re.search(r"\bt(0?[1-9]|1[0-2])\s*[-/ ]\s*(20\d{2})\b", d)
+    if m:
+        return f"{m.group(2)}-{int(m.group(1)):02d}"
+    m = re.search(r"\bthang\s*(0?[1-9]|1[0-2])\s*(?:nam\s*)?(20\d{2})\b", d)
+    if m:
+        return f"{m.group(2)}-{int(m.group(1)):02d}"
+    m = re.search(r"(?:luong|thuong)\s+(0?[1-9]|1[0-2])\s*[-/ ]\s*(20\d{2})\b", d)
+    if m:
+        return f"{m.group(2)}-{int(m.group(1)):02d}"
+    return (txn_date or "")[:7]
+
+
+def compute_individuals_summary(
+    db: Session,
+    *,
+    from_date: str = "",
+    to_date: str = "",
+    q: str = "",
+) -> dict[str, Any]:
+    """Doi chieu chi tiet Hop dong Giao khoan (HDGK) & Luong Hop dong Lao dong (TK 334)."""
+    if not from_date:
+        from_date = f"{date.today().year}-01-01"
+    eff_to = to_date or "9999-12-31"
+    from_ym = from_date[:7]
+    to_ym = eff_to[:7]
+    q_norm = normalize_text(q)
+
+    # ── 1. Piecework Contracts (HDGK) vs Bank Transactions ('piecework') ──
+    all_contracts = [
+        c
+        for c in db.scalars(select(PieceworkContract).order_by(PieceworkContract.contract_date.asc(), PieceworkContract.id.asc()))
+        if (c.status or "").lower() != "cancelled" and normalize_text(c.worker_name) != "test"
+    ]
+    period_contracts = [
+        c
+        for c in all_contracts
+        if not c.contract_date or (from_date <= c.contract_date <= eff_to)
+    ]
+
+    pw_txs = list(
+        db.scalars(
+            select(BankTransaction)
+            .where(BankTransaction.category == "piecework")
+            .order_by(BankTransaction.txn_date.asc(), BankTransaction.id.asc())
+        )
+    )
+    in_period_pw_txs = [
+        t for t in pw_txs if (not t.txn_date) or (from_date <= t.txn_date <= eff_to)
+    ]
+
+    used_tx_ids: set[int] = set()
+    contract_rows: list[dict[str, Any]] = []
+
+    def _match_txs_for_contract(c: PieceworkContract, pass_mode: str) -> list[BankTransaction]:
+        hits: list[BankTransaction] = []
+        code_tok = _piecework_code_token(c.contract_code)
+        w_norm = normalize_text(c.worker_name)
+        w_acct = re.sub(r"\s+", "", c.worker_bank_account or "")
+        c_net = int(round(c.net_amount or 0))
+
+        for t in pw_txs:
+            if t.id in used_tx_ids or t.debit_amount <= 0:
+                continue
+            t_desc = normalize_text(t.description)
+            t_desc_ns = re.sub(r"\s+", "", t_desc)
+            t_name = normalize_text(t.counterparty_name)
+            t_acct = re.sub(r"\s+", "", t.counterparty_account or "")
+            if pass_mode == "code":
+                if len(code_tok) >= 6 and code_tok in t_desc_ns:
+                    hits.append(t)
+                    used_tx_ids.add(t.id)
+            else:
+                name_ok = len(w_norm) >= 5 and (_word_match(t_name, w_norm) or _word_match(t_desc, w_norm))
+                acct_ok = bool(w_acct and len(w_acct) >= 6 and t_acct == w_acct)
+                amt_ok = c_net > 0 and t.debit_amount == c_net
+                date_ok = (not c.contract_date) or (not t.txn_date) or (t.txn_date >= c.contract_date)
+                if name_ok and acct_ok and amt_ok and date_ok:
+                    hits.append(t)
+                    used_tx_ids.add(t.id)
+                    break
+        return hits
+
+    # Pass 1: match by exact contract code prefix across all contracts first
+    matched_by_cid: dict[int, list[BankTransaction]] = {}
+    for c in period_contracts:
+        matched_by_cid[c.id] = _match_txs_for_contract(c, "code")
+    # Pass 2: fallback match by worker + bank account + exact amount
+    for c in period_contracts:
+        if not matched_by_cid[c.id]:
+            extra = _match_txs_for_contract(c, "worker_amt")
+            if extra:
+                matched_by_cid[c.id].extend(extra)
+
+    workers_map: dict[str, dict[str, Any]] = {}
+    piecework_total_net = 0
+    piecework_paid_total = 0
+    piecework_owing_total = 0
+
+    for c in period_contracts:
+        c_gross = int(round(c.total_amount or 0))
+        c_tax = int(round(c.tax_amount or 0))
+        c_net = int(round(c.net_amount or 0))
+        tx_hits = matched_by_cid.get(c.id, [])
+        paid_bank = sum(int(t.debit_amount or 0) for t in tx_hits if (not t.txn_date) or t.txn_date <= eff_to)
+        paid_cash = c_net if (c.payment_method == "cash" and (c.status or "").lower() == "completed" and paid_bank == 0) else 0
+        paid_total = paid_bank + paid_cash
+        remaining = c_net - paid_total
+        if remaining == 0:
+            c_status = "paid"
+        elif paid_total > 0 and remaining > 0:
+            c_status = "partial"
+        elif remaining < 0:
+            c_status = "overpaid"
+        else:
+            c_status = "unpaid"
+
+        row_item = {
+            "contract_id": c.id,
+            "contract_code": c.contract_code,
+            "contract_type": c.contract_type,
+            "contract_date": c.contract_date,
+            "date_vn": _format_date_vn(c.contract_date),
+            "title": c.title or c.project_name or c.contract_code,
+            "payment_method": c.payment_method or "bank_transfer",
+            "doc_status": c.status,
+            "gross_amount": c_gross,
+            "tax_amount": c_tax,
+            "net_amount": c_net,
+            "paid_bank": paid_bank,
+            "paid_cash": paid_cash,
+            "paid_total": paid_total,
+            "remaining_amount": remaining,
+            "status": c_status,
+            "matched_txs": [
+                {
+                    "id": t.id,
+                    "txn_date": t.txn_date,
+                    "date_vn": _format_date_vn(t.txn_date),
+                    "reference_number": t.reference_number,
+                    "amount": int(t.debit_amount or 0),
+                    "description": t.description,
+                }
+                for t in tx_hits
+            ],
+        }
+        contract_rows.append(row_item)
+
+        wkey = (c.worker_id_card or "").strip() or normalize_mst(c.worker_tax_code) or normalize_text(c.worker_name)
+        w = workers_map.setdefault(
+            wkey,
+            {
+                "worker_key": wkey,
+                "name": c.worker_name,
+                "id_card": c.worker_id_card or "",
+                "tax_code": c.worker_tax_code or "",
+                "bank_account": c.worker_bank_account or "",
+                "bank_name": c.worker_bank_name or "",
+                "contract_count": 0,
+                "total_gross": 0,
+                "total_tax": 0,
+                "total_net": 0,
+                "paid_bank": 0,
+                "paid_cash": 0,
+                "paid_total": 0,
+                "closing_net": 0,
+                "pending_docs_count": 0,
+                "contracts": [],
+            },
+        )
+        if not w["bank_account"] and c.worker_bank_account:
+            w["bank_account"] = c.worker_bank_account
+            w["bank_name"] = c.worker_bank_name or w["bank_name"]
+        w["contract_count"] += 1
+        w["total_gross"] += c_gross
+        w["total_tax"] += c_tax
+        w["total_net"] += c_net
+        w["paid_bank"] += paid_bank
+        w["paid_cash"] += paid_cash
+        w["paid_total"] += paid_total
+        w["closing_net"] += remaining
+        if (c.status or "").lower() != "completed":
+            w["pending_docs_count"] += 1
+        w["contracts"].append(row_item)
+
+    unmatched_piecework_txs = [
+        {
+            "id": t.id,
+            "txn_date": t.txn_date,
+            "date_vn": _format_date_vn(t.txn_date),
+            "reference_number": t.reference_number,
+            "counterparty_account": t.counterparty_account,
+            "counterparty_name": t.counterparty_name,
+            "description": t.description,
+            "amount": int(t.debit_amount or 0),
+        }
+        for t in in_period_pw_txs
+        if t.id not in used_tx_ids and int(t.debit_amount or 0) > 0
+    ]
+
+    piecework_workers = []
+    for w in workers_map.values():
+        w["status"] = "owing" if w["closing_net"] > 0 else ("overpaid" if w["closing_net"] < 0 else "settled")
+        if q_norm:
+            hay = " ".join([
+                normalize_text(w["name"]),
+                normalize_text(w["id_card"]),
+                normalize_text(w["tax_code"]),
+                normalize_text(w["bank_account"]),
+                " ".join(normalize_text(c["contract_code"]) for c in w["contracts"]),
+            ])
+            if q_norm not in hay:
+                continue
+        piecework_total_net += w["total_net"]
+        piecework_paid_total += w["paid_total"]
+        if w["closing_net"] > 0:
+            piecework_owing_total += w["closing_net"]
+        piecework_workers.append(w)
+
+    piecework_workers.sort(key=lambda x: (abs(x["closing_net"]), x["total_net"]), reverse=True)
+
+    # ── 2. Payroll Labor Contracts (TK 334) ──
+    employees = list(db.scalars(select(PayrollEmployee).order_by(PayrollEmployee.id.asc())))
+    statements_by_emp: dict[int, list[PayrollStatement]] = {}
+    for st in db.scalars(select(PayrollStatement).where(PayrollStatement.is_current == True).order_by(PayrollStatement.month.asc())):  # noqa: E712
+        statements_by_emp.setdefault(st.employee_id, []).append(st)
+
+    all_payroll_txs = list(
+        db.scalars(
+            select(BankTransaction)
+            .where(BankTransaction.category.in_(["payroll", "payroll_refund"]))
+            .order_by(BankTransaction.txn_date.asc(), BankTransaction.id.asc())
+        )
+    )
+
+    emp_norms: list[tuple[int, str]] = [
+        (e.id, normalize_text(e.name))
+        for e in employees
+        if normalize_text(e.name) not in {"", "thu viec", "tong a + b"}
+    ]
+
+    # Build primary employee -> bank accounts from debit payroll transactions
+    emp_accounts: dict[int, set[str]] = {}
+    emp_id_by_tx: dict[int, int] = {}
+    for tx in all_payroll_txs:
+        t_name = normalize_text(tx.counterparty_name)
+        t_desc = normalize_text(tx.description)
+        t_acct = re.sub(r"\s+", "", tx.counterparty_account or "")
+        matched_eid: int | None = None
+        for eid, ename in emp_norms:
+            if ename and (_word_match(t_name, ename) or _word_match(t_desc, ename)):
+                matched_eid = eid
+                break
+        if matched_eid is not None:
+            emp_id_by_tx[tx.id] = matched_eid
+            if t_acct and tx.debit_amount > 0:
+                emp_accounts.setdefault(matched_eid, set()).add(t_acct)
+
+    # Second pass by learned bank account for credits/refunds where counterparty_name may be blank
+    acct_to_eid: dict[str, int] = {}
+    for eid, accts in emp_accounts.items():
+        for ac in accts:
+            acct_to_eid.setdefault(ac, eid)
+    for tx in all_payroll_txs:
+        if tx.id not in emp_id_by_tx:
+            t_acct = re.sub(r"\s+", "", tx.counterparty_account or "")
+            if t_acct and t_acct in acct_to_eid:
+                emp_id_by_tx[tx.id] = acct_to_eid[t_acct]
+
+    txs_by_emp: dict[int, list[BankTransaction]] = {}
+    for tx in all_payroll_txs:
+        eid = emp_id_by_tx.get(tx.id)
+        if eid is not None:
+            txs_by_emp.setdefault(eid, []).append(tx)
+
+    payroll_employees: list[dict[str, Any]] = []
+    payroll_total_net_payable = 0
+    payroll_paid_for_period = 0
+    payroll_prior_period_paid = 0
+    payroll_owing_total = 0
+
+    for emp in employees:
+        if normalize_text(emp.name) in {"", "thu viec", "tong a + b"}:
+            continue
+        emp_sts = [
+            s for s in statements_by_emp.get(emp.id, [])
+            if from_ym <= s.month <= to_ym
+        ]
+        emp_period_txs = [
+            t for t in txs_by_emp.get(emp.id, [])
+            if (not t.txn_date) or (from_date <= t.txn_date <= eff_to)
+        ]
+        if not emp_sts and not emp_period_txs:
+            continue
+
+        total_gross = sum(int(round(s.gross_income or 0)) for s in emp_sts)
+        total_pit = sum(int(round(s.pit_withheld or 0)) for s in emp_sts)
+        total_net_payable = sum(int(round(s.net_payable or 0)) for s in emp_sts)
+
+        stmt_by_ym: dict[str, int] = {}
+        for s in emp_sts:
+            stmt_by_ym[s.month] = stmt_by_ym.get(s.month, 0) + int(round(s.net_payable or 0))
+
+        paid_in_period_net = 0
+        prior_period_paid = 0
+        refund_total = 0
+        paid_by_ym: dict[str, int] = {}
+        refs_by_ym: dict[str, list[str]] = {}
+        tx_rows: list[dict[str, Any]] = []
+
+        for t in emp_period_txs:
+            target_ym = _extract_payroll_month(t.description, t.txn_date)
+            dr = int(t.debit_amount or 0)
+            cr = int(t.credit_amount or 0)
+            net_out = dr - cr
+            if cr > 0:
+                refund_total += cr
+            if target_ym < from_ym and t.category != "payroll_refund":
+                prior_period_paid += net_out
+                bucket = "prior_period"
+            else:
+                paid_in_period_net += net_out
+                paid_by_ym[target_ym] = paid_by_ym.get(target_ym, 0) + net_out
+                refs_by_ym.setdefault(target_ym, []).append(
+                    f"{t.reference_number or 'CK'} ({_format_date_vn(t.txn_date)})"
+                )
+                bucket = "in_period"
+
+            tx_rows.append({
+                "id": t.id,
+                "txn_date": t.txn_date,
+                "date_vn": _format_date_vn(t.txn_date),
+                "target_month": target_ym,
+                "bucket": bucket,
+                "category": t.category,
+                "reference_number": t.reference_number,
+                "description": t.description,
+                "debit_amount": dr,
+                "credit_amount": cr,
+            })
+
+        months = sorted(set(stmt_by_ym.keys()) | set(paid_by_ym.keys()))
+        monthly_rows = []
+        for ym in months:
+            st_amt = stmt_by_ym.get(ym, 0)
+            pd_amt = paid_by_ym.get(ym, 0)
+            monthly_rows.append({
+                "month": ym,
+                "statement_net": st_amt,
+                "paid_net": pd_amt,
+                "diff": st_amt - pd_amt,
+                "tx_refs": refs_by_ym.get(ym, []),
+            })
+
+        if len(emp_sts) > 0:
+            closing_net = total_net_payable - paid_in_period_net
+            basis = "statements_matched"
+            emp_status = "owing" if closing_net > 0 else ("overpaid" if closing_net < 0 else "settled")
+        else:
+            closing_net = 0
+            basis = "bank_only_no_statements"
+            emp_status = "bank_only"
+
+        accts = sorted(emp_accounts.get(emp.id, set()))
+        emp_item = {
+            "employee_id": emp.id,
+            "code": emp.code,
+            "name": emp.name,
+            "position": emp.position or "NV",
+            "bank_account": accts[0] if accts else "",
+            "statement_months": len(emp_sts),
+            "basis": basis,
+            "total_gross": total_gross,
+            "total_pit": total_pit,
+            "total_net_payable": total_net_payable,
+            "paid_for_period": paid_in_period_net,
+            "prior_period_paid": prior_period_paid,
+            "refund_total": refund_total,
+            "closing_net": closing_net,
+            "status": emp_status,
+            "monthly_rows": monthly_rows,
+            "transactions": tx_rows,
+        }
+
+        if q_norm:
+            hay = f"{normalize_text(emp.name)} {normalize_text(emp.code)} {emp_item['bank_account']}"
+            if q_norm not in hay:
+                continue
+
+        payroll_total_net_payable += total_net_payable
+        payroll_paid_for_period += paid_in_period_net
+        payroll_prior_period_paid += prior_period_paid
+        if closing_net > 0:
+            payroll_owing_total += closing_net
+        payroll_employees.append(emp_item)
+
+    return {
+        "from_date": from_date,
+        "to_date": to_date,
+        "kpi": {
+            "piecework_total_net": piecework_total_net,
+            "piecework_paid_total": piecework_paid_total,
+            "piecework_owing_total": piecework_owing_total,
+            "piecework_worker_count": len(piecework_workers),
+            "piecework_contract_count": sum(w["contract_count"] for w in piecework_workers),
+            "payroll_total_net_payable": payroll_total_net_payable,
+            "payroll_paid_for_period": payroll_paid_for_period,
+            "payroll_prior_period_paid": payroll_prior_period_paid,
+            "payroll_owing_total": payroll_owing_total,
+            "payroll_employee_count": len(payroll_employees),
+            "total_individual_owing": piecework_owing_total + payroll_owing_total,
+        },
+        "piecework_workers": piecework_workers,
+        "unmatched_piecework_txs": unmatched_piecework_txs,
+        "payroll_employees": payroll_employees,
     }

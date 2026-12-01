@@ -32,7 +32,9 @@ export const TX_CATEGORY_LABELS: Record<string, string> = {
   internal_transfer: "Chuyển khoản nội bộ / Giám đốc / Nhầm",
   term_deposit: "Tiền gửi có kỳ hạn / Quỹ dự phòng",
   tax_customs: "Nộp thuế / Hải quan / BHXH / CĐ",
-  payroll: "Chi lương / Thưởng",
+  payroll: "Chi lương / Thưởng HĐLĐ (TK 334)",
+  payroll_refund: "Hoàn trả lương chuyển nhầm (TK 334)",
+  piecework: "Thanh toán HĐ Giao khoán / Cá nhân",
   card_refund: "Hoàn tiền thẻ / Lệnh gốc",
   bank_fee: "Phí & VAT ngân hàng",
   bank_interest: "Lãi tiền gửi ngân hàng",
@@ -49,7 +51,9 @@ export const TX_CATEGORY_SHORT_LABELS: Record<string, string> = {
   internal_transfer: "Nội bộ",
   term_deposit: "Tiền gửi kỳ hạn",
   tax_customs: "Thuế / HQ / BH",
-  payroll: "Lương / Thưởng",
+  payroll: "Lương HĐLĐ (334)",
+  payroll_refund: "Hoàn lương nhầm",
+  piecework: "HĐ Giao khoán",
   card_refund: "Hoàn thẻ",
   bank_fee: "Phí ngân hàng",
   bank_interest: "Lãi tiền gửi",
@@ -122,8 +126,8 @@ export function debtClosingAmtClass(ledgerType: "ar_131" | "ap_331", amount: num
 }
 
 export function txCategoryTone(category: string): StatusBadgeTone {
-  if (category === "partner_ar" || category === "partner_refund_in") return "success";
-  if (category === "partner_ap" || category === "partner_refund_out") return "brand";
+  if (category === "partner_ar" || category === "partner_refund_in" || category === "payroll_refund") return "success";
+  if (category === "partner_ap" || category === "partner_refund_out" || category === "piecework") return "brand";
   if (category === "unclassified") return "danger";
   if (category === "tax_customs" || category === "payroll") return "warning";
   return "neutral";

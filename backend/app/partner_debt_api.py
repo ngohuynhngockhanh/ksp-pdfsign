@@ -38,8 +38,13 @@ _VALID_TX_CATEGORIES = {
     "partner_refund_out",
     "partner_refund_in",
     "internal_transfer",
+    "term_deposit",
+    "tax_customs",
     "tax_payment",
     "payroll",
+    "payroll_refund",
+    "piecework",
+    "card_refund",
     "director_loan",
     "bank_fee",
     "bank_interest",
@@ -213,6 +218,22 @@ def api_partner_debt_summary(
         q=q,
         hide_bank_fees=hide_bank_fees,
         history_from="all" if history_from == "all" else _validate_iso_date(history_from, "history_from"),
+    )
+
+
+@router.get("/individuals")
+def api_partner_debt_individuals(
+    from_date: str = Query(""),
+    to_date: str = Query(""),
+    q: str = Query(""),
+    _user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    return partner_debt.compute_individuals_summary(
+        db,
+        from_date=_validate_iso_date(from_date, "from_date"),
+        to_date=_validate_iso_date(to_date, "to_date"),
+        q=q,
     )
 
 

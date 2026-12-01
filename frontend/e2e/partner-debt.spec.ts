@@ -430,6 +430,146 @@ async function mockPartnerDebt(page: Page, opts?: { extraPartners?: number }) {
       });
     }
 
+    if (path === "/api/partner-debt/individuals") {
+      return route.fulfill({
+        json: {
+          from_date: "2026-01-01",
+          to_date: "2026-12-31",
+          kpi: {
+            piecework_total_net: 37_367_498,
+            piecework_paid_total: 27_367_498,
+            piecework_owing_total: 10_000_000,
+            piecework_worker_count: 2,
+            piecework_contract_count: 4,
+            payroll_total_net_payable: 473_364_665,
+            payroll_paid_for_period: 473_364_665,
+            payroll_prior_period_paid: 12_322_500,
+            payroll_owing_total: 0,
+            payroll_employee_count: 2,
+            total_individual_owing: 10_000_000,
+          },
+          piecework_workers: [
+            {
+              worker_key: "054206009127",
+              name: "Huỳnh Đức Lộc",
+              id_card: "054206009127",
+              tax_code: "",
+              bank_account: "0343323746",
+              bank_name: "VietinBank",
+              contract_count: 3,
+              total_gross: 10_899_999,
+              total_tax: 0,
+              total_net: 10_899_999,
+              paid_bank: 9_899_999,
+              paid_cash: 0,
+              paid_total: 9_899_999,
+              closing_net: 1_000_000,
+              pending_docs_count: 1,
+              status: "owing",
+              contracts: [
+                {
+                  contract_id: 4,
+                  contract_code: "01102026-04/HĐGK-INUT-RK3528",
+                  contract_type: "gia_cong",
+                  contract_date: "2026-10-01",
+                  date_vn: "01/10/2026",
+                  title: "Gia công RK3528",
+                  payment_method: "bank_transfer",
+                  doc_status: "completed",
+                  gross_amount: 4_900_000,
+                  tax_amount: 0,
+                  net_amount: 4_900_000,
+                  paid_bank: 4_900_000,
+                  paid_cash: 0,
+                  paid_total: 4_900_000,
+                  remaining_amount: 0,
+                  status: "paid",
+                  matched_txs: [
+                    {
+                      id: 433,
+                      txn_date: "2026-10-14",
+                      date_vn: "14/10/2026",
+                      reference_number: "FT262870001",
+                      amount: 4_900_000,
+                      description: "INUT tt HDGK 0110202604",
+                    },
+                  ],
+                },
+                {
+                  contract_id: 7,
+                  contract_code: "10112026-07/HĐGK-INUT-PYMID-NEBI",
+                  contract_type: "thi_cong",
+                  contract_date: "2026-11-10",
+                  date_vn: "10/11/2026",
+                  title: "Thi công PYMID NEBI",
+                  payment_method: "bank_transfer",
+                  doc_status: "pending_docs",
+                  gross_amount: 1_000_000,
+                  tax_amount: 0,
+                  net_amount: 1_000_000,
+                  paid_bank: 0,
+                  paid_cash: 0,
+                  paid_total: 0,
+                  remaining_amount: 1_000_000,
+                  status: "unpaid",
+                  matched_txs: [],
+                },
+              ],
+            },
+            {
+              worker_key: "046170009832",
+              name: "Lê Thị Bích Lệ",
+              id_card: "046170009832",
+              tax_code: "",
+              bank_account: "046170009832",
+              bank_name: "Techcombank",
+              contract_count: 1,
+              total_gross: 9_000_000,
+              total_tax: 0,
+              total_net: 9_000_000,
+              paid_bank: 0,
+              paid_cash: 0,
+              paid_total: 0,
+              closing_net: 9_000_000,
+              pending_docs_count: 1,
+              status: "owing",
+              contracts: [],
+            },
+          ],
+          unmatched_piecework_txs: [],
+          payroll_employees: [
+            {
+              employee_id: 1,
+              code: "HR-KHANH",
+              name: "Ngô Huỳnh Ngọc Khánh",
+              position: "GD",
+              bank_account: "0972768491",
+              statement_months: 11,
+              basis: "statements_matched",
+              total_gross: 296_700_254,
+              total_pit: 2_142_176,
+              total_net_payable: 288_205_578,
+              paid_for_period: 288_205_578,
+              prior_period_paid: 12_322_500,
+              refund_total: 21_742_500,
+              closing_net: 0,
+              status: "settled",
+              monthly_rows: [
+                {
+                  month: "2026-01",
+                  statement_net: 23_122_500,
+                  paid_net: 23_212_500,
+                  diff: -90_000,
+                  tx_refs: ["FT260270001 (27/01/2026)"],
+                },
+              ],
+              transactions: [],
+            },
+          ],
+        },
+      });
+    }
+
     return route.fulfill({ json: {} });
   });
 
@@ -573,6 +713,19 @@ test("renders PartnerDebt reconciliation flow, alerts, bank mapping, without ove
   await expect.poll(() => getPatchedBody()?.partner_mst).toBe(TTP_MST);
   expect(getPatchedBody()?.remember_account).toBe(true);
 
+  // Switch to Individuals (Khoan & Luong) tab and verify HDGK + TK 334 sections
+  await page.getByRole("tab", { name: /Khoán & Lương/i }).click();
+  await expect(page.getByText(/Hợp đồng Giao khoán & Cá nhân/i)).toBeVisible();
+  await expect(page.getByText(/Lương Hợp đồng Lao động \(TK 334\)/i)).toBeVisible();
+  await expect(page.getByText("Huỳnh Đức Lộc").first()).toBeVisible();
+  await expect(page.getByText("Ngô Huỳnh Ngọc Khánh").first()).toBeVisible();
+  await expect(page.getByText(/288\.205\.578/).first()).toBeVisible();
+
+  const ovIndiv = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2,
+  );
+  expect(ovIndiv).toBe(true);
+
   const ovBank = await page.evaluate(
     () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2,
   );
@@ -601,6 +754,10 @@ test("supports dark mode, quick filter chips, sorting, and load-more pagination 
 
   await page.getByRole("button", { name: /^Còn nợ$/ }).click();
   await expect.poll(() => getLastSummaryQuery().status).toBe("owing");
+
+  // Also verify Khoán & Lương in dark mode with zero overflow
+  await page.getByRole("tab", { name: /Khoán & Lương/i }).click();
+  await expect(page.getByText("Huỳnh Đức Lộc").first()).toBeVisible();
 
   // Verify zero horizontal overflow in dark mode
   const ovDark = await page.evaluate(

@@ -13,6 +13,11 @@ from app.db import (
     Document,
     IhoadonInvoice,
     InvPurchase,
+    PayrollEmployee,
+    PayrollImport,
+    PayrollStatement,
+    PieceworkContract,
+    PieceworkContractor,
     get_session,
 )
 
@@ -414,3 +419,209 @@ def test_ttp_2025_2026_reconciliation_alerts_and_exports(debt_client):
         assert doc.signed is False
     finally:
         gen.close()
+
+
+def test_individuals_piecework_and_payroll_reconciliation(debt_client):
+    gen = get_session()
+    db = next(gen)
+    try:
+        # Remove startup demo seed rows in isolated tmp_path DB for deterministic totals
+        db.query(PieceworkContract).delete()
+        db.query(PieceworkContractor).delete()
+        db.commit()
+
+        # Seed Huỳnh Đức Nhâm as PayrollEmployee + seed PieceworkContractor sharing his STK 101872057703 (like demo CTV-DUNG-8231)
+        emp_khanh = PayrollEmployee(code="HR-KHANH", name="Ngô Huỳnh Ngọc Khánh", position="GD")
+        emp_nham = PayrollEmployee(code="HR-NHAM", name="Huỳnh Đức Nhâm", position="NV")
+        emp_trial = PayrollEmployee(code="HR-TRIAL", name="THỬ VIỆC", position="")
+        db.add_all([emp_khanh, emp_nham, emp_trial])
+        db.flush()
+
+        p_imp = PayrollImport(month="2026-05", filename="luong_test.xlsx", sha256="test_sha_2026_05")
+        db.add(p_imp)
+        db.flush()
+
+        # Monthly statements for 2026-01 & 2026-05
+        db.add_all([
+            PayrollStatement(
+                employee_id=emp_khanh.id,
+                month="2026-01",
+                source_import_id=p_imp.id,
+                is_current=True,
+                gross_income=23_700_000,
+                pit_withheld=0,
+                net_payable=23_122_500,
+            ),
+            PayrollStatement(
+                employee_id=emp_khanh.id,
+                month="2026-05",
+                source_import_id=p_imp.id,
+                is_current=True,
+                gross_income=20_650_000,
+                pit_withheld=0,
+                net_payable=20_072_500,
+            ),
+            PayrollStatement(
+                employee_id=emp_nham.id,
+                month="2026-01",
+                source_import_id=p_imp.id,
+                is_current=True,
+                gross_income=17_650_000,
+                pit_withheld=0,
+                net_payable=17_072_500,
+            ),
+        ])
+
+        # Seed contractor colliding on Nhâm's salary account
+        db.add(
+            PieceworkContractor(
+                code="CTV-COLLIDE",
+                name="Hoàng Văn Dũng",
+                id_card="014095008231",
+                bank_account="101872057703",
+                bank_name="VietinBank",
+            )
+        )
+
+        # Piecework contracts (Loc: 2 bank paid + 1 unpaid; Nam: cash completed; Le: unpaid bank_transfer)
+        db.add_all([
+            PieceworkContract(
+                contract_code="01102026-04/HĐGK-INUT-RK3528",
+                contract_type="gia_cong",
+                contract_date="2026-10-01",
+                worker_name="Huỳnh Đức Lộc",
+                worker_id_card="054206009127",
+                worker_bank_account="0343323746",
+                payment_method="bank_transfer",
+                total_amount=4_900_000,
+                net_amount=4_900_000,
+                status="completed",
+                portal_token="tok-loc-1",
+            ),
+            PieceworkContract(
+                contract_code="31102026-06/HĐGK-INUT-VIETHUNGPOWER",
+                contract_type="thi_cong",
+                contract_date="2026-10-31",
+                worker_name="Huỳnh Đức Lộc",
+                worker_id_card="054206009127",
+                worker_bank_account="0343323746",
+                payment_method="bank_transfer",
+                total_amount=4_999_999,
+                net_amount=4_999_999,
+                status="completed",
+                portal_token="tok-loc-2",
+            ),
+            PieceworkContract(
+                contract_code="10112026-07/HĐGK-INUT-PYMID-NEBI",
+                contract_type="thi_cong",
+                contract_date="2026-11-10",
+                worker_name="Huỳnh Đức Lộc",
+                worker_id_card="054206009127",
+                worker_bank_account="0343323746",
+                payment_method="bank_transfer",
+                total_amount=1_000_000,
+                net_amount=1_000_000,
+                status="pending_docs",
+                portal_token="tok-loc-3",
+            ),
+            PieceworkContract(
+                contract_code="01102026-05/HĐGK-INUT-KN",
+                contract_type="thi_cong",
+                contract_date="2026-10-01",
+                worker_name="Phạm Đức Nam",
+                worker_id_card="066201012256",
+                payment_method="cash",
+                total_amount=4_999_999,
+                net_amount=4_999_999,
+                status="completed",
+                portal_token="tok-nam-1",
+            ),
+            PieceworkContract(
+                contract_code="10112026-INUT-30NGUYENHUE",
+                contract_type="mua_ban_ca_nhan",
+                contract_date="2026-11-10",
+                worker_name="Lê Thị Bích Lệ",
+                worker_id_card="046170009832",
+                worker_bank_account="046170009832",
+                payment_method="bank_transfer",
+                total_amount=9_000_000,
+                net_amount=9_000_000,
+                status="pending_docs",
+                portal_token="tok-le-1",
+            ),
+        ])
+        db.commit()
+    finally:
+        gen.close()
+
+    stmt_bytes = _make_tcb_workbook_bytes(
+        period_label="Từ ngày 01/11/2025 đến 30/11/2026",
+        opening_balance=300_000_000,
+        closing_balance=300_000_000 - (
+            5_680_000 + 12_322_500 + 23_212_500 + 17_072_500 + 21_742_500 + 19_982_500 - 21_742_500
+            + 4_900_000 + 4_999_999
+        ),
+        tx_rows_oldest_first=[
+            ("11/11/2025", "FT253150001", "VCB", "0972768491", "NGO HUYNH NGOC KHANH", "Tra luong thang 11 nam 2025", 5_680_000, 0),
+            ("06/01/2026", "FT260060001", "VCB", "0972768491", "NGO HUYNH NGOC KHANH", "Chuyen khoan tien luong t12-2025", 12_322_500, 0),
+            ("27/01/2026", "FT260270001", "VCB", "0972768491", "NGO HUYNH NGOC KHANH", "Chuyen khoan tien luong t1 2026", 23_212_500, 0),
+            ("27/01/2026", "FT260270002", "CTG", "101872057703", "HUYNH DUC NHAM", "Chuyen khoan tien luong thuong t1 2026", 17_072_500, 0),
+            ("27/05/2026", "FT261470001", "VCB", "0972768491", "NGO HUYNH NGOC KHANH", "Chuyen khoan luong t5 2026", 21_742_500, 0),
+            ("27/05/2026", "FT261470002", "VCB", "0972768491", "NGO HUYNH NGOC KHANH", "Chuyen khoan luong t5 2026", 19_982_500, 0),
+            ("27/05/2026", "FT261470003", "VCB", "0972768491", "", "NGO HUYNH NGOC KHANH chuyen lai tie n luong vi chuyen khoan nham so tie n cho cty inut", 0, 21_742_500),
+            ("14/10/2026", "FT262870001", "CTG", "0343323746", "HUYNH DUC LOC 109882264689", "INUT tt HDGK 0110202604 ky 0110 HUYNH DUC LOC", 4_900_000, 0),
+            ("07/11/2026", "FT263110001", "CTG", "0343323746", "HUYNH DUC LOC 109882264689", "INUT tt HDGK 3110202606 ky 3110 HUYNH DUC LOC", 4_999_999, 0),
+        ],
+    )
+    imp = debt_client.post(
+        "/api/partner-debt/bank-statements/import",
+        files={"file": ("indiv.xlsx", stmt_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert imp.status_code == 200, imp.text
+
+    # Verify raw categories on bank transactions
+    txs_resp = debt_client.get("/api/partner-debt/bank-transactions?limit=200").json()["items"]
+    by_ref = {t["reference_number"]: t for t in txs_resp}
+    assert by_ref["FT253150001"]["category"] == "payroll"
+    assert by_ref["FT260270002"]["category"] == "payroll"  # Not hijacked by seed PieceworkContractor on 101872057703
+    assert by_ref["FT261470003"]["category"] == "payroll_refund"
+    assert by_ref["FT262870001"]["category"] == "piecework"
+    assert by_ref["FT263110001"]["category"] == "piecework"
+
+    # Verify corporate MST summary is unaffected (0 unmapped, no individuals mixed into MST ledger)
+    summ = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31").json()
+    assert summ["kpi"]["unmapped_bank_tx_count"] == 0
+    assert not any("Lộc" in it["name"] or "Khánh" in it["name"] for it in summ["items"])
+
+    # Verify /api/partner-debt/individuals
+    ind = debt_client.get("/api/partner-debt/individuals?from_date=2026-01-01&to_date=2026-12-31")
+    assert ind.status_code == 200, ind.text
+    data = ind.json()
+    kpi = data["kpi"]
+    assert kpi["piecework_owing_total"] == 10_000_000
+    assert kpi["payroll_prior_period_paid"] == 12_322_500
+    assert kpi["payroll_owing_total"] == 0
+
+    loc = next(w for w in data["piecework_workers"] if w["name"] == "Huỳnh Đức Lộc")
+    assert loc["total_net"] == 10_899_999
+    assert loc["paid_bank"] == 9_899_999
+    assert loc["closing_net"] == 1_000_000
+
+    nam = next(w for w in data["piecework_workers"] if w["name"] == "Phạm Đức Nam")
+    assert nam["paid_cash"] == 4_999_999
+    assert nam["closing_net"] == 0
+
+    le = next(w for w in data["piecework_workers"] if w["name"] == "Lê Thị Bích Lệ")
+    assert le["closing_net"] == 9_000_000
+
+    khanh = next(e for e in data["payroll_employees"] if e["name"] == "Ngô Huỳnh Ngọc Khánh")
+    assert khanh["total_net_payable"] == 43_195_000
+    assert khanh["paid_for_period"] == 43_195_000
+    assert khanh["prior_period_paid"] == 12_322_500
+    assert khanh["refund_total"] == 21_742_500
+    assert khanh["closing_net"] == 0
+
+    nham = next(e for e in data["payroll_employees"] if e["name"] == "Huỳnh Đức Nhâm")
+    assert nham["total_net_payable"] == 17_072_500
+    assert nham["paid_for_period"] == 17_072_500
+    assert nham["closing_net"] == 0

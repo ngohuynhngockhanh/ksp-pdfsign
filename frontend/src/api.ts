@@ -2583,6 +2583,18 @@ export const api = {
     const qs = q.toString();
     return req<PartnerDebtSummaryResp>(`/api/partner-debt/summary${qs ? `?${qs}` : ""}`);
   },
+  async partnerDebtIndividuals(params?: {
+    from_date?: string;
+    to_date?: string;
+    q?: string;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.q) q.set("q", params.q);
+    const qs = q.toString();
+    return req<PartnerDebtIndividualsResp>(`/api/partner-debt/individuals${qs ? `?${qs}` : ""}`);
+  },
   async partnerDebtPartners(q = "", refresh = false) {
     const p = new URLSearchParams();
     if (q) p.set("q", q);
@@ -6821,5 +6833,127 @@ export interface BankTransactionItem {
   mapping_confidence: number;
   mapping_reason: string;
   note: string;
+}
+
+export interface PieceworkMatchedTxItem {
+  id: number;
+  txn_date: string;
+  date_vn: string;
+  reference_number: string;
+  amount: number;
+  description: string;
+}
+
+export interface PieceworkContractReconItem {
+  contract_id: number;
+  contract_code: string;
+  contract_type: string;
+  contract_date: string;
+  date_vn: string;
+  title: string;
+  payment_method: string;
+  doc_status: string;
+  gross_amount: number;
+  tax_amount: number;
+  net_amount: number;
+  paid_bank: number;
+  paid_cash: number;
+  paid_total: number;
+  remaining_amount: number;
+  status: "paid" | "partial" | "overpaid" | "unpaid";
+  matched_txs: PieceworkMatchedTxItem[];
+}
+
+export interface PieceworkWorkerItem {
+  worker_key: string;
+  name: string;
+  id_card: string;
+  tax_code: string;
+  bank_account: string;
+  bank_name: string;
+  contract_count: number;
+  total_gross: number;
+  total_tax: number;
+  total_net: number;
+  paid_bank: number;
+  paid_cash: number;
+  paid_total: number;
+  closing_net: number;
+  pending_docs_count: number;
+  status: "owing" | "overpaid" | "settled";
+  contracts: PieceworkContractReconItem[];
+}
+
+export interface UnmatchedPieceworkTxItem {
+  id: number;
+  txn_date: string;
+  date_vn: string;
+  reference_number: string;
+  counterparty_account: string;
+  counterparty_name: string;
+  description: string;
+  amount: number;
+}
+
+export interface PayrollMonthReconItem {
+  month: string;
+  statement_net: number;
+  paid_net: number;
+  diff: number;
+  tx_refs: string[];
+}
+
+export interface PayrollIndividualTxItem {
+  id: number;
+  txn_date: string;
+  date_vn: string;
+  target_month: string;
+  bucket: "in_period" | "prior_period";
+  category: string;
+  reference_number: string;
+  description: string;
+  debit_amount: number;
+  credit_amount: number;
+}
+
+export interface PayrollEmployeeReconItem {
+  employee_id: number;
+  code: string;
+  name: string;
+  position: string;
+  bank_account: string;
+  statement_months: number;
+  basis: "statements_matched" | "bank_only_no_statements";
+  total_gross: number;
+  total_pit: number;
+  total_net_payable: number;
+  paid_for_period: number;
+  prior_period_paid: number;
+  refund_total: number;
+  closing_net: number;
+  status: "owing" | "overpaid" | "settled" | "bank_only";
+  monthly_rows: PayrollMonthReconItem[];
+  transactions: PayrollIndividualTxItem[];
+}
+
+export interface PartnerDebtIndividualsResp {
+  from_date: string;
+  to_date: string;
+  kpi: {
+    piecework_total_net: number;
+    piecework_paid_total: number;
+    piecework_owing_total: number;
+    piecework_worker_count: number;
+    piecework_contract_count: number;
+    payroll_total_net_payable: number;
+    payroll_paid_for_period: number;
+    payroll_prior_period_paid: number;
+    payroll_owing_total: number;
+    payroll_employee_count: number;
+    total_individual_owing: number;
+  };
+  piecework_workers: PieceworkWorkerItem[];
+  unmatched_piecework_txs: UnmatchedPieceworkTxItem[];
+  payroll_employees: PayrollEmployeeReconItem[];
 }
 
