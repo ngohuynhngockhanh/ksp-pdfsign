@@ -1379,3 +1379,181 @@ def test_multi_installment_match_and_small_cash_invoice_settlement(debt_client):
     assert smap[("0322222222", "ap_331")]["closing_net"] == 6_500_000
     assert smap[(DUAL_MST, "ap_331")]["closing_net"] == 10_000_000
     assert smap[(DUAL_MST, "ar_131")]["closing_net"] == 25_000_000
+
+
+def test_internal_sheet_parser_formula_audit_and_two_book_bridge(debt_client):
+    """Kiem tra phan tich Google Sheet So Noi bo (2 so), bat loi thieu cong thuc I50 (3.175.200d),
+    tong tien mat, dong chua dien don gia, bao ve SSRF URL, va cau doi chieu 2 so (Tax vs Noi bo).
+    """
+    import datetime as _dt
+
+    # 1. Import 2025 + 2026 TTP statements so Tax Book matches 1,956,296,330 billed vs 2,029,747,100 net paid (-73,450,770)
+    st25 = _make_tcb_workbook_bytes(
+        period_label="Từ ngày 01/01/2025 đến 31/12/2025",
+        opening_balance=100_000_000,
+        closing_balance=128_512_000,
+        tx_rows_oldest_first=[
+            ("16/12/2025", "FT25350732758965", "TCB", "14021809266869", "TPC JOIN STOCK COMPANY .", "TT HD 20", 0, 28_512_000),
+        ],
+    )
+    assert debt_client.post(
+        "/api/partner-debt/bank-statements/import",
+        files={"file": ("ttp25_int.xlsx", st25, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    ).status_code == 200
+
+    # Replace 21/C25TPK + 2026 payments summing to 2,083,300,350 in - 53,553,250 refund = 2,029,747,100
+    ttp_rows = [
+        ("27/01/2026", "FT26027450049182", "TCB", "14021809266869", "TPC JOIN STOCK COMPANY .", "TT Dot 1", 0, 50_000_000),
+        ("26/02/2026", "FT26057874450787", "TCB", "14021809266869", "TPC JOIN STOCK COMPANY .", "TT Dot 2", 0, 43_533_070),
+        ("29/04/2026", "FT26119575203532", "TCB", "14021809266869", "TPC JOIN STOCK COMPANY .", "TT Dot 3", 0, 41_526_000),
+        ("25/05/2026", "FT26145376291026", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 4", 0, 40_882_270),
+        ("26/05/2026", "FT26146272844690", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 5", 0, 33_356_930),
+        ("27/06/2026", "FT26178276065962", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 6", 0, 30_000_000),
+        ("10/07/2026", "FT26191036905007", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 7", 0, 60_000_000),
+        ("03/08/2026", "FT26215A06005398", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 8", 0, 114_212_480),
+        ("03/08/2026", "FT26215374445254", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 9", 0, 29_615_400),
+        ("13/08/2026", "FT26225A06000173", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 10", 0, 245_014_200),
+        ("26/08/2026", "FT26238A06002841", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 11", 0, 155_032_000),
+        ("28/09/2026", "FT26271062525273", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 12", 0, 93_960_000),
+        ("28/09/2026", "FT26271407527990", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 13", 0, 90_608_000),
+        ("13/10/2026", "FT26286A06002929", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 14", 0, 871_560_000),
+        ("22/10/2026", "FT26295A06002123", "TCB", "1271373999", "TAN THANH PHUONG", "TT Dot 15", 0, 184_000_000),
+        ("26/10/2026", "FT26299198509745", "TCB", "1271373999", "TAN THANH PHUONG", "Hoan tra tien chuyen khoan thua TTP", 53_553_250, 0),
+    ]
+    st26 = _make_tcb_workbook_bytes(
+        period_label="Từ ngày 01/01/2026 đến 30/11/2026",
+        opening_balance=128_512_000,
+        closing_balance=128_512_000 + 2_029_747_100,
+        tx_rows_oldest_first=ttp_rows,
+    )
+    assert debt_client.post(
+        "/api/partner-debt/bank-statements/import",
+        files={"file": ("ttp26_int.xlsx", st26, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    ).status_code == 200
+
+    # 2. Build realistic internal workbook with the exact missing-formula bug on row 50 (3,175,200) & cash mismatch
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Công nợ Tân Thanh Phương 2026 -"
+    for _ in range(7):
+        ws.append([])
+    ws.append([None, "Ngày", "TÊN HÀNG", "ĐƠN VỊ TÍNH", "SỐ LƯỢNG", "ĐƠN GIÁ", "THÀNH TIỀN", "Số tiền Thanh toán", "Tồn nợ cuối"])
+    # Rows 9..11 zero template
+    for i in range(1, 4):
+        ws.append([None, i, f"Template {i}", "cái", 0, 100_000, 0])
+
+    # Helper to append data row while keeping track of exact row numbers
+    def _add(b, c, qty=0, price=0, g=0, h=0, i_val=None, i_f=None, j="", k=""):
+        r = ws.max_row + 1
+        ws.cell(r, 2, b)
+        ws.cell(r, 3, c)
+        if qty:
+            ws.cell(r, 5, qty)
+        if price:
+            ws.cell(r, 6, price)
+        if g:
+            ws.cell(r, 7, g)
+        if h:
+            ws.cell(r, 8, h)
+        if i_val is not None:
+            ws.cell(r, 9, i_val)
+        if j:
+            ws.cell(r, 10, j)
+        if k:
+            ws.cell(r, 11, k)
+
+    # Opening old debt 133,783,070 + Dec items -> 143,533,070
+    _add(1, "Công nợ cũ Tân Thanh Phương (chỉ gồm phần mềm)", 1, 133_783_070, 133_783_070, 0, 133_783_070)
+    _add(2, "Tính năng CMS VNMAP.AI + Update 12/2025", 1, 9_750_000, 9_750_000, 0, 143_533_070)
+    _add(_dt.datetime(2026, 1, 26), "thanh toán công nợ", h=50_000_000, i_val=93_533_070)
+    _add(_dt.datetime(2026, 2, 26), "thanh toán công nợ", h=43_533_070, i_val=50_000_000)
+    _add(_dt.datetime(2026, 4, 7), "Lô thiết bị T4/2026", 1, 21_958_000, 21_958_000, 0, 71_958_000)
+    _add(_dt.datetime(2026, 4, 28), "thanh toán công nợ", h=41_526_000, i_val=30_432_000)
+    # 2026-05..07 bank payments + goods + cash (Tomko + Scan = 25,875,070)
+    _add(None, "Cảm biến & vật tư + Màn hình Tomko + Scan", 1, 1_880_351_100, 1_880_351_100, 0, 1_910_783_100)
+    _add(None, "thanh toán màn hình tomko (TM)", h=8_275_070, i_val=1_902_508_030, j="TT TM", k="VIB 22/06/2026")
+    _add(None, "Thanh toán màn hình tomko (TM)", h=10_600_000, i_val=1_891_908_030, j="TT TM", k="VIB 22/06/2026")
+    _add(None, "Thanh toán mua máy scan", h=7_000_000, i_val=1_884_908_030)
+    # Missing balance cell on this row (3,175,200)!
+    r_bug = ws.max_row + 1
+    _add(None, "cam usb shopee 8mp", 3, 1_058_400, 3_175_200, 0, None, j="e tính vat rùi")
+    # Next row skips r_bug cleanly (only reflects +10,000,000 on 1,884,908,030 -> 1,894,908,030)
+    _add(None, "Hàng chưa xuất VAT (LK Thủ Đức)", 1, 10_000_000, 10_000_000, 0, 1_894_908_030)
+    # Remainder of bank payments totaling (2,083,300,350 - 50M - 43.53307M - 41.526M = 1,948,241,280)
+    _add(None, "Các đợt thanh toán NH T5-T10/2026", h=1_948_241_280, i_val=-53_333_250)
+    # Refund row on sheet: wait check charge so true_running = 3,175,200 & sheet_bal = 0 -> charge = 53,553,250, let's adjust preceding goods so exact match!
+    ws.cell(r_bug - 3, 7, 1_880_351_100 - 220_000)  # placeholder adjusted below for exact 0 sheet_bal
+
+    # Recompute cleanly so sheet_bal lands at 0 while true_running lands at 3,175,200!
+    ws.delete_rows(r_bug - 4, 10)
+    # Exact check:
+    # Opening + goods_before_bug: (133,783,070 + 9,750,000 + 21,958,000 + 1,880,131,100) = 2,045,622,170
+    # Wait: make total goods = 2,058,797,370 and refund = 53,553,250, total pay = 2,083,300,350 + 25,875,070 = 2,109,175,420
+    # So remaining after 2,045,622,170 before bug + 3,175,200 (bug) + 10,000,000 = 2,058,797,370! Exact!!
+    _add(None, "Cảm biến & vật tư + Màn hình Tomko + Scan", 1, 1_880_131_100, 1_880_131_100, 0, 1_910_563_100)
+    _add(None, "thanh toán màn hình tomko (TM)", h=8_275_070, i_val=1_902_288_030, j="TT TM", k="VIB 22/06/2026")
+    _add(None, "Thanh toán màn hình tomko (TM)", h=10_600_000, i_val=1_891_688_030, j="TT TM", k="VIB 22/06/2026")
+    _add(None, "Thanh toán mua máy scan", h=7_000_000, i_val=1_884_688_030)
+    _add(None, "cam usb shopee 8mp", 3, 1_058_400, 3_175_200, 0, None, j="e tính vat rùi")
+    _add(None, "Hàng chưa xuất VAT (LK Thủ Đức)", 1, 10_000_000, 10_000_000, 0, 1_894_688_030)
+    _add(None, "Các đợt thanh toán NH T5-T10/2026", h=1_948_241_280, i_val=-53_553_250)
+    _add(None, "iNut JSC chuyển khoản lại để clear công nợ thực tế", g=53_553_250, i_val=0)
+    _add(None, "IPEX Mua mới", qty=50)
+    ws.append([None, "TỔNG CỘNG", None, None, None, None, "=SUM(G9:G20)"])
+    ws.append([None, None, None, None, None, None, None, "TT Tiền mặt", 18_875_070])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+
+    # 3. SSRF protection test on API endpoint
+    bad_r = debt_client.post(
+        f"/api/partner-debt/partners/{TTP_MST}/internal-sheet/sync",
+        json={"sheet_url": "http://127.0.0.1:2032/secret", "ledger_type": "ar_131"},
+    )
+    assert bad_r.status_code == 400
+
+    # 4. Sync via service helper with raw xlsx_bytes and verify via REST API
+    gen = get_session()
+    db = next(gen)
+    try:
+        rep = partner_debt.sync_partner_internal_sheet(
+            db,
+            TTP_MST,
+            sheet_url="https://docs.google.com/spreadsheets/d/1DMrKUA3e-FASQ4HNLLc6dAmnpoyIamZXmzbnSymXogo/edit",
+            sheet_tab="Công nợ Tân Thanh Phương 2026 -",
+            ledger_type="ar_131",
+            xlsx_bytes=buf.getvalue(),
+        )
+    finally:
+        gen.close()
+
+    assert rep["kpi"]["true_closing_balance"] == 3_175_200
+    assert rep["kpi"]["sheet_claimed_closing"] == 0
+    assert rep["kpi"]["formula_discrepancy"] == 3_175_200
+    assert rep["kpi"]["cash_payments_total"] == 25_875_070
+    assert rep["kpi"]["bank_payments_total"] == 2_083_300_350
+    assert rep["kpi"]["refund_out_total"] == 53_553_250
+    assert rep["kpi"]["unpriced_rows_count"] == 1
+    codes = {iss["code"] for iss in rep["audit_issues"]}
+    assert "closing_balance_discrepancy" in codes
+    assert "missing_balance_formula" in codes
+    assert "footer_cash_mismatch" in codes
+    assert "unpriced_items" in codes
+
+    br = rep["two_book_bridge"]
+    assert br["bank_in_diff"] == 0
+    assert br["refund_diff"] == 0
+    assert br["net_unbilled_gap"] == 76_625_970
+    assert br["vat_needed_current_bank"] == 73_450_770
+    assert br["vat_needed_if_shortfall_paid"] == 76_625_970
+
+    # Embedded in /partners/{mst} and GET /internal-sheet
+    det_r = debt_client.get(f"/api/partner-debt/partners/{TTP_MST}?ledger_type=ar_131&from_date=2026-01-01&to_date=2026-12-31")
+    assert det_r.status_code == 200 and det_r.json()["internal_sheet"]["kpi"]["true_closing_balance"] == 3_175_200
+    sh_r = debt_client.get(f"/api/partner-debt/partners/{TTP_MST}/internal-sheet?ledger_type=ar_131")
+    assert sh_r.status_code == 200 and sh_r.json()["internal_sheet"]["kpi"]["formula_discrepancy"] == 3_175_200
+
+    # Unlink cleanly
+    del_sh = debt_client.delete(f"/api/partner-debt/partners/{TTP_MST}/internal-sheet?ledger_type=ar_131")
+    assert del_sh.status_code == 200 and del_sh.json()["ok"] is True
+    assert debt_client.get(f"/api/partner-debt/partners/{TTP_MST}/internal-sheet?ledger_type=ar_131").json()["internal_sheet"] is None

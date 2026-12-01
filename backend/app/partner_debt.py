@@ -3,18 +3,20 @@ from __future__ import annotations
 
 import html
 import io
+import json
 import logging
 import re
 import shutil
 import subprocess
 import tempfile
 import unicodedata
+import urllib.request
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from sqlalchemy import delete, func, or_, select
@@ -36,6 +38,7 @@ from .db import (
     InvCustomsDriveFolder,
     InvPurchase,
     PartnerBankAlias,
+    PartnerInternalSheet,
     PartnerOpeningBalance,
     PartnerProfile,
     PayrollEmployee,
@@ -2110,6 +2113,14 @@ def get_partner_detail(
         data["open_by_mst_ledger"].get((mst_norm, other_ledger), []),
     )
 
+    internal_row = db.scalar(
+        select(PartnerInternalSheet).where(
+            PartnerInternalSheet.partner_mst_norm == mst_norm,
+            PartnerInternalSheet.ledger_type == ledger_type,
+        )
+    )
+    internal_sheet_report = _assemble_internal_sheet_report(internal_row, state) if internal_row is not None else None
+
     return {
         "partner": {
             "mst_norm": prof.mst_norm,
@@ -2206,6 +2217,7 @@ def get_partner_detail(
                 reverse=True,
             )
         ],
+        "internal_sheet": internal_sheet_report,
     }
 
 
@@ -3976,3 +3988,587 @@ def compute_customs_reconciliation(
         "declarations": decl_items,
         "in_transit_payments": in_transit_payments,
     }
+
+
+_GSHEET_URL_RE = re.compile(
+    r"^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]{20,80})(?:[/?#].*)?$"
+)
+
+
+def extract_google_sheet_id(url: str) -> str:
+    """Trich xuat Google Sheet ID hop le va chan moi URL ngoai docs.google.com/spreadsheets/d/."""
+    clean = (url or "").strip()
+    m = _GSHEET_URL_RE.match(clean)
+    if not m:
+        raise ValueError("Link Google Sheet không hợp lệ (chỉ chấp nhận https://docs.google.com/spreadsheets/d/...)")
+    return m.group(1)
+
+
+def _cell_num(val: Any) -> int:
+    if val is None or isinstance(val, bool):
+        return 0
+    if isinstance(val, (int, float)):
+        return int(round(float(val)))
+    s = str(val).strip()
+    if not s:
+        return 0
+    try:
+        return int(round(money.parse_num(s)))
+    except Exception:
+        return 0
+
+
+def _cell_qty(val: Any) -> float:
+    if val is None or isinstance(val, bool):
+        return 0.0
+    if isinstance(val, (int, float)):
+        return float(val)
+    try:
+        return float(money.parse_num(str(val).strip()))
+    except Exception:
+        return 0.0
+
+
+def _extract_sheet_row_date(date_cell: Any, *extra_texts: Any) -> str:
+    if isinstance(date_cell, datetime):
+        return date_cell.date().isoformat()
+    if isinstance(date_cell, date):
+        return date_cell.isoformat()
+    candidates = [str(date_cell or "")]
+    candidates.extend(str(x or "") for x in extra_texts)
+    for raw in candidates:
+        if not raw.strip():
+            continue
+        m_iso = re.search(r"\b(202[4-9]-\d{2}-\d{2})\b", raw)
+        if m_iso:
+            return m_iso.group(1)
+        m_vn = re.search(r"\b(0?[1-9]|[12]\d|3[01])[/-](0?[1-9]|1[0-2])[/-](202[4-9])\b", raw)
+        if m_vn:
+            return f"{m_vn.group(3)}-{int(m_vn.group(2)):02d}-{int(m_vn.group(1)):02d}"
+        m_sp = re.search(r"(?:thanh toan|ngay)\s+(0?[1-9]|[12]\d|3[01])\s+(0?[1-9]|1[0-2])\s+(202[4-9])\b", normalize_text(raw))
+        if m_sp:
+            return f"{m_sp.group(3)}-{int(m_sp.group(2)):02d}-{int(m_sp.group(1)):02d}"
+    return ""
+
+
+def parse_internal_sheet_workbook(xlsx_bytes: bytes, sheet_tab: str = "") -> dict[str, Any]:
+    """Phan tich va kiem toan cong thuc Google Sheet so theo doi noi bo doi tac."""
+    wb_val = load_workbook(io.BytesIO(xlsx_bytes), data_only=True)
+    wb_frm = load_workbook(io.BytesIO(xlsx_bytes), data_only=False)
+    available_tabs = list(wb_val.sheetnames)
+    if not available_tabs:
+        raise ValueError("File bảng tính không có trang (sheet) nào")
+
+    chosen_tab = ""
+    if sheet_tab and sheet_tab in wb_val.sheetnames:
+        chosen_tab = sheet_tab
+    elif sheet_tab:
+        target_norm = normalize_text(sheet_tab)
+        for name in available_tabs:
+            if target_norm and target_norm in normalize_text(name):
+                chosen_tab = name
+                break
+    if not chosen_tab:
+        for name in available_tabs:
+            if "cong no" in normalize_text(name):
+                chosen_tab = name
+                break
+    if not chosen_tab:
+        chosen_tab = available_tabs[0]
+
+    ws_v = wb_val[chosen_tab]
+    ws_f = wb_frm[chosen_tab]
+
+    header_row = 0
+    col_map: dict[str, int] = {}
+    for r in range(1, min(ws_v.max_row + 1, 25)):
+        row_norms = {c: normalize_text(str(ws_v.cell(r, c).value or "")) for c in range(1, min(ws_v.max_column + 1, 16))}
+        if any("ten hang" in v for v in row_norms.values()):
+            header_row = r
+            for c, txt in row_norms.items():
+                if not txt:
+                    continue
+                if txt == "ngay" or txt == "tt" or "ngay" in txt:
+                    col_map.setdefault("date", c)
+                elif "ten hang" in txt:
+                    col_map.setdefault("desc", c)
+                elif "don vi" in txt:
+                    col_map.setdefault("unit", c)
+                elif "so luong" in txt:
+                    col_map.setdefault("qty", c)
+                elif "don gia" in txt:
+                    col_map.setdefault("unit_price", c)
+                elif "thanh tien" in txt:
+                    col_map.setdefault("charge", c)
+                elif "thanh toan" in txt:
+                    col_map.setdefault("payment", c)
+                elif "ton no" in txt or "du cuoi" in txt or "con lai" in txt:
+                    col_map.setdefault("balance", c)
+            break
+
+    if header_row == 0:
+        header_row = 8
+    c_date = col_map.get("date", 2)
+    c_desc = col_map.get("desc", 3)
+    c_unit = col_map.get("unit", 4)
+    c_qty = col_map.get("qty", 5)
+    c_price = col_map.get("unit_price", 6)
+    c_charge = col_map.get("charge", 7)
+    c_pay = col_map.get("payment", 8)
+    c_bal = col_map.get("balance", 9)
+    c_note = c_bal + 1
+    c_note2 = c_bal + 2
+
+    footer_row = ws_v.max_row + 1
+    for r in range(header_row + 1, ws_v.max_row + 1):
+        head_txt = normalize_text(
+            " ".join(str(ws_v.cell(r, c).value or "") for c in range(1, c_desc + 1))
+        )
+        if "tong cong" in head_txt or head_txt.startswith("thanh tien:") or head_txt.startswith("khach hang"):
+            footer_row = r
+            break
+
+    rows: list[dict[str, Any]] = []
+    audit_issues: list[dict[str, Any]] = []
+    started = False
+    true_running = 0
+    last_sheet_bal: int | None = 0
+    opening_debt = 0
+    goods_charges_total = 0
+    refund_out_total = 0
+    bank_payments_total = 0
+    cash_payments_total = 0
+    unpriced_rows: list[tuple[int, str, float]] = []
+    last_active_charge_row = header_row
+    last_missing_formula_delta: int | None = None
+
+    for r in range(header_row + 1, footer_row):
+        desc = str(ws_v.cell(r, c_desc).value or "").replace("\n", " ").strip()
+        desc_norm = normalize_text(desc)
+        unit = str(ws_v.cell(r, c_unit).value or "").strip()
+        qty = _cell_qty(ws_v.cell(r, c_qty).value)
+        unit_price = _cell_num(ws_v.cell(r, c_price).value)
+        charge = _cell_num(ws_v.cell(r, c_charge).value)
+        payment = _cell_num(ws_v.cell(r, c_pay).value)
+        bal_raw = ws_v.cell(r, c_bal).value
+        sheet_bal = _cell_num(bal_raw) if bal_raw is not None and str(bal_raw).strip() != "" else None
+        bal_formula = str(ws_f.cell(r, c_bal).value or "").strip() if isinstance(ws_f.cell(r, c_bal).value, str) else ""
+        note1 = str(ws_v.cell(r, c_note).value or "").replace("\n", " ").strip()
+        note2 = str(ws_v.cell(r, c_note2).value or "").replace("\n", " ").strip()
+
+        if not started and qty == 0 and charge == 0 and payment == 0:
+            continue
+        if not desc and charge == 0 and payment == 0:
+            continue
+        if charge == 0 and payment == 0 and desc_norm.startswith("thue (khong xuat vat)"):
+            continue
+
+        row_kind = "note"
+        if payment > 0:
+            started = True
+            comb_norm = normalize_text(f"{desc} {note1} {note2}")
+            if "(tm)" in f"{desc} {note1}".lower() or any(
+                k in comb_norm for k in ("tt tm", "tien mat", "vib", "may scan")
+            ):
+                row_kind = "payment_cash"
+                cash_payments_total += payment
+            else:
+                row_kind = "payment_bank"
+                bank_payments_total += payment
+        elif charge > 0:
+            started = True
+            last_active_charge_row = r
+            if any(k in desc_norm for k in ("chuyen khoan lai", "hoan lai", "clear cong no")):
+                row_kind = "refund_out"
+                refund_out_total += charge
+            elif opening_debt == 0 and not rows and "cong no cu" in desc_norm:
+                row_kind = "opening_debt"
+                opening_debt = charge
+                goods_charges_total += charge
+            else:
+                row_kind = "charge"
+                goods_charges_total += charge
+        elif desc and (
+            qty > 0
+            or any(k in desc_norm for k in ("mua", "bo chia", "may in", "nhan", "jack", "day noi"))
+        ):
+            started = True
+            row_kind = "unpriced_item"
+            unpriced_rows.append((r, desc, qty))
+        else:
+            continue
+
+        true_running += charge - payment
+        row_discrepancy = (sheet_bal - true_running) if sheet_bal is not None else None
+        has_formula_bug = False
+        formula_bug_note = ""
+
+        if charge != 0 or payment != 0:
+            if sheet_bal is None:
+                has_formula_bug = True
+                delta = charge - payment
+                last_missing_formula_delta = delta
+                formula_bug_note = f"Ô tồn nợ I{r} bị để trống công thức — bỏ sót {money.vnd(delta)}đ khỏi lũy kế."
+                audit_issues.append({
+                    "severity": "danger",
+                    "code": "missing_balance_formula",
+                    "row": r,
+                    "title": f"Dòng {r} ({desc[:48]}): thiếu công thức lũy kế tại ô I{r}",
+                    "detail": (
+                        f"Dòng {r} phát sinh {money.vnd(charge or payment)}đ nhưng cột Tồn nợ cuối (I{r}) trống. "
+                        f"Dòng kế tiếp nhảy cóc nên khoản {money.vnd(delta)}đ này bị bỏ sót khỏi số dư cuối."
+                    ),
+                    "amount_impact": delta,
+                })
+            else:
+                expected_step = charge - payment
+                actual_step = sheet_bal - (last_sheet_bal or 0)
+                if actual_step != expected_step:
+                    step_diff = expected_step - actual_step
+                    if last_missing_formula_delta is not None and abs(step_diff) == abs(last_missing_formula_delta):
+                        formula_bug_note = f"Công thức {bal_formula or f'I{r}'} tham chiếu nhảy cóc qua dòng bị thiếu."
+                        last_missing_formula_delta = None
+                    else:
+                        has_formula_bug = True
+                        formula_bug_note = f"Công thức {bal_formula or f'I{r}'} lệch bước lũy kế {money.vnd(step_diff)}đ."
+                        audit_issues.append({
+                            "severity": "warning",
+                            "code": "step_formula_mismatch",
+                            "row": r,
+                            "title": f"Dòng {r} ({desc[:48]}): công thức {bal_formula or f'I{r}'} lệch lũy kế",
+                            "detail": formula_bug_note,
+                            "amount_impact": step_diff,
+                        })
+                else:
+                    last_missing_formula_delta = None
+                last_sheet_bal = sheet_bal
+
+        date_iso = _extract_sheet_row_date(ws_v.cell(r, c_date).value, desc, note1, note2)
+        notes_joined = " · ".join(x for x in (note1, note2) if x and x != desc)
+        rows.append({
+            "row_num": r,
+            "date": date_iso,
+            "date_vn": _format_date_vn(date_iso) if date_iso else "",
+            "description": desc,
+            "unit": unit,
+            "qty": qty,
+            "unit_price": unit_price,
+            "charge": charge,
+            "payment": payment,
+            "sheet_balance": sheet_bal,
+            "true_balance": true_running,
+            "discrepancy": row_discrepancy,
+            "balance_formula": bal_formula,
+            "row_kind": row_kind,
+            "note": notes_joined,
+            "has_formula_bug": has_formula_bug,
+            "formula_bug_note": formula_bug_note,
+        })
+
+    # Audit footer formulas (truncated SUM range & incomplete cash sum)
+    for fr in range(footer_row, min(ws_v.max_row + 1, footer_row + 6)):
+        f_label = normalize_text(str(ws_v.cell(fr, c_date).value or ws_v.cell(fr, c_desc).value or ""))
+        if "tong cong" in f_label:
+            gf = str(ws_f.cell(fr, c_charge).value or "")
+            m_sum = re.search(r"SUM\([A-Z]+(\d+):[A-Z]+(\d+)\)", gf, re.IGNORECASE)
+            if m_sum and int(m_sum.group(2)) < last_active_charge_row:
+                audit_issues.append({
+                    "severity": "warning",
+                    "code": "footer_sum_truncated",
+                    "row": fr,
+                    "title": f"Dòng TỔNG CỘNG (I/G{fr}) chỉ cộng tới dòng {m_sum.group(2)}",
+                    "detail": (
+                        f"Công thức '{gf}' mới cộng đến dòng {m_sum.group(2)} trong khi phát sinh hàng hóa còn tới dòng {last_active_charge_row}."
+                    ),
+                    "amount_impact": 0,
+                })
+        pay_lbl = normalize_text(str(ws_v.cell(fr, c_pay).value or ""))
+        if "tien mat" in pay_lbl:
+            claimed_cash = _cell_num(ws_v.cell(fr, c_bal).value)
+            if claimed_cash != cash_payments_total:
+                cash_diff = cash_payments_total - claimed_cash
+                audit_issues.append({
+                    "severity": "warning",
+                    "code": "footer_cash_mismatch",
+                    "row": fr,
+                    "title": f"Ô TT Tiền mặt cuối bảng thiếu {money.vnd(cash_diff)}đ",
+                    "detail": (
+                        f"Ô tổng tiền mặt trên Sheet đang ghi {money.vnd(claimed_cash)}đ, "
+                        f"trong khi tổng các dòng thanh toán tiền mặt/cá nhân là {money.vnd(cash_payments_total)}đ."
+                    ),
+                    "amount_impact": cash_diff,
+                })
+
+    if unpriced_rows:
+        sample = "; ".join(f"D{rr}: {dd}" for rr, dd, _ in unpriced_rows[:5])
+        more = f" (+{len(unpriced_rows) - 5} dòng khác)" if len(unpriced_rows) > 5 else ""
+        audit_issues.append({
+            "severity": "warning",
+            "code": "unpriced_items",
+            "row": unpriced_rows[0][0],
+            "title": f"Có {len(unpriced_rows)} dòng hàng phát sinh chưa điền đơn giá (D{unpriced_rows[0][0]}–D{unpriced_rows[-1][0]})",
+            "detail": f"Các dòng này mới ghi số lượng/tên hàng, chưa chốt đơn giá nên chưa cộng vào công nợ: {sample}{more}.",
+            "amount_impact": 0,
+        })
+
+    sheet_claimed_closing = last_sheet_bal if last_sheet_bal is not None else 0
+    formula_discrepancy = true_running - sheet_claimed_closing
+    if formula_discrepancy != 0:
+        audit_issues.insert(0, {
+            "severity": "danger",
+            "code": "closing_balance_discrepancy",
+            "row": 0,
+            "title": f"Lệch số dư cuối Sổ Nội bộ: thực tính {money.vnd(true_running)}đ vs Sheet đang báo {money.vnd(sheet_claimed_closing)}đ",
+            "detail": (
+                f"Tổng phát sinh thực tế ({money.vnd(goods_charges_total + refund_out_total)}đ) trừ tổng đã thanh toán "
+                f"({money.vnd(bank_payments_total + cash_payments_total)}đ) ra {money.vnd(true_running)}đ — "
+                f"chênh đúng {money.vnd(formula_discrepancy)}đ do lỗi thiếu công thức lũy kế."
+            ),
+            "amount_impact": formula_discrepancy,
+        })
+
+    return {
+        "sheet_tab": chosen_tab,
+        "available_tabs": available_tabs,
+        "rows": rows,
+        "kpi": {
+            "opening_debt": opening_debt,
+            "goods_charges_total": goods_charges_total,
+            "refund_out_total": refund_out_total,
+            "total_debits": goods_charges_total + refund_out_total,
+            "bank_payments_total": bank_payments_total,
+            "cash_payments_total": cash_payments_total,
+            "total_credits": bank_payments_total + cash_payments_total,
+            "sheet_claimed_closing": sheet_claimed_closing,
+            "true_closing_balance": true_running,
+            "formula_discrepancy": formula_discrepancy,
+            "row_count": len(rows),
+            "unpriced_rows_count": len(unpriced_rows),
+        },
+        "audit_issues": audit_issues,
+    }
+
+
+def build_two_book_bridge(parsed: dict[str, Any], tax_state: dict[str, Any]) -> dict[str, Any]:
+    """Doi chieu 2 so: So Thue (hoa don VAT + sao ke NH) va So Noi bo (Google Sheet thuc te)."""
+    kpi = parsed["kpi"]
+    tax_opening_net = int(tax_state["opening_net"])
+    tax_invoices_total = int(tax_state["invoices_total"])
+    tax_total_billed = tax_opening_net + tax_invoices_total
+    tax_bank_in = int(tax_state["gross_paid"])
+    tax_bank_refund = int(tax_state["refunds_total"])
+    tax_closing_net = int(tax_state["closing_net"])
+
+    internal_opening_debt = int(kpi["opening_debt"])
+    internal_goods_total = int(kpi["goods_charges_total"])
+    internal_bank_in = int(kpi["bank_payments_total"])
+    internal_cash_in = int(kpi["cash_payments_total"])
+    internal_refund_out = int(kpi["refund_out_total"])
+    internal_true_closing = int(kpi["true_closing_balance"])
+    internal_sheet_closing = int(kpi["sheet_claimed_closing"])
+
+    bank_in_diff = internal_bank_in - tax_bank_in
+    refund_diff = internal_refund_out - tax_bank_refund
+    net_unbilled_gap = (internal_goods_total - internal_cash_in) - tax_total_billed
+    vat_needed_current_bank = max(0, -tax_closing_net)
+    vat_needed_if_shortfall_paid = max(0, -tax_closing_net + max(0, internal_true_closing))
+
+    alerts: list[dict[str, str]] = []
+    if bank_in_diff == 0 and refund_diff == 0:
+        alerts.append({
+            "severity": "info",
+            "code": "bank_two_books_exact",
+            "title": "100% lệnh chuyển khoản NH khớp tuyệt đối giữa 2 sổ",
+            "detail": (
+                f"Tổng thu qua TK công ty ({money.vnd(tax_bank_in)}đ) và hoàn chuyển thừa ({money.vnd(tax_bank_refund)}đ) "
+                "trên Google Sheet nội bộ trùng khớp 100% từng đồng với sao kê ngân hàng TCB."
+            ),
+        })
+    else:
+        alerts.append({
+            "severity": "warning",
+            "code": "bank_two_books_diff",
+            "title": f"Lệch dòng tiền ngân hàng giữa 2 sổ ({money.vnd(bank_in_diff)}đ / hoàn {money.vnd(refund_diff)}đ)",
+            "detail": "Kiểm tra lại các dòng chuyển khoản ngân hàng trên Sheet nội bộ so với sao kê TCB.",
+        })
+
+    if vat_needed_current_bank > 0:
+        alerts.append({
+            "severity": "info",
+            "code": "vat_invoice_gap_explained",
+            "title": f"Nghĩa vụ xuất bù HĐ VAT trên Sổ Thuế: {money.vnd(vat_needed_current_bank)}đ",
+            "detail": (
+                f"Sổ Thuế đang ghi nhận khách trả dư {money.vnd(vat_needed_current_bank)}đ (chưa xuất hết hóa đơn). "
+                f"Khớp với Sổ Nội bộ (trừ {money.vnd(internal_cash_in)}đ thu tiền mặt/VIB ngoài công ty): "
+                f"nếu khách thanh toán nốt {money.vnd(max(0, internal_true_closing))}đ còn thiếu thì tổng phần hàng cần xuất HĐ VAT = {money.vnd(vat_needed_if_shortfall_paid)}đ."
+            ),
+        })
+
+    return {
+        "tax_opening_net": tax_opening_net,
+        "tax_invoices_total": tax_invoices_total,
+        "tax_total_billed": tax_total_billed,
+        "tax_bank_in": tax_bank_in,
+        "tax_bank_refund": tax_bank_refund,
+        "tax_closing_net": tax_closing_net,
+        "internal_opening_debt": internal_opening_debt,
+        "internal_goods_total": internal_goods_total,
+        "internal_bank_in": internal_bank_in,
+        "internal_cash_in": internal_cash_in,
+        "internal_refund_out": internal_refund_out,
+        "internal_true_closing": internal_true_closing,
+        "internal_sheet_closing": internal_sheet_closing,
+        "bank_in_diff": bank_in_diff,
+        "refund_diff": refund_diff,
+        "net_unbilled_gap": net_unbilled_gap,
+        "vat_needed_current_bank": vat_needed_current_bank,
+        "vat_needed_if_shortfall_paid": vat_needed_if_shortfall_paid,
+        "alerts": alerts,
+    }
+
+
+def _assemble_internal_sheet_report(
+    link: PartnerInternalSheet,
+    tax_state: dict[str, Any],
+) -> dict[str, Any]:
+    parsed = json.loads(link.cached_json) if link.cached_json else {
+        "sheet_tab": link.sheet_tab,
+        "available_tabs": [link.sheet_tab] if link.sheet_tab else [],
+        "rows": [],
+        "kpi": {
+            "opening_debt": 0,
+            "goods_charges_total": 0,
+            "refund_out_total": 0,
+            "total_debits": 0,
+            "bank_payments_total": 0,
+            "cash_payments_total": 0,
+            "total_credits": 0,
+            "sheet_claimed_closing": 0,
+            "true_closing_balance": 0,
+            "formula_discrepancy": 0,
+            "row_count": 0,
+            "unpriced_rows_count": 0,
+        },
+        "audit_issues": [],
+    }
+    return {
+        "id": link.id,
+        "partner_mst_norm": link.partner_mst_norm,
+        "ledger_type": link.ledger_type,
+        "sheet_id": link.sheet_id,
+        "sheet_url": link.sheet_url,
+        "sheet_tab": parsed.get("sheet_tab") or link.sheet_tab,
+        "available_tabs": parsed.get("available_tabs") or [],
+        "note": link.note,
+        "last_synced_at": link.last_synced_at.isoformat() if link.last_synced_at else None,
+        "updated_by": link.updated_by,
+        "kpi": parsed["kpi"],
+        "audit_issues": parsed["audit_issues"],
+        "rows": parsed["rows"],
+        "two_book_bridge": build_two_book_bridge(parsed, tax_state),
+    }
+
+
+def sync_partner_internal_sheet(
+    db: Session,
+    mst: str,
+    *,
+    sheet_url: str,
+    sheet_tab: str = "",
+    ledger_type: str = "ar_131",
+    note: str = "",
+    updated_by: str = "",
+    from_date: str = "",
+    to_date: str = "",
+    history_from: str = "",
+    xlsx_bytes: bytes | None = None,
+) -> dict[str, Any]:
+    mst_norm = normalize_mst(mst)
+    sheet_id = extract_google_sheet_id(sheet_url)
+
+    raw_bytes = xlsx_bytes
+    if raw_bytes is None:
+        export_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=xlsx"
+        req_obj = urllib.request.Request(export_url, headers={"User-Agent": "ksp-pdfsign/1.0"})
+        with urllib.request.urlopen(req_obj, timeout=30) as resp:  # noqa: S310
+            raw_bytes = resp.read(20 * 1024 * 1024 + 1)
+        if len(raw_bytes) > 20 * 1024 * 1024:
+            raise ValueError("File Google Sheet vượt quá giới hạn 20MB")
+
+    parsed = parse_internal_sheet_workbook(raw_bytes, sheet_tab=sheet_tab.strip())
+    link = db.scalar(
+        select(PartnerInternalSheet).where(
+            PartnerInternalSheet.partner_mst_norm == mst_norm,
+            PartnerInternalSheet.ledger_type == ledger_type,
+        )
+    )
+    if link is None:
+        link = PartnerInternalSheet(
+            partner_mst_norm=mst_norm,
+            ledger_type=ledger_type,
+        )
+        db.add(link)
+
+    link.sheet_id = sheet_id
+    link.sheet_url = sheet_url.strip()
+    link.sheet_tab = parsed["sheet_tab"]
+    link.cached_json = json.dumps(parsed, ensure_ascii=False)
+    if note or not link.note:
+        link.note = note.strip()
+    link.last_synced_at = datetime.now(timezone.utc)
+    link.updated_by = updated_by
+    db.commit()
+    db.refresh(link)
+
+    eff_from = from_date or f"{date.today().year}-01-01"
+    data = _load_ledger_inputs(db, mst_norm=mst_norm, hide_bank_fees=False)
+    tax_state = _compute_single_partner_state(
+        mst_norm,
+        ledger_type,
+        eff_from,
+        to_date,
+        data["min_stmt_date"],
+        history_from,
+        data["sales_by_mst"].get(mst_norm, []),
+        data["purch_by_mst"].get(mst_norm, []),
+        data["txs_by_mst_ledger"].get((mst_norm, ledger_type), []),
+        data["manual_by_mst_ledger"].get((mst_norm, ledger_type), []),
+        data["open_by_mst_ledger"].get((mst_norm, ledger_type), []),
+    )
+    return _assemble_internal_sheet_report(link, tax_state)
+
+
+def get_partner_internal_sheet(
+    db: Session,
+    mst: str,
+    *,
+    ledger_type: str = "ar_131",
+    from_date: str = "",
+    to_date: str = "",
+    history_from: str = "",
+) -> dict[str, Any] | None:
+    mst_norm = normalize_mst(mst)
+    link = db.scalar(
+        select(PartnerInternalSheet).where(
+            PartnerInternalSheet.partner_mst_norm == mst_norm,
+            PartnerInternalSheet.ledger_type == ledger_type,
+        )
+    )
+    if link is None:
+        return None
+    eff_from = from_date or f"{date.today().year}-01-01"
+    data = _load_ledger_inputs(db, mst_norm=mst_norm, hide_bank_fees=False)
+    tax_state = _compute_single_partner_state(
+        mst_norm,
+        ledger_type,
+        eff_from,
+        to_date,
+        data["min_stmt_date"],
+        history_from,
+        data["sales_by_mst"].get(mst_norm, []),
+        data["purch_by_mst"].get(mst_norm, []),
+        data["txs_by_mst_ledger"].get((mst_norm, ledger_type), []),
+        data["manual_by_mst_ledger"].get((mst_norm, ledger_type), []),
+        data["open_by_mst_ledger"].get((mst_norm, ledger_type), []),
+    )
+    return _assemble_internal_sheet_report(link, tax_state)

@@ -21,6 +21,7 @@ from .db import (
     IhoadonInvoice,
     InvPurchase,
     PartnerBankAlias,
+    PartnerInternalSheet,
     PartnerOpeningBalance,
     PartnerProfile,
     get_session,
@@ -229,6 +230,16 @@ class ExportPdfBody(BaseModel):
     from_date: str = ""
     to_date: str = ""
     note: str = Field(default="", max_length=1000)
+    history_from: str = ""
+
+
+class InternalSheetSyncBody(BaseModel):
+    sheet_url: str = Field(..., min_length=10, max_length=500)
+    sheet_tab: str = Field(default="", max_length=160)
+    ledger_type: Literal["ar_131", "ap_331"] = "ar_131"
+    note: str = Field(default="", max_length=500)
+    from_date: str = ""
+    to_date: str = ""
     history_from: str = ""
 
 
@@ -1265,3 +1276,101 @@ def api_export_debt_pdf(
         res["filename"],
     )
     return res
+
+
+@router.get("/partners/{mst}/internal-sheet")
+def api_partner_internal_sheet_get(
+    mst: str,
+    ledger_type: str = Query("ar_131"),
+    from_date: str = Query(""),
+    to_date: str = Query(""),
+    history_from: str = Query(""),
+    _user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    if ledger_type not in _VALID_SINGLE_LEDGERS:
+        raise HTTPException(status_code=400, detail="ledger_type phải là ar_131 hoặc ap_331")
+    prof = _require_partner_profile(db, mst)
+    h_from = "all" if history_from == "all" else _validate_iso_date(history_from, "history_from")
+    report = partner_debt.get_partner_internal_sheet(
+        db,
+        prof.mst_norm,
+        ledger_type=ledger_type,
+        from_date=_validate_iso_date(from_date, "from_date"),
+        to_date=_validate_iso_date(to_date, "to_date"),
+        history_from=h_from,
+    )
+    return {"internal_sheet": report}
+
+
+@router.post("/partners/{mst}/internal-sheet/sync")
+def api_partner_internal_sheet_sync(
+    mst: str,
+    body: InternalSheetSyncBody,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    prof = _require_partner_profile(db, mst)
+    h_from = "all" if body.history_from == "all" else _validate_iso_date(body.history_from, "history_from")
+    try:
+        report = partner_debt.sync_partner_internal_sheet(
+            db,
+            prof.mst_norm,
+            sheet_url=body.sheet_url,
+            sheet_tab=body.sheet_tab,
+            ledger_type=body.ledger_type,
+            note=body.note,
+            updated_by=user.username,
+            from_date=_validate_iso_date(body.from_date, "from_date"),
+            to_date=_validate_iso_date(body.to_date, "to_date"),
+            history_from=h_from,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Không thể tải Google Sheet (kiểm tra quyền xem công khai hoặc link): {error_detail(exc)}",
+        ) from exc
+
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "partner_debt_internal_sheet_sync",
+        f"{prof.mst_norm}:{body.ledger_type}",
+        f"tab={report['sheet_tab']} true={report['kpi']['true_closing_balance']}",
+    )
+    return report
+
+
+@router.delete("/partners/{mst}/internal-sheet")
+def api_partner_internal_sheet_delete(
+    mst: str,
+    ledger_type: str = Query("ar_131"),
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    if ledger_type not in _VALID_SINGLE_LEDGERS:
+        raise HTTPException(status_code=400, detail="ledger_type phải là ar_131 hoặc ap_331")
+    prof = _require_partner_profile(db, mst)
+    link = db.scalar(
+        select(PartnerInternalSheet).where(
+            PartnerInternalSheet.partner_mst_norm == prof.mst_norm,
+            PartnerInternalSheet.ledger_type == ledger_type,
+        )
+    )
+    if link is None:
+        raise HTTPException(status_code=404, detail="Chưa có liên kết Sổ Nội bộ")
+    db.delete(link)
+    db.commit()
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "partner_debt_internal_sheet_unlink",
+        f"{prof.mst_norm}:{ledger_type}",
+    )
+    return {"ok": True}

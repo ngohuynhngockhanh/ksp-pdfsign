@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type PartnerDebtDetailResp } from "../../api";
 import {
   AppButton,
@@ -17,12 +17,13 @@ import {
   debtClosingAmtClass,
   debtStatusBadge,
   fmtDateVn,
+  fmtNum,
   fmtVnd,
   openingBasisLabel,
   openingBasisShort,
 } from "./helpers";
 
-export type LedgerDrawerTab = "ledger" | "invoices" | "aliases" | "export";
+export type LedgerDrawerTab = "ledger" | "invoices" | "internal" | "aliases" | "export";
 
 interface PartnerLedgerDrawerProps {
   open: boolean;
@@ -82,6 +83,20 @@ export function PartnerLedgerDrawer({
 
   // Export PDF note
   const [pdfNote, setPdfNote] = useState("");
+
+  // Internal sheet (2-book tracking) state
+  const [internalUrl, setInternalUrl] = useState("");
+  const [internalTab, setInternalTab] = useState("");
+  const [internalNote, setInternalNote] = useState("");
+  const [internalRowFilter, setInternalRowFilter] = useState<"all" | "issues" | "payments">("all");
+
+  useEffect(() => {
+    const sh = detail?.internal_sheet;
+    setInternalUrl(sh?.sheet_url || "");
+    setInternalTab(sh?.sheet_tab || "");
+    setInternalNote(sh?.note || "");
+    setInternalRowFilter("all");
+  }, [detail?.partner?.mst_norm, detail?.ledger_type, detail?.internal_sheet?.sheet_url, detail?.internal_sheet?.sheet_tab]);
 
   const s = detail?.summary;
   const p = detail?.partner;
@@ -272,6 +287,47 @@ export function PartnerLedgerDrawer({
     }
   };
 
+  const handleSyncInternalSheet = async () => {
+    if (!p || !internalUrl.trim()) return;
+    setBusy(true);
+    try {
+      const rep = await api.partnerDebtSyncInternalSheet(p.mst_norm, {
+        sheet_url: internalUrl.trim(),
+        sheet_tab: internalTab.trim(),
+        ledger_type: ledgerType,
+        note: internalNote.trim(),
+        from_date: fromDate,
+        to_date: toDate,
+      });
+      await onRefresh();
+      onNotify(
+        `Đã đồng bộ Sổ Nội bộ (${rep.sheet_tab}): ${rep.kpi.row_count} dòng · Thực tính ${fmtVnd(rep.kpi.true_closing_balance)}`,
+        rep.kpi.formula_discrepancy !== 0 ? "danger" : "success",
+      );
+    } catch (e) {
+      onNotify((e as Error).message, "danger");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUnlinkInternalSheet = async () => {
+    if (!p) return;
+    setBusy(true);
+    try {
+      await api.partnerDebtDeleteInternalSheet(p.mst_norm, ledgerType);
+      setInternalUrl("");
+      setInternalTab("");
+      setInternalNote("");
+      await onRefresh();
+      onNotify("Đã gỡ liên kết Google Sheet Sổ Nội bộ", "success");
+    } catch (e) {
+      onNotify((e as Error).message, "danger");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const stBadge = s ? debtStatusBadge(ledgerType, s.status) : null;
   const closingAmtCls = s ? debtClosingAmtClass(ledgerType, s.closing_net) : "";
   const unmappedKnownAccounts = detail
@@ -390,6 +446,14 @@ export function PartnerLedgerDrawer({
                 label: "Đối chiếu HĐ & Cảnh báo",
                 icon: "alert-triangle",
                 badge: detail.alerts.length || undefined,
+              },
+              {
+                id: "internal",
+                label: "Sổ Nội bộ",
+                icon: "file-spreadsheet",
+                badge: detail.internal_sheet
+                  ? detail.internal_sheet.audit_issues.length || "OK"
+                  : undefined,
               },
               { id: "aliases", label: "STK & Alias", icon: "link", badge: detail.aliases.length },
               { id: "export", label: "Xuất & Ký số", icon: "file-signature" },
@@ -914,6 +978,336 @@ export function PartnerLedgerDrawer({
               )}
             </div>
           )}
+
+          {subTab === "internal" && (() => {
+            const sh = detail.internal_sheet;
+            const bridge = sh?.two_book_bridge;
+            const shRows = sh?.rows ?? [];
+            const filteredRows = shRows.filter((r) => {
+              if (internalRowFilter === "issues") return r.has_formula_bug || r.row_kind === "unpriced_item" || r.discrepancy !== 0 && r.discrepancy !== null;
+              if (internalRowFilter === "payments") return r.payment > 0 || r.row_kind === "refund_out";
+              return true;
+            });
+            const rowKindMeta = (kind: string): { label: string; tone: "neutral" | "brand" | "success" | "warning" | "danger" | "info" } => {
+              if (kind === "opening_debt") return { label: "Dư cũ", tone: "info" };
+              if (kind === "payment_bank") return { label: "CK NH CTY", tone: "success" };
+              if (kind === "payment_cash") return { label: "TT Tiền mặt", tone: "brand" };
+              if (kind === "refund_out") return { label: "Hoàn lại", tone: "warning" };
+              if (kind === "unpriced_item") return { label: "Chưa có giá", tone: "danger" };
+              return { label: "Giao hàng", tone: "neutral" };
+            };
+
+            return (
+              <div className="ui-stack--md">
+                <SectionCard title="Liên kết Google Sheet Theo dõi Nội bộ (2 sổ)" icon="file-spreadsheet" padding="compact">
+                  <div className="ui-stack--sm">
+                    <FormGrid cols={2}>
+                      <FormField label="Link Google Sheet" required>
+                        <input
+                          type="url"
+                          className="ui-input"
+                          value={internalUrl}
+                          onChange={(e) => setInternalUrl(e.target.value)}
+                          placeholder="https://docs.google.com/spreadsheets/d/..."
+                        />
+                      </FormField>
+                      <FormField label="Tên Tab (để trống = tự nhận tab Công nợ)">
+                        <input
+                          type="text"
+                          className="ui-input"
+                          value={internalTab}
+                          onChange={(e) => setInternalTab(e.target.value)}
+                          placeholder="VD: Công nợ Tân Thanh Phương 2026 -"
+                          list="pd-internal-tab-list"
+                        />
+                        {sh && sh.available_tabs.length > 0 && (
+                          <datalist id="pd-internal-tab-list">
+                            {sh.available_tabs.map((t) => (
+                              <option key={t} value={t} />
+                            ))}
+                          </datalist>
+                        )}
+                      </FormField>
+                    </FormGrid>
+                    <FormField label="Ghi chú nội bộ (tùy chọn)">
+                      <input
+                        type="text"
+                        className="ui-input"
+                        value={internalNote}
+                        onChange={(e) => setInternalNote(e.target.value)}
+                        placeholder="VD: Sổ thực tế theo dõi 2 bên + bù trừ tiền mặt"
+                      />
+                    </FormField>
+                    <div className="ui-row-between">
+                      <div className="ui-row ui-row--sm">
+                        <AppButton
+                          size="sm"
+                          variant="primary"
+                          leftIcon="refresh"
+                          loading={busy}
+                          onClick={handleSyncInternalSheet}
+                        >
+                          Đồng bộ & Kiểm toán Sheet
+                        </AppButton>
+                        {sh && (
+                          <a
+                            href={sh.sheet_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ui-btn ui-btn--secondary ui-btn--sm"
+                          >
+                            Mở Google Sheet
+                          </a>
+                        )}
+                      </div>
+                      {sh && (
+                        <AppButton
+                          size="sm"
+                          variant="ghost"
+                          loading={busy}
+                          onClick={handleUnlinkInternalSheet}
+                        >
+                          Gỡ liên kết
+                        </AppButton>
+                      )}
+                    </div>
+                    {sh?.last_synced_at && (
+                      <div className="ui-text-xs ui-muted">
+                        Tab: <strong className="ui-text-body">{sh.sheet_tab}</strong> · Cập nhật lúc{" "}
+                        {new Date(sh.last_synced_at).toLocaleString("vi-VN")} ({sh.updated_by || "admin"})
+                      </div>
+                    )}
+                  </div>
+                </SectionCard>
+
+                {!sh ? (
+                  <EmptyState
+                    icon="file-spreadsheet"
+                    title="Chưa liên kết Sổ Nội bộ cho đối tác này"
+                    description="Dán link Google Sheet theo dõi thực tế (gồm hàng chưa xuất VAT & thanh toán tiền mặt) rồi bấm Đồng bộ để hệ thống tự động kiểm toán công thức và đối chiếu 2 sổ."
+                    compact
+                  />
+                ) : (
+                  <>
+                    <div className="pd-drawer-kpi-grid">
+                      <div className="pd-drawer-kpi">
+                        <div className="ui-kicker">Sổ Thuế (HĐ + Sao kê)</div>
+                        <div className={`pd-drawer-kpi-val ${closingAmtCls}`}>
+                          {fmtVnd(bridge?.tax_closing_net ?? s.closing_net)}
+                        </div>
+                        <div className="pd-drawer-kpi-sub">
+                          HĐ 2026: {fmtVnd(bridge?.tax_invoices_total ?? s.invoices_total)}
+                        </div>
+                      </div>
+                      <div
+                        className={`pd-drawer-kpi ${
+                          sh.kpi.true_closing_balance > 0 ? "pd-drawer-kpi--owing-ar" : "pd-drawer-kpi--settled"
+                        }`}
+                      >
+                        <div className="ui-kicker">Sổ Nội bộ (Thực tính)</div>
+                        <div className="pd-drawer-kpi-val pd-amt--warning">
+                          {fmtVnd(sh.kpi.true_closing_balance)}
+                        </div>
+                        <div className="pd-drawer-kpi-sub">
+                          Sheet báo: {fmtVnd(sh.kpi.sheet_claimed_closing)}
+                          {sh.kpi.formula_discrepancy !== 0
+                            ? ` (Lệch ${fmtVnd(sh.kpi.formula_discrepancy)})`
+                            : " (Khớp 100%)"}
+                        </div>
+                      </div>
+                      <div className="pd-drawer-kpi">
+                        <div className="ui-kicker">CK NH CTY (2 sổ)</div>
+                        <div className="pd-drawer-kpi-val pd-amt--success">
+                          {fmtVnd(sh.kpi.bank_payments_total)}
+                        </div>
+                        <div className="pd-drawer-kpi-sub">
+                          {bridge && bridge.bank_in_diff === 0 && bridge.refund_diff === 0
+                            ? `Khớp 100% TCB · Hoàn ${fmtVnd(sh.kpi.refund_out_total)}`
+                            : `Lệch NH: ${fmtVnd(bridge?.bank_in_diff ?? 0)}`}
+                        </div>
+                      </div>
+                      <div className="pd-drawer-kpi">
+                        <div className="ui-kicker">Thu TM / Ngoài TK CTY</div>
+                        <div className="pd-drawer-kpi-val pd-amt--brand">
+                          {fmtVnd(sh.kpi.cash_payments_total)}
+                        </div>
+                        <div className="pd-drawer-kpi-sub">
+                          Cần xuất thêm HĐ VAT: {fmtVnd(bridge?.vat_needed_current_bank ?? 0)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {sh.audit_issues.map((iss, idx) => (
+                      <InlineAlert
+                        key={`${iss.code}-${iss.row}-${idx}`}
+                        tone={iss.severity === "danger" ? "danger" : iss.severity === "warning" ? "warning" : "info"}
+                        title={iss.title}
+                      >
+                        {iss.detail}
+                      </InlineAlert>
+                    ))}
+
+                    {bridge?.alerts.map((al, idx) => (
+                      <InlineAlert
+                        key={`${al.code}-${idx}`}
+                        tone={al.severity === "warning" ? "warning" : "info"}
+                        title={al.title}
+                      >
+                        {al.detail}
+                      </InlineAlert>
+                    ))}
+
+                    <div className="ui-row-between">
+                      <div className="pd-chip-row" role="group" aria-label="Lọc dòng Sổ Nội bộ">
+                        <button
+                          type="button"
+                          className={`pd-chip${internalRowFilter === "all" ? " is-active" : ""}`}
+                          onClick={() => setInternalRowFilter("all")}
+                        >
+                          Tất cả ({shRows.length})
+                        </button>
+                        <button
+                          type="button"
+                          className={`pd-chip${internalRowFilter === "issues" ? " is-active" : ""}`}
+                          onClick={() => setInternalRowFilter("issues")}
+                        >
+                          Lỗi / Chưa giá (
+                          {
+                            shRows.filter(
+                              (r) =>
+                                r.has_formula_bug ||
+                                r.row_kind === "unpriced_item" ||
+                                (r.discrepancy !== 0 && r.discrepancy !== null),
+                            ).length
+                          }
+                          )
+                        </button>
+                        <button
+                          type="button"
+                          className={`pd-chip${internalRowFilter === "payments" ? " is-active" : ""}`}
+                          onClick={() => setInternalRowFilter("payments")}
+                        >
+                          Thanh toán / Hoàn ({shRows.filter((r) => r.payment > 0 || r.row_kind === "refund_out").length})
+                        </button>
+                      </div>
+                    </div>
+
+                    <DataView
+                      tableClassName="ui-table-scroll-wrap"
+                      empty={
+                        filteredRows.length === 0 ? (
+                          <EmptyState icon="check-circle" title="Không có dòng nào khớp bộ lọc" compact />
+                        ) : undefined
+                      }
+                      desktop={
+                        <table className="ui-table pd-table pd-drawer-table">
+                          <thead>
+                            <tr>
+                              <th>Dòng</th>
+                              <th>Nội dung hàng hóa / Thanh toán</th>
+                              <th className="col-num">Phát sinh (+)</th>
+                              <th className="col-num">Thanh toán (−)</th>
+                              <th className="col-num">Thực tính / Sheet</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredRows.map((row) => {
+                              const meta = rowKindMeta(row.row_kind);
+                              const hasGap = row.has_formula_bug || (row.discrepancy !== null && row.discrepancy !== 0);
+                              return (
+                                <tr key={row.row_num} className={hasGap ? "ui-subpanel--1" : undefined}>
+                                  <td className="ui-nowrap">
+                                    <div className="ui-mono ui-text-semibold">D{row.row_num}</div>
+                                    {row.date_vn && <div className="ui-muted">{row.date_vn}</div>}
+                                  </td>
+                                  <td>
+                                    <div className="ui-row ui-row--xs">
+                                      <StatusBadge tone={meta.tone} size="sm">
+                                        {meta.label}
+                                      </StatusBadge>
+                                      {row.qty > 0 && row.unit_price > 0 && (
+                                        <span className="ui-muted ui-text-xs">
+                                          SL {fmtNum(row.qty)} × {fmtVnd(row.unit_price)}
+                                        </span>
+                                      )}
+                                      {row.row_kind === "unpriced_item" && row.qty > 0 && (
+                                        <span className="pd-amt--danger ui-text-xs">SL {fmtNum(row.qty)} (chưa đơn giá)</span>
+                                      )}
+                                    </div>
+                                    <div className="ui-text-sm">{row.description}</div>
+                                    {row.note && <div className="ui-muted ui-text-xs">{row.note}</div>}
+                                    {row.formula_bug_note && (
+                                      <div className="pd-amt--danger ui-text-xs">{row.formula_bug_note}</div>
+                                    )}
+                                  </td>
+                                  <td className="col-num">
+                                    {row.charge > 0 ? <span className="pd-amt pd-amt--warning">{fmtVnd(row.charge)}</span> : "—"}
+                                  </td>
+                                  <td className="col-num">
+                                    {row.payment > 0 ? <span className="pd-amt pd-amt--success">{fmtVnd(row.payment)}</span> : "—"}
+                                  </td>
+                                  <td className="col-num">
+                                    <div className="pd-amt pd-amt--strong">{fmtVnd(row.true_balance)}</div>
+                                    {row.sheet_balance === null ? (
+                                      <div className="pd-amt--danger ui-text-xs">Sheet: Trống!</div>
+                                    ) : row.discrepancy !== 0 && row.discrepancy !== null ? (
+                                      <div className="pd-amt--danger ui-text-xs">
+                                        Sheet: {fmtVnd(row.sheet_balance)}
+                                      </div>
+                                    ) : null}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      }
+                      mobileCards={
+                        <div className="pd-drawer-mobile-list">
+                          {filteredRows.map((row) => {
+                            const meta = rowKindMeta(row.row_kind);
+                            return (
+                              <div key={row.row_num} className="pd-ledger-card">
+                                <div className="pd-ledger-card-top">
+                                  <span className="ui-inline">
+                                    <strong className="ui-mono">D{row.row_num}</strong>
+                                    {row.date_vn && <span className="ui-muted">· {row.date_vn}</span>}
+                                  </span>
+                                  <StatusBadge tone={meta.tone} size="sm">
+                                    {meta.label}
+                                  </StatusBadge>
+                                </div>
+                                <div className="pd-ledger-card-desc">{row.description}</div>
+                                {row.note && <div className="ui-muted ui-text-xs">{row.note}</div>}
+                                {row.formula_bug_note && (
+                                  <div className="pd-amt--danger ui-text-xs">{row.formula_bug_note}</div>
+                                )}
+                                <div className="pd-ledger-card-nums">
+                                  <span className="pd-amt">
+                                    {row.charge > 0 ? (
+                                      <span className="pd-amt--warning">+{fmtVnd(row.charge)}</span>
+                                    ) : row.payment > 0 ? (
+                                      <span className="pd-amt--success">−{fmtVnd(row.payment)}</span>
+                                    ) : (
+                                      `SL ${fmtNum(row.qty)}`
+                                    )}
+                                  </span>
+                                  <span className="ui-inline">
+                                    <span className="ui-muted">Thực tính:</span>
+                                    <strong className="pd-amt">{fmtVnd(row.true_balance)}</strong>
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      }
+                    />
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
           {subTab === "aliases" && (
             <div className="ui-stack--md">

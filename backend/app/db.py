@@ -2163,6 +2163,27 @@ class DebtAllocation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
+class PartnerInternalSheet(Base):
+    """Lien ket Google Sheet so theo doi cong no noi bo (2 so) cho doi tac theo MST."""
+
+    __tablename__ = "partner_internal_sheets"
+    __table_args__ = (
+        UniqueConstraint("partner_mst_norm", "ledger_type", name="uq_partner_internal_sheet"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    partner_mst_norm: Mapped[str] = mapped_column(String(30), index=True)
+    ledger_type: Mapped[str] = mapped_column(String(16), default="ar_131")
+    sheet_id: Mapped[str] = mapped_column(String(120), default="")
+    sheet_url: Mapped[str] = mapped_column(String(500), default="")
+    sheet_tab: Mapped[str] = mapped_column(String(160), default="")
+    cached_json: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(String(500), default="")
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_by: Mapped[str] = mapped_column(String(100), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
 _engine = None
 _SessionLocal = None
 

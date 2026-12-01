@@ -2911,6 +2911,33 @@ export const api = {
       },
     );
   },
+  async partnerDebtSyncInternalSheet(
+    mst: string,
+    body: {
+      sheet_url: string;
+      sheet_tab?: string;
+      ledger_type?: "ar_131" | "ap_331";
+      note?: string;
+      from_date?: string;
+      to_date?: string;
+      history_from?: string;
+    },
+  ) {
+    return req<PartnerInternalSheetReport>(
+      `/api/partner-debt/partners/${encodeURIComponent(mst)}/internal-sheet/sync`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  },
+  async partnerDebtDeleteInternalSheet(mst: string, ledgerType: "ar_131" | "ap_331" = "ar_131") {
+    return req<{ ok: boolean }>(
+      `/api/partner-debt/partners/${encodeURIComponent(mst)}/internal-sheet?ledger_type=${encodeURIComponent(ledgerType)}`,
+      { method: "DELETE" },
+    );
+  },
   async nasSyncAll() {
     return req<{ ok: boolean; synced: number; failed: number }>("/api/nas/sync-all", {
       method: "POST",
@@ -6794,6 +6821,87 @@ export interface PartnerDebtInvoiceReconItem {
   shortfall_note: string;
 }
 
+export interface PartnerInternalSheetRow {
+  row_num: number;
+  date: string;
+  date_vn: string;
+  description: string;
+  unit: string;
+  qty: number;
+  unit_price: number;
+  charge: number;
+  payment: number;
+  sheet_balance: number | null;
+  true_balance: number;
+  discrepancy: number | null;
+  balance_formula: string;
+  row_kind: "opening_debt" | "charge" | "refund_out" | "payment_bank" | "payment_cash" | "unpriced_item" | "note";
+  note: string;
+  has_formula_bug: boolean;
+  formula_bug_note: string;
+}
+
+export interface PartnerInternalSheetIssue {
+  severity: "info" | "warning" | "danger" | string;
+  code: string;
+  row: number;
+  title: string;
+  detail: string;
+  amount_impact: number;
+}
+
+export interface PartnerInternalSheetTwoBookBridge {
+  tax_opening_net: number;
+  tax_invoices_total: number;
+  tax_total_billed: number;
+  tax_bank_in: number;
+  tax_bank_refund: number;
+  tax_closing_net: number;
+  internal_opening_debt: number;
+  internal_goods_total: number;
+  internal_bank_in: number;
+  internal_cash_in: number;
+  internal_refund_out: number;
+  internal_true_closing: number;
+  internal_sheet_closing: number;
+  bank_in_diff: number;
+  refund_diff: number;
+  net_unbilled_gap: number;
+  vat_needed_current_bank: number;
+  vat_needed_if_shortfall_paid: number;
+  alerts: Array<{ severity: string; code: string; title: string; detail: string }>;
+}
+
+export interface PartnerInternalSheetReport {
+  id: number;
+  partner_mst_norm: string;
+  ledger_type: "ar_131" | "ap_331";
+  sheet_id: string;
+  sheet_url: string;
+  sheet_tab: string;
+  available_tabs: string[];
+  note: string;
+  last_synced_at: string | null;
+  updated_by: string;
+  kpi: {
+    opening_debt: number;
+    goods_charges_total: number;
+    refund_out_total: number;
+    total_debits: number;
+    bank_payments_total: number;
+    cash_payments_total: number;
+    total_credits: number;
+    sheet_claimed_closing: number;
+    true_closing_balance: number;
+    formula_discrepancy: number;
+    row_count: number;
+    unpriced_rows_count: number;
+  };
+  audit_issues: PartnerInternalSheetIssue[];
+  rows: PartnerInternalSheetRow[];
+  two_book_bridge: PartnerInternalSheetTwoBookBridge;
+}
+
 export interface PartnerDebtDetailResp {
   partner: {
     mst_norm: string;
@@ -6840,6 +6948,7 @@ export interface PartnerDebtDetailResp {
   seen_bank_accounts: string[];
   opening_balances: PartnerOpeningBalanceItem[];
   manual_entries: DebtManualEntryItem[];
+  internal_sheet?: PartnerInternalSheetReport | null;
 }
 
 export interface BankStatementItem {
