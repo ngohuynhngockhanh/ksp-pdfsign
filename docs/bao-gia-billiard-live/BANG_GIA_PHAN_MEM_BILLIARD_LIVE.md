@@ -1,12 +1,12 @@
 # BẢNG TỔNG HỢP BÁO GIÁ CÁC GÓI PHẦN MỀM BILLIARD LIVE
 
-> **Mã tài liệu:** `BG-BL-MASTER` · **Phiên bản:** `v1.1` · **Ngày cập nhật:** `01/12/2026`  
+> **Mã tài liệu:** `BG-BL-MASTER` · **Phiên bản:** `v1.2` · **Ngày cập nhật:** `01/12/2026`  
 > **Đơn vị sở hữu:** CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT (`INUT JSC`) · MST: `4401053694`  
 > **Trụ sở:** `161 Trường Chinh, Phường Tuy Hòa, Tỉnh Đắk Lắk, Việt Nam` · **Hotline:** `0972 768 491` · **Website:** https://inut.vn/solutions/billiard-live  
 > **Đại lý phân phối ủy quyền (trên hệ thống báo giá):** `16POOL STUDIO` (`https://16pool.vn/`) · Địa chỉ: `TDP 6 An Dương, TP. Hải Phòng` · Hotline: `0888.221.087` · Email: `contact@16pool.vn`  
 > **Mô hình bản quyền:** **Mua đứt trọn đời — KHÔNG thu phí thuê bao hằng tháng.**  
-> **Kho KSP Drive tổng hợp (Báo giá + 6 thư mục con Video & Highlight AI):** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g  
-> **Xem trực tuyến bản Markdown (Shortlink):** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report  
+> **Kho KSP Drive tổng hợp nội bộ:** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g ([Bản Markdown `/report`](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report))  
+> **Kho Portfolio gửi khách lẻ (4/8/10/16 cam + AI VIP):** https://ksp-pdf-signer.p2p.inut.io.vn/d/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU  
 > **Cập nhật lại PDF & Drive sau khi sửa file này:** chạy `build_pdf.py` rồi `sync_drive.py` trong `docs/bao-gia-billiard-live/`
 
 ---
@@ -21,6 +21,7 @@
 | :--- | :--- | ---: | ---: | ---: | :--- |
 | **Stream Model C1 — Hệ ≤ 8 kênh** | 1 – 8 bàn | **14.790.000 đ** | **15.973.200 đ** | **13.165.000 đ** | Chuẩn hiện hành; lẻ giữ nguyên giá; Combo giảm 5% (`14.050.500 đ`) + trừ Voucher MKT `885.500 đ` |
 | **Stream Model C1 / iNut10C — Hệ 9–16 kênh** | 9 – 16 bàn (chuẩn 10 bàn) | **17.790.000 đ** | **19.213.200 đ** | **16.015.000 đ** | Chuẩn 10 bàn hiện hành; Combo giảm 5% (`16.900.500 đ`) + trừ Voucher MKT `885.500 đ`; đã xuất HĐĐT `43/C26TPK` |
+| **Gói lẻ 16 Cam (Portfolio gửi khách)** | Tối đa 16 bàn | **24.490.000 đ** | **26.449.200 đ** | Thương lượng | Giá lẻ gửi khách cho 16 cam; trên 16 cam thương lượng riêng *(bảng Full Combo dưới vẫn giữ tham chiếu `billiard_pricing.py`)* |
 | **Stream Model C1 — Hệ 17–24 kênh** | 17 – 24 bàn (1×16C + 1×8C) | **32.580.000 đ** | **35.186.400 đ** | **30.065.500 đ** | Ghép 2 box (`17.790.000 + 14.790.000`); Combo giảm 5% (`30.951.000 đ`) − Voucher MKT `885.500 đ` |
 | **Stream Model C1 — Hệ 25–32 kênh** | 25 – 32 bàn (2×16C) | **35.580.000 đ** | **38.426.400 đ** | **32.915.500 đ** | Ghép 2 box (`17.790.000 × 2`); Combo giảm 5% (`33.801.000 đ`) − Voucher MKT `885.500 đ` |
 | **Cắt cam & CheckVar — Model iNut4C** | Tối đa 4 kênh | **10.000.000 đ** | **10.800.000 đ** | Báo theo dự án | Dòng gọn 4 kênh đã bán thực tế (HĐĐT `42/C26TPK` ngày 24/09/2026). Lịch sử 2025: `10.555.556 đ` chưa VAT (`11.400.000 đ` gồm VAT 8%) |
@@ -60,7 +61,7 @@
 
 | Phân hệ / Module mở rộng | Mô tả năng lực chính | Trạng thái thương mại hóa hiện tại |
 | :--- | :--- | :--- |
-| **AI Highlight Analytics & Trọng Tài AI CheckVAR** | Tự động hiệu chuẩn 4 góc bàn & khử cong lens; nhận diện cú phá, tách chuỗi đa cú đến 5 phút; đo vận tốc rời cơ (`km/h`), góc cắt (`°`), số băng, Mini-Map 2D theo màu vải; Slow-Mo `0.35×` & CheckVAR `0.25×` Zoom `3×`; xuất MP4 `16:9` & `9:16` TikTok/Reels có relay iPhone | **Chưa niêm yết giá tách lẻ — chờ bổ sung.** Đang kích hoạt cho các CLB chiến lược (`99 Billiards`, `Zone 9 Billiards`, `Magic Arena`, `NTV Billiards`) |
+| **AI Highlight Analytics & Trọng Tài AI CheckVAR** | Tự động hiệu chuẩn 4 góc bàn & khử cong lens; nhận diện cú phá, tách chuỗi đa cú đến 5 phút; đo vận tốc rời cơ (`km/h`), góc cắt (`°`), số băng, Mini-Map 2D theo màu vải; Slow-Mo `0.35×` & CheckVAR `0.25×` Zoom `3×`; xuất MP4 `16:9` & `9:16` TikTok/Reels có relay iPhone | **Đã chốt giá lẻ (Portfolio):** Tặng **`01` license AI VIP (`300.000 đ`)** kèm theo gói; thêm **`+300.000 đ / camera`** mua kèm theo gói |
 | **Bảng Điểm Cảm Ứng Pro Kiosk & Remote 37ms** | Setup 1 chạm Pool 8/9/10 bi, Carom 3 băng, Libre (2–4 cơ thủ), Shot Clock 40s, loa đọc điểm tự động, tự tính High Run / Innings / AVG, đa ngôn ngữ `VI · EN · KO`; quét QR biến điện thoại thành Remote đồng bộ `37ms` | **Phần mềm bảng điểm cơ bản miễn phí kèm giải pháp.** Gói trọn bộ phần cứng màn hình cảm ứng + AI VAR Kiosk: **Chưa niêm yết giá tách lẻ — khảo sát báo riêng** |
 | **QR Livestream & Tải Clip 4G Độc Lập** | Quét mã QR tại bàn tải clip & phát trực tiếp qua đường truyền 4G độc lập trong vài giây, không phụ thuộc chất lượng Wi-Fi nội bộ của CLB | **Chưa niêm yết giá tách lẻ — chờ bổ sung** (báo giá theo cấu hình thực tế từng CLB) |
 
@@ -208,8 +209,9 @@ Toàn bộ báo giá mẫu, video hướng dẫn trên điện thoại, clip Hig
 
 ### 7.1. Cây thư mục KSP Drive tổng hợp (`BILLIARD-LIVE-MASTER-HUB`)
 
-- **Link mở toàn bộ Kho KSP Drive (có nút tải ZIP & duyệt 6 thư mục con):** [Mở Kho KSP Drive tổng hợp](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g)
-- **Link đọc nhanh bản Markdown trực tuyến:** [Mở Shortlink Report](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report) · **Tải trọn bộ ZIP:** [Tải ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/download.zip)
+- **Link mở toàn bộ Kho KSP Drive nội bộ (có nút tải ZIP & duyệt 6 thư mục con):** [Mở Kho KSP Drive nội bộ (#24)](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g)
+- **Link đọc nhanh bản Markdown nội bộ:** [Mở Shortlink Report](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report) · **Tải ZIP:** [Tải ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/download.zip)
+- **Link Kho Portfolio gửi khách lẻ (`#31` — sạch hồ sơ nội bộ, ghim `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf` + 5 thư mục demo):** [Mở Kho Portfolio Gửi Khách](https://ksp-pdf-signer.p2p.inut.io.vn/d/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU) ([Bản web `/report`](https://ksp-pdf-signer.p2p.inut.io.vn/d/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU/report))
 
 | Thư mục trên KSP Drive | Số tệp | Nội dung ánh xạ bên trong | Link Drive lẻ đã cấp trước đây |
 | :--- | :---: | :--- | :--- |
@@ -255,6 +257,7 @@ Toàn bộ báo giá mẫu, video hướng dẫn trên điện thoại, clip Hig
 
 | Phiên bản | Ngày hiệu lực | Nội dung điều chỉnh | Căn cứ / Nguồn xác nhận |
 | :---: | :---: | :--- | :--- |
+| **`v1.2`** | `01/12/2026` | Bổ sung bộ **Portfolio Báo giá lẻ gửi khách** (`4/8/10/16 cam`: 16 cam **`24.490.000 đ`**), chính sách **AI VIP** (tặng 1 license `300k`, thêm `+300k/cam`) và **Kho Drive Portfolio riêng cho khách** (`#31`) | `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf` & `sync_portfolio_drive.py` |
 | **`v1.1`** | `01/12/2026` | Tạo cây **KSP Drive tổng hợp** (Thư mục `#24` + 6 thư mục con ánh xạ zero-copy `25` tệp mẫu) và bổ sung đầy đủ **Mục 7** gồm link xem/tải Video Hướng dẫn AI, Highlight AI, Video Ads & Báo giá mẫu | `sync_drive.py` · Kho KSP Drive |
 | **`v1.0`** | `01/12/2026` | Khởi tạo tài liệu tổng hợp duy nhất (`BG-BL-MASTER`) hợp nhất toàn bộ gói phần mềm, bảng tra cứu 4→32 bàn, hợp đồng `iNut Manager Prime v2` KCT và đối chiếu HĐĐT 2024–2026 | Kho hồ sơ KSP + XML HĐĐT + `billiard_pricing.py` |
 | *(Nền tảng `v1.1.2`)* | `11/10/2026` | Chuẩn hóa thời hạn bảo hành thẻ nhớ / bộ nhớ chuyên dụng từ 3 năm về **2 năm** | Commit `3e3ba3c` & Báo giá `#209`, `#210` |
@@ -266,7 +269,7 @@ Toàn bộ báo giá mẫu, video hướng dẫn trên điện thoại, clip Hig
 
 | STT | Tên gói / Chính sách dự kiến bổ sung | Nội dung cần chốt trước khi ban hành | Trạng thái |
 | :---: | :--- | :--- | :--- |
-| 1 | **Gói AI Highlight & Trọng Tài AI CheckVAR** | Chốt giá bán lẻ nâng cấp AI (hoặc giá gói mới kèm CLB): tính theo bàn / theo cơ sở / miễn phí trọn đời hay tính phí mở tính năng | **Chờ chốt giá** |
+| 1 | **Gói AI Highlight & Trọng Tài AI CheckVAR** | Chốt bán lẻ theo Portfolio: tặng **`01` license AI VIP (`300.000 đ`)** kèm gói, mở thêm **`+300.000 đ / cam`**; trên 16 cam thương lượng | **Đã chốt giá lẻ** |
 | 2 | **Gói Phần cứng + PM Pro Kiosk (Bảng điểm cảm ứng & Remote 37ms)** | Chốt cấu hình màn hình cảm ứng (22"/27"/32"), bộ xử lý biên, khung treo, loa và đơn giá combo theo từng bàn | **Chờ chốt giá** |
 | 3 | **Gói QR Livestream & Tải Clip 4G Độc Lập** | Chốt đơn giá thiết bị phát 4G công nghiệp + cước SIM data (theo tháng/năm) hoặc gói mua đứt | **Chờ chốt giá** |
 | 4 | **Bảng chiết khấu Đại lý / Đối tác khu vực** | Chốt mức chiết khấu nhập sỉ (`%`) theo sản lượng cho `16Pool Studio` và các đại lý tỉnh | **Chờ chốt giá** |
