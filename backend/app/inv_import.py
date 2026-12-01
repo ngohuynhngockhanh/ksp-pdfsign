@@ -483,6 +483,25 @@ def _invoice_vat_rate(raw: str, tong_truoc: float, thue: float) -> int:
 
 
 
+def _extract_labeled_amt(text: str, label: str) -> float:
+    m_fwd = re.search(rf"{label}[: \t]*([\d][\d.,]*)", text)
+    if m_fwd:
+        return _money_ctx(m_fwd.group(1))
+    m_rev = re.search(rf"([\d][\d.,]*)[ \t]*{label}\s*:", text)
+    if m_rev:
+        return _money_ctx(m_rev.group(1))
+    return 0.0
+
+
+def _extract_labeled_totals(raw: str) -> tuple[float, float, float]:
+    a = _extract_labeled_amt(raw, "Tổng tiền chưa thuế")
+    b = _extract_labeled_amt(raw, "Tiền thuế GTGT")
+    cc = _extract_labeled_amt(raw, "Tổng tiền thanh toán")
+    if cc >= a > 0 and 0 <= b <= a:
+        return a, b, cc
+    return 0.0, 0.0, 0.0
+
+
 def _line_vat(ten_hang: str, invoice_rate: int) -> int:
     """Thue suat cho 1 dong: phan mem/license luon la 0 (KCT); con lai theo muc chung."""
     if _PHAN_MEM_RE.search(ten_hang or ""):
@@ -534,18 +553,9 @@ def parse_purchase_pdf(pdf_bytes: bytes) -> dict:
     items = base.get("items", [])
     tong_truoc_thue = tong_thue = tong = 0.0
 
-    # 0) Uu tien nhat: mau in TUNG NHAN rieng dong (vd Viet Hoang 0316799082):
-    #    "Tổng tiền chưa thuế: 439,815" / "Tiền thuế GTGT: 35,185" /
-    #    "Tổng tiền thanh toán: 475,000" (so kieu US-phay).
-    m_tt = re.search(r"Tổng tiền chưa thuế[:\s]*([\d.,]+)", raw)
-    m_th = re.search(r"Tiền thuế GTGT[:\s]*([\d.,]+)", raw)
-    m_tc = re.search(r"Tổng tiền thanh toán[:\s]*([\d.,]+)", raw)
-    if m_tt and m_tc:
-        a = _money_ctx(m_tt.group(1))
-        b = _money_ctx(m_th.group(1)) if m_th else 0.0
-        cc = _money_ctx(m_tc.group(1))
-        if cc >= a > 0 and 0 <= b <= a:
-            tong_truoc_thue, tong_thue, tong = a, b, cc
+    # 0) Uu tien nhat: mau in TUNG NHAN rieng dong (vd Viet Hoang 0316799082),
+    #    ho tro ca chuoi xuoi ("Tong tien thanh toan: 4,032,000") lan chuoi dao ("4,032,000Tong tien thanh toan:").
+    tong_truoc_thue, tong_thue, tong = _extract_labeled_totals(raw)
 
     # 1) Chinh xac nhat: dong tong hop cuoi hoa don co 3 so lien tiep
     #    (truoc thue, tien thue, tong thanh toan). Thu nhieu mau, KHONG phan biet

@@ -1186,3 +1186,143 @@ def test_pymid_vi_en_mistaken_transfer_and_2025_opening_zero_cutoff(debt_client)
     restored = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31").json()
     rest_map = {(it["mst_norm"], it["ledger_type"]): it for it in restored["items"]}
     assert rest_map[("5500649200", "ap_331")]["opening_net"] == 31_493_000
+
+
+def test_multi_installment_match_and_small_cash_invoice_settlement(debt_client):
+    """Kiem tra:
+    1) inv_import._extract_labeled_totals doc dung hoa don chiet khau ca chieu xuoi lan chieu dao PDF;
+    2) Pass 1B ghep dung hoa don tra lam 2 dot (exact_multi: 12.798M + 12.798M = 25.596M) de giu nguyen cac HD le < 5tr chua TT;
+    3) Canh bao small_cash_candidates va API POST /settle-cash-small (+ tinh luy bien & xoa but toan khoi phuc dung con no).
+    """
+    from app import inv_import
+
+    fwd_txt = (
+        "Tổng tiền hàng: 5,385,185\n"
+        "Số tiền chiết khấu: 1,651,852\n"
+        "Tổng tiền chưa thuế: 3,733,333\n"
+        "Thuế suất GTGT: 8% Tiền thuế GTGT: 298,667\n"
+        "Tổng tiền thanh toán: 4,032,000\n"
+    )
+    rev_txt = (
+        "5,385,185Tổng tiền hàng: \n"
+        "1,651,852Số tiền chiết khấu: \n"
+        "3,733,333Tổng tiền chưa thuế: \n"
+        "Thuế suất GTGT: 8% 298,667Tiền thuế GTGT: \n"
+        "4,032,000Tổng tiền thanh toán: \n"
+    )
+    assert inv_import._extract_labeled_totals(fwd_txt) == (3_733_333.0, 298_667.0, 4_032_000.0)
+    assert inv_import._extract_labeled_totals(rev_txt) == (3_733_333.0, 298_667.0, 4_032_000.0)
+
+    gen = get_session()
+    db = next(gen)
+    try:
+        inv50 = InvPurchase(
+            ngay="2026-07-20",
+            ky_hieu="C26TNO",
+            so_hd="50",
+            mst_ban=ZENO_MST,
+            ten_ban="CÔNG TY TNHH CÔNG NGHỆ ĐIỆN TỬ ZENOPCB",
+            tong_tien=756_000,
+            status="posted",
+        )
+        inv59 = InvPurchase(
+            ngay="2026-08-05",
+            ky_hieu="C26TNO",
+            so_hd="59",
+            mst_ban=ZENO_MST,
+            ten_ban="CÔNG TY TNHH CÔNG NGHỆ ĐIỆN TỬ ZENOPCB",
+            tong_tien=1_782_000,
+            status="posted",
+        )
+        inv69 = InvPurchase(
+            ngay="2026-08-26",
+            ky_hieu="C26TNO",
+            so_hd="69",
+            mst_ban=ZENO_MST,
+            ten_ban="CÔNG TY TNHH CÔNG NGHỆ ĐIỆN TỬ ZENOPCB",
+            tong_tien=25_596_000,
+            status="posted",
+        )
+        db.add_all([inv50, inv59, inv69])
+        db.commit()
+        inv50_id = inv50.id
+        inv59_id = inv59.id
+        inv69_id = inv69.id
+    finally:
+        gen.close()
+
+    # Lock ZENO 2025-12-31 opening = 0 so 2026 tests pure 2026 invoices
+    r_ob = debt_client.put(
+        f"/api/partner-debt/partners/{ZENO_MST}/opening-balance",
+        json={"ledger_type": "ap_331", "as_of_date": "2025-12-31", "opening_debit": 0, "opening_credit": 0, "source": "bctc", "locked": True},
+    )
+    assert r_ob.status_code == 200, r_ob.text
+
+    stmt_bytes = _make_tcb_workbook_bytes(
+        period_label="Từ ngày 01/01/2026 đến 30/11/2026",
+        opening_balance=100_000_000,
+        closing_balance=100_000_000 - 25_596_000,
+        tx_rows_oldest_first=[
+            ("31/07/2026", "FT26212740983389", "TCB", "1053907340", "ZENOPCB ELECTRONICS TECHNOLOGY", "Coc 50% don hang Zeno", 12_798_000, 0),
+            ("26/08/2026", "FT26238581266981", "TCB", "1053907340", "ZENOPCB ELECTRONICS TECHNOLOGY", "Thanh toan 50% con lai", 12_798_000, 0),
+        ],
+    )
+    imp = debt_client.post(
+        "/api/partner-debt/bank-statements/import",
+        files={"file": ("zeno_installments.xlsx", stmt_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert imp.status_code == 200, imp.text
+
+    det = debt_client.get(
+        f"/api/partner-debt/partners/{ZENO_MST}?ledger_type=ap_331&from_date=2026-01-01&to_date=2026-12-31"
+    ).json()
+    assert det["summary"]["closing_net"] == 2_538_000
+    inv_by_id = {inv["source_id"]: inv for inv in det["invoices"]}
+    assert inv_by_id[inv69_id]["match_kind"] == "exact_multi"
+    assert inv_by_id[inv69_id]["status"] == "paid"
+    assert inv_by_id[inv69_id]["remaining_amount"] == 0
+    assert inv_by_id[inv50_id]["remaining_amount"] == 756_000
+    assert inv_by_id[inv59_id]["remaining_amount"] == 1_782_000
+    assert any(al["code"] == "small_cash_candidates" for al in det["alerts"])
+
+    # 1. Settle single <5M invoice first
+    r1 = debt_client.post(
+        f"/api/partner-debt/partners/{ZENO_MST}/settle-cash-small",
+        json={"ledger_type": "ap_331", "from_date": "2026-01-01", "to_date": "2026-12-31", "invoice_ids": [inv50_id]},
+    )
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["settled_count"] == 1
+    assert r1.json()["settled_total"] == 756_000
+
+    # 2. Settle remaining <5M invoices
+    r2 = debt_client.post(
+        f"/api/partner-debt/partners/{ZENO_MST}/settle-cash-small",
+        json={"ledger_type": "ap_331", "from_date": "2026-01-01", "to_date": "2026-12-31"},
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["settled_count"] == 1
+    assert r2.json()["settled_total"] == 1_782_000
+    me59_id = r2.json()["entries"][0]["manual_entry_id"]
+
+    # 3. Idempotent re-call settles 0
+    r3 = debt_client.post(
+        f"/api/partner-debt/partners/{ZENO_MST}/settle-cash-small",
+        json={"ledger_type": "ap_331", "from_date": "2026-01-01", "to_date": "2026-12-31"},
+    )
+    assert r3.status_code == 200, r3.text
+    assert r3.json()["settled_count"] == 0
+
+    det_after = debt_client.get(
+        f"/api/partner-debt/partners/{ZENO_MST}?ledger_type=ap_331&from_date=2026-01-01&to_date=2026-12-31"
+    ).json()
+    assert det_after["summary"]["closing_net"] == 0
+    assert not any(al["code"] == "small_cash_candidates" for al in det_after["alerts"])
+
+    # 4. Deleting manual cash entry cleanly restores unpaid remaining amount
+    del_r = debt_client.delete(f"/api/partner-debt/manual-entries/{me59_id}")
+    assert del_r.status_code == 200
+    det_undo = debt_client.get(
+        f"/api/partner-debt/partners/{ZENO_MST}?ledger_type=ap_331&from_date=2026-01-01&to_date=2026-12-31"
+    ).json()
+    assert det_undo["summary"]["closing_net"] == 1_782_000
+    assert any(inv["source_id"] == inv59_id and inv["remaining_amount"] == 1_782_000 for inv in det_undo["invoices"])

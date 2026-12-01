@@ -86,6 +86,9 @@ export function PartnerLedgerDrawer({
   const s = detail?.summary;
   const p = detail?.partner;
   const ledgerType = detail?.ledger_type || "ar_131";
+  const smallUnpaidInvs = detail
+    ? detail.invoices.filter((inv) => inv.remaining_amount > 0 && inv.amount < 5_000_000)
+    : [];
 
   const handleSaveOpening = async () => {
     if (!p) return;
@@ -165,6 +168,32 @@ export function PartnerLedgerDrawer({
       });
       await onRefresh();
       onNotify(`Đã lưu ${res.created_allocations} liên kết đối trừ hóa đơn`, "success");
+    } catch (e) {
+      onNotify((e as Error).message, "danger");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSettleSmallCash = async (invoiceIds?: number[]) => {
+    if (!p) return;
+    setBusy(true);
+    try {
+      const res = await api.partnerDebtSettleCashSmall(p.mst_norm, {
+        ledger_type: ledgerType,
+        from_date: fromDate,
+        to_date: toDate,
+        invoice_ids: invoiceIds,
+      });
+      await onRefresh();
+      if (res.settled_count > 0) {
+        onNotify(
+          `Đã hạch toán tiền mặt ${res.settled_count} hóa đơn (< 5tr) — tổng ${fmtVnd(res.settled_total)}`,
+          "success",
+        );
+      } else {
+        onNotify("Không còn hóa đơn dưới 5 triệu nào chưa thanh toán", "success");
+      }
     } catch (e) {
       onNotify((e as Error).message, "danger");
     } finally {
@@ -680,15 +709,28 @@ export function PartnerLedgerDrawer({
                 <div className="ui-muted">
                   Tự động ghép 1:1, phát hiện sai lệch đảo số và phân bổ FIFO các hóa đơn sau mốc chốt sổ.
                 </div>
-                <AppButton
-                  size="sm"
-                  variant="primary"
-                  leftIcon="check-circle"
-                  loading={busy}
-                  onClick={handleAutoReconcile}
-                >
-                  Lưu đối chiếu tự động
-                </AppButton>
+                <div className="ui-row ui-row--sm">
+                  {smallUnpaidInvs.length > 0 && (
+                    <AppButton
+                      size="sm"
+                      variant="secondary"
+                      leftIcon="banknote"
+                      loading={busy}
+                      onClick={() => handleSettleSmallCash()}
+                    >
+                      Tất toán TM (&lt; 5tr)
+                    </AppButton>
+                  )}
+                  <AppButton
+                    size="sm"
+                    variant="primary"
+                    leftIcon="check-circle"
+                    loading={busy}
+                    onClick={handleAutoReconcile}
+                  >
+                    Lưu đối chiếu tự động
+                  </AppButton>
+                </div>
               </div>
 
               {detail.invoices.length === 0 ? (
@@ -755,6 +797,18 @@ export function PartnerLedgerDrawer({
                                 {inv.shortfall_note && (
                                   <span className="pd-amt--danger ui-text-xs">{inv.shortfall_note}</span>
                                 )}
+                                {inv.remaining_amount > 0 && inv.amount < 5_000_000 && (
+                                  <div>
+                                    <AppButton
+                                      size="sm"
+                                      variant="secondary"
+                                      loading={busy}
+                                      onClick={() => handleSettleSmallCash([inv.source_id])}
+                                    >
+                                      TT tiền mặt
+                                    </AppButton>
+                                  </div>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -815,6 +869,19 @@ export function PartnerLedgerDrawer({
                           )}
                           {inv.shortfall_note && (
                             <div className="pd-amt--danger ui-text-xs">{inv.shortfall_note}</div>
+                          )}
+                          {inv.remaining_amount > 0 && inv.amount < 5_000_000 && (
+                            <div className="pd-card-foot">
+                              <span className="ui-muted ui-text-xs">HĐ &lt; 5 triệu</span>
+                              <AppButton
+                                size="sm"
+                                variant="secondary"
+                                loading={busy}
+                                onClick={() => handleSettleSmallCash([inv.source_id])}
+                              >
+                                TT tiền mặt
+                              </AppButton>
+                            </div>
                           )}
                         </div>
                       ))}

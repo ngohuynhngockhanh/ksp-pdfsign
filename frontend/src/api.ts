@@ -2737,6 +2737,36 @@ export const api = {
       },
     );
   },
+  async partnerDebtSettleCashSmall(
+    mst: string,
+    body: {
+      ledger_type?: "ar_131" | "ap_331";
+      from_date?: string;
+      to_date?: string;
+      max_amount?: number;
+      invoice_ids?: number[];
+      note?: string;
+      history_from?: string;
+    },
+  ) {
+    return req<{
+      mst_norm: string;
+      ledger_type: "ar_131" | "ap_331";
+      settled_count: number;
+      settled_total: number;
+      entries: Array<{
+        manual_entry_id: number;
+        invoice_id: number;
+        ref_code: string;
+        date: string;
+        amount: number;
+      }>;
+    }>(`/api/partner-debt/partners/${encodeURIComponent(mst)}/settle-cash-small`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  },
   async partnerDebtCreateAllocation(
     mst: string,
     body: {

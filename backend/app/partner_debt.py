@@ -1645,6 +1645,55 @@ def _build_invoice_reconciliation_and_alerts(
                     ),
                 })
 
+    # Pass 1B: 2-installment exact match (e.g. 50% deposit + 50% completion matching 100% of invoice)
+    for it in inv_items:
+        rem_i = _inv_rem(it)
+        if rem_i <= 0:
+            continue
+        try:
+            d_inv = date.fromisoformat(it["date"])
+        except ValueError:
+            continue
+        avail_pts: list[tuple[int, dict[str, Any], date]] = []
+        for idx, pt in enumerate(pay_items):
+            if _pay_rem(pt) <= 0:
+                continue
+            try:
+                d_pt = date.fromisoformat(pt["date"])
+            except ValueError:
+                continue
+            if abs((d_pt - d_inv).days) <= 120:
+                avail_pts.append((idx, pt, d_pt))
+
+        best_pair: tuple[int, dict[str, Any], dict[str, Any]] | None = None
+        for i in range(len(avail_pts)):
+            _, p1, d1 = avail_pts[i]
+            a1 = _pay_rem(p1)
+            if a1 >= rem_i:
+                continue
+            need = rem_i - a1
+            for j in range(i + 1, len(avail_pts)):
+                _, p2, d2 = avail_pts[j]
+                if _pay_rem(p2) == need:
+                    dist = abs((d1 - d_inv).days) + abs((d2 - d_inv).days)
+                    if best_pair is None or dist < best_pair[0]:
+                        best_pair = (dist, p1, p2)
+
+        if best_pair is not None:
+            _, p1, p2 = best_pair
+            a1 = _pay_rem(p1)
+            a2 = _pay_rem(p2)
+            it["suggested_allocated"] += a1 + a2
+            p1["suggested_allocated"] += a1
+            p2["suggested_allocated"] += a2
+            it["matched_refs"].extend([
+                f"{p1['ref_code']} ({_format_date_vn(p1['date'])})",
+                f"{p2['ref_code']} ({_format_date_vn(p2['date'])})",
+            ])
+            it["match_kind"] = "exact_multi"
+            suggested_pairs.append({"inv": it, "pay": p1, "amount": a1, "mode": "auto_exact"})
+            suggested_pairs.append({"inv": it, "pay": p2, "amount": a2, "mode": "auto_exact"})
+
     # Pass 2: detect near-match / transposed digits (e.g. 29,651,400 vs 29,615,400 = 36,000)
     for it in inv_items:
         rem_i = _inv_rem(it)
@@ -1713,6 +1762,19 @@ def _build_invoice_reconciliation_and_alerts(
             it["status"] = "unpaid"
 
     # High-level alerts
+    unpaid_invs = [it for it in inv_items if it["remaining_amount"] > 0]
+    if state["closing_net"] > 0 and unpaid_invs and all(it["amount"] < 5_000_000 for it in unpaid_invs):
+        small_sum = sum(it["remaining_amount"] for it in unpaid_invs)
+        alerts.append({
+            "severity": "info",
+            "code": "small_cash_candidates",
+            "title": f"Có {len(unpaid_invs)} hóa đơn dưới 5 triệu chưa thấy CK ({money.vnd(small_sum)}đ)",
+            "detail": (
+                "Theo quy định từ 01/07/2025, hóa đơn dưới 5 triệu được phép thanh toán bằng tiền mặt. "
+                "Nếu đã thanh toán tiền mặt ngoài sao kê ngân hàng, dùng nút 'Tất toán TM (< 5tr)' để chốt sổ."
+            ),
+        })
+
     if state["pre_period_invoices_count"] > 0 and state["opening_net"] != 0:
         alerts.append({
             "severity": "info",
@@ -2203,6 +2265,96 @@ def auto_reconcile_partner(
         created += 1
     db.commit()
     return {"created_allocations": created}
+
+
+def settle_small_cash_invoices(
+    db: Session,
+    *,
+    mst: str,
+    ledger_type: str = "ap_331",
+    from_date: str = "",
+    to_date: str = "",
+    max_amount: int = 5_000_000,
+    invoice_ids: list[int] | None = None,
+    note: str = "",
+    created_by: str = "",
+    history_from: str = "",
+) -> dict[str, Any]:
+    """Hach toan thanh toan / thu tien mat cho cac hoa don duoi nguong (mac dinh < 5tr) chua doi tru."""
+    mst_norm = normalize_mst(mst)
+    detail = get_partner_detail(
+        db,
+        mst_norm,
+        ledger_type=ledger_type,
+        from_date=from_date,
+        to_date=to_date,
+        hide_bank_fees=False,
+        history_from=history_from,
+    )
+    target_ids = set(invoice_ids) if invoice_ids is not None else None
+    entry_kind = "cash_payment" if ledger_type == "ap_331" else "cash_receipt"
+    ref_prefix = "PC-TM" if ledger_type == "ap_331" else "PT-TM"
+    action_label = "Chi tiền mặt" if ledger_type == "ap_331" else "Thu tiền mặt"
+    note_clean = note.strip()
+
+    created: list[dict[str, Any]] = []
+    for inv in detail["invoices"]:
+        if inv["remaining_amount"] <= 0 or inv["amount"] >= max_amount:
+            continue
+        if from_date and inv["date"] < from_date:
+            continue
+        if to_date and inv["date"] > to_date:
+            continue
+        if target_ids is not None and inv["source_id"] not in target_ids:
+            continue
+
+        amt = int(inv["remaining_amount"])
+        desc = (
+            f"{note_clean} ({inv['ref_code']})"[:500]
+            if note_clean
+            else f"{action_label} HĐ {inv['ref_code']} (< 5tr)"[:500]
+        )
+        me = DebtManualEntry(
+            partner_mst_norm=mst_norm,
+            ledger_type=ledger_type,
+            entry_date=inv["date"],
+            entry_kind=entry_kind,
+            amount=amt,
+            ref_code=f"{ref_prefix}-{inv['ref_code']}"[:100],
+            description=desc,
+            created_by=created_by,
+        )
+        db.add(me)
+        db.flush()
+        db.add(
+            DebtAllocation(
+                partner_mst_norm=mst_norm,
+                ledger_type=ledger_type,
+                invoice_source=inv["source"],
+                invoice_id=inv["source_id"],
+                settlement_source="manual_entry",
+                settlement_id=me.id,
+                allocated_amount=amt,
+                match_mode="manual",
+                note="Thanh toán tiền mặt (< 5tr)",
+            )
+        )
+        created.append({
+            "manual_entry_id": me.id,
+            "invoice_id": inv["source_id"],
+            "ref_code": inv["ref_code"],
+            "date": inv["date"],
+            "amount": amt,
+        })
+
+    db.commit()
+    return {
+        "mst_norm": mst_norm,
+        "ledger_type": ledger_type,
+        "settled_count": len(created),
+        "settled_total": sum(x["amount"] for x in created),
+        "entries": created,
+    }
 
 
 def bulk_zero_opening_balances(
