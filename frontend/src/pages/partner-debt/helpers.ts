@@ -40,6 +40,23 @@ export const TX_CATEGORY_LABELS: Record<string, string> = {
   other_expense: "Chi phí khác ngoài đối tác",
 };
 
+export const TX_CATEGORY_SHORT_LABELS: Record<string, string> = {
+  unclassified: "Chưa khớp MST",
+  partner_ar: "Thu KH (131)",
+  partner_refund_out: "Hoàn KH (131)",
+  partner_ap: "Chi NCC (331)",
+  partner_refund_in: "NCC hoàn (331)",
+  internal_transfer: "Nội bộ",
+  term_deposit: "Tiền gửi kỳ hạn",
+  tax_customs: "Thuế / HQ / BH",
+  payroll: "Lương / Thưởng",
+  card_refund: "Hoàn thẻ",
+  bank_fee: "Phí ngân hàng",
+  bank_interest: "Lãi tiền gửi",
+  director_loan: "Vay / HƯ GĐ",
+  other_expense: "Chi phí khác",
+};
+
 export const MANUAL_KIND_LABELS: Record<string, string> = {
   cash_receipt: "Thu tiền mặt / Bù trừ ngoài sao kê",
   cash_payment: "Chi tiền mặt trả NCC",
@@ -48,19 +65,60 @@ export const MANUAL_KIND_LABELS: Record<string, string> = {
   adjustment_credit: "Điều chỉnh tăng Có",
 };
 
+export type DebtHeroTone = "owing-ar" | "owing-ap" | "credit-ar" | "credit-ap" | "settled";
+
 export function debtStatusBadge(
   ledgerType: "ar_131" | "ap_331",
   status: "owing" | "credit" | "settled" | string,
-): { label: string; tone: StatusBadgeTone } {
+): { label: string; tone: StatusBadgeTone; amtClass: string; heroTone: DebtHeroTone } {
   if (status === "settled") {
-    return { label: "Đã tất toán", tone: "success" };
+    return {
+      label: "Đã tất toán",
+      tone: "success",
+      amtClass: "pd-amt--success",
+      heroTone: "settled",
+    };
   }
   if (ledgerType === "ar_131") {
-    if (status === "owing") return { label: "Khách còn nợ", tone: "warning" };
-    return { label: "Khách trả dư / Ứng trước", tone: "info" };
+    if (status === "owing") {
+      return {
+        label: "Khách còn nợ",
+        tone: "warning",
+        amtClass: "pd-amt--warning",
+        heroTone: "owing-ar",
+      };
+    }
+    return {
+      label: "Khách trả dư",
+      tone: "info",
+      amtClass: "pd-amt--info",
+      heroTone: "credit-ar",
+    };
   }
-  if (status === "owing") return { label: "INUT còn nợ NCC", tone: "danger" };
-  return { label: "INUT trả trước NCC", tone: "brand" };
+  if (status === "owing") {
+    return {
+      label: "INUT còn nợ NCC",
+      tone: "danger",
+      amtClass: "pd-amt--danger",
+      heroTone: "owing-ap",
+    };
+  }
+  return {
+    label: "Trả trước NCC",
+    tone: "brand",
+    amtClass: "pd-amt--brand",
+    heroTone: "credit-ap",
+  };
+}
+
+export function debtClosingAmtClass(ledgerType: "ar_131" | "ap_331", amount: number): string {
+  if (amount > 0) {
+    return ledgerType === "ap_331" ? "pd-amt--danger" : "pd-amt--warning";
+  }
+  if (amount < 0) {
+    return ledgerType === "ar_131" ? "pd-amt--info" : "pd-amt--brand";
+  }
+  return "pd-amt--success";
 }
 
 export function txCategoryTone(category: string): StatusBadgeTone {
@@ -71,6 +129,10 @@ export function txCategoryTone(category: string): StatusBadgeTone {
   return "neutral";
 }
 
+export function txCategoryShortLabel(category: string): string {
+  return TX_CATEGORY_SHORT_LABELS[category] || TX_CATEGORY_LABELS[category] || category;
+}
+
 export function openingBasisLabel(basis: string, anchorDate: string): string {
   const vn = fmtDateVn(anchorDate);
   if (basis === "locked_anchor") return `Chốt sổ tại ${vn}`;
@@ -78,4 +140,13 @@ export function openingBasisLabel(basis: string, anchorDate: string): string {
   if (basis === "all_history") return "Toàn bộ lịch sử";
   if (basis === "custom_history_from") return `Lũy kế từ ${vn}`;
   return "Chưa có sao kê";
+}
+
+export function openingBasisShort(basis: string, anchorDate: string): string {
+  const vn = fmtDateVn(anchorDate);
+  if (basis === "locked_anchor") return `Chốt ${vn}`;
+  if (basis === "auto_from_statements_start") return `Từ SK ${vn}`;
+  if (basis === "all_history") return "Toàn lịch sử";
+  if (basis === "custom_history_from") return `Từ ${vn}`;
+  return "Chưa có SK";
 }

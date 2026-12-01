@@ -2,10 +2,113 @@ import { expect, test, type Page } from "@playwright/test";
 
 const TTP_MST = "2800817718";
 const TTP_NAME = "CÔNG TY CỔ PHẦN ĐẦU TƯ PHÁT TRIỂN CÔNG NGHỆ TÂN THANH PHƯƠNG";
+const NCC_MST = "0314892104-001";
+const NCC_NAME = "CÔNG TY TNHH THƯƠNG MẠI DỊCH VỤ KỸ THUẬT TỰ ĐỘNG HÓA ĐIỆN CÔNG NGHIỆP MIỀN NAM";
 
-async function mockPartnerDebt(page: Page) {
+function buildMockPartners(extraCount = 0) {
+  const base = [
+    {
+      mst_norm: TTP_MST,
+      mst_display: TTP_MST,
+      name: TTP_NAME,
+      customer_id: 1,
+      is_customer: true,
+      is_supplier: true,
+      ledger_type: "ar_131" as const,
+      from_date: "2026-01-01",
+      to_date: "2026-12-31",
+      anchor_date: "2025-01-01",
+      opening_basis: "auto_from_statements_start",
+      opening_net: 168_416_000,
+      invoices_total: 1_787_880_330,
+      invoice_count: 11,
+      gross_paid: 2_083_300_350,
+      refunds_total: 53_553_250,
+      net_paid: 2_029_747_100,
+      period_debit: 1_841_433_580,
+      period_credit: 2_083_300_350,
+      closing_net: -73_450_770,
+      status: "credit" as const,
+      alert_count: 2,
+      alerts: [
+        {
+          severity: "warning",
+          code: "transposed_digits",
+          title: "Phát hiện khả năng gõ nhầm đảo số ở HĐ 37/C26TPK",
+          detail: "HĐ 37/C26TPK 29.651.400đ, CK 29.615.400đ → chênh lệch 36.000đ.",
+        },
+      ],
+    },
+    {
+      mst_norm: NCC_MST,
+      mst_display: NCC_MST,
+      name: NCC_NAME,
+      customer_id: 2,
+      is_customer: false,
+      is_supplier: true,
+      ledger_type: "ap_331" as const,
+      from_date: "2026-01-01",
+      to_date: "2026-12-31",
+      anchor_date: "2025-01-01",
+      opening_basis: "locked_anchor",
+      opening_net: 45_200_000,
+      invoices_total: 412_500_000,
+      invoice_count: 6,
+      gross_paid: 215_000_000,
+      refunds_total: 0,
+      net_paid: 215_000_000,
+      period_debit: 412_500_000,
+      period_credit: 215_000_000,
+      closing_net: 242_700_000,
+      status: "owing" as const,
+      alert_count: 1,
+      alerts: [],
+    },
+  ];
+
+  const extra = Array.from({ length: extraCount }).map((_, idx) => {
+    const num = String(3000100000 + idx);
+    const isAp = idx % 3 === 0;
+    const isSettled = idx % 5 === 0;
+    const closing = isSettled ? 0 : (idx + 1) * 1_250_000 * (idx % 4 === 0 ? -1 : 1);
+    return {
+      mst_norm: num,
+      mst_display: num,
+      name: `CÔNG TY TNHH GIẢI PHÁP TỰ ĐỘNG HÓA ĐỐI TÁC SỐ ${idx + 1}`,
+      customer_id: idx + 10,
+      is_customer: !isAp,
+      is_supplier: isAp,
+      ledger_type: (isAp ? "ap_331" : "ar_131") as "ar_131" | "ap_331",
+      from_date: "2026-01-01",
+      to_date: "2026-12-31",
+      anchor_date: "2025-01-01",
+      opening_basis: "auto_from_statements_start",
+      opening_net: 10_000_000,
+      invoices_total: 50_000_000 + idx * 500_000,
+      invoice_count: 3,
+      gross_paid: 50_000_000,
+      refunds_total: 0,
+      net_paid: 50_000_000,
+      period_debit: 50_000_000,
+      period_credit: 50_000_000,
+      closing_net: closing,
+      status: (closing === 0 ? "settled" : closing > 0 ? "owing" : "credit") as
+        | "settled"
+        | "owing"
+        | "credit",
+      alert_count: 0,
+      alerts: [],
+    };
+  });
+
+  return [...base, ...extra];
+}
+
+async function mockPartnerDebt(page: Page, opts?: { extraPartners?: number }) {
   let txPatchedBody: Record<string, unknown> | null = null;
+  let lastSummaryQuery: Record<string, string> = {};
   let unmappedFixed = false;
+  const allItems = buildMockPartners(opts?.extraPartners ?? 0);
 
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
@@ -29,25 +132,40 @@ async function mockPartnerDebt(page: Page) {
     }
 
     if (path === "/api/partner-debt/summary") {
+      const ledgerType = url.searchParams.get("ledger_type") || "all";
+      const status = url.searchParams.get("status") || "all";
+      const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+      lastSummaryQuery = { ledger_type: ledgerType, status, q };
+
+      const filtered = allItems.filter((it) => {
+        if (ledgerType !== "all" && it.ledger_type !== ledgerType) return false;
+        if (status === "alert" && it.alert_count <= 0) return false;
+        if (status !== "all" && status !== "alert" && it.status !== status) return false;
+        if (q && !it.name.toLowerCase().includes(q) && !it.mst_display.toLowerCase().includes(q)) {
+          return false;
+        }
+        return true;
+      });
+
       return route.fulfill({
         json: {
           from_date: "2026-01-01",
           to_date: "2026-12-31",
           min_statement_date: "2025-01-01",
           kpi: {
-            ar_owing_total: 15_000_000,
+            ar_owing_total: 1_248_500_000,
             ar_credit_total: 73_450_770,
-            ap_owing_total: 0,
-            ap_credit_total: 0,
+            ap_owing_total: 392_150_000,
+            ap_credit_total: 65_000_000,
             unmapped_bank_tx_count: unmappedFixed ? 0 : 1,
-            partner_count: 1,
+            partner_count: filtered.length,
           },
           continuity: {
             ok: true,
             accounts: [
               {
                 bank_code: "TCB",
-                account_number: "79713",
+                account_number: "190364782979713",
                 statement_count: 2,
                 period_from: "2025-01-01",
                 period_to: "2026-11-30",
@@ -56,40 +174,7 @@ async function mockPartnerDebt(page: Page) {
             ],
             issues: [],
           },
-          items: [
-            {
-              mst_norm: TTP_MST,
-              mst_display: TTP_MST,
-              name: TTP_NAME,
-              customer_id: 1,
-              is_customer: true,
-              is_supplier: false,
-              ledger_type: "ar_131",
-              from_date: "2026-01-01",
-              to_date: "2026-12-31",
-              anchor_date: "2025-01-01",
-              opening_basis: "auto_from_statements_start",
-              opening_net: 168_416_000,
-              invoices_total: 1_787_880_330,
-              invoice_count: 11,
-              gross_paid: 2_083_300_350,
-              refunds_total: 53_553_250,
-              net_paid: 2_029_747_100,
-              period_debit: 1_841_433_580,
-              period_credit: 2_083_300_350,
-              closing_net: -73_450_770,
-              status: "credit",
-              alert_count: 2,
-              alerts: [
-                {
-                  severity: "warning",
-                  code: "transposed_digits",
-                  title: "Phát hiện khả năng gõ nhầm đảo số ở HĐ 37/C26TPK",
-                  detail: "HĐ 37/C26TPK 29.651.400đ, CK 29.615.400đ → chênh lệch 36.000đ.",
-                },
-              ],
-            },
-          ],
+          items: filtered,
         },
       });
     }
@@ -107,7 +192,7 @@ async function mockPartnerDebt(page: Page) {
             contact: "",
             email: "",
             is_customer: true,
-            is_supplier: false,
+            is_supplier: true,
             payment_terms_days: 0,
             credit_limit: 0,
             note: "",
@@ -129,7 +214,7 @@ async function mockPartnerDebt(page: Page) {
             closing_net: -73_450_770,
             status: "credit",
           },
-          other_ledger_summary: { ledger_type: "ap_331", closing_net: 0, invoices_total: 0 },
+          other_ledger_summary: { ledger_type: "ap_331", closing_net: 12_500_000, invoices_total: 12_500_000 },
           ledger_rows: [
             {
               date: "2026-01-15",
@@ -194,7 +279,8 @@ async function mockPartnerDebt(page: Page) {
               severity: "warning",
               code: "transposed_digits",
               title: "Phát hiện khả năng gõ nhầm đảo số ở HĐ 37/C26TPK",
-              detail: "HĐ 37/C26TPK (28/07/2026) giá trị 29.651.400đ, giao dịch FT262150001 (03/08/2026) chuyển 29.615.400đ → chênh lệch 36.000đ.",
+              detail:
+                "HĐ 37/C26TPK (28/07/2026) giá trị 29.651.400đ, giao dịch FT262150001 (03/08/2026) chuyển 29.615.400đ → chênh lệch 36.000đ.",
             },
             {
               severity: "warning",
@@ -229,7 +315,7 @@ async function mockPartnerDebt(page: Page) {
             accounts: [
               {
                 bank_code: "TCB",
-                account_number: "79713",
+                account_number: "190364782979713",
                 statement_count: 1,
                 period_from: "2026-01-01",
                 period_to: "2026-11-30",
@@ -242,7 +328,7 @@ async function mockPartnerDebt(page: Page) {
             {
               id: 1,
               bank_code: "TCB",
-              account_number: "79713",
+              account_number: "190364782979713",
               account_name: "INUT JSC",
               currency: "VND",
               period_from: "2026-01-01",
@@ -251,11 +337,11 @@ async function mockPartnerDebt(page: Page) {
               closing_balance: 300_000_000,
               total_debit: 53_553_250,
               total_credit: 248_261_250,
-              tx_count: 1,
+              tx_count: 82,
               unmapped_count: unmappedFixed ? 0 : 1,
-              filename: "tcb_2026_mock.xlsx",
+              filename: "TCB_SaoKe_TK_190364782979713_Thang_01_den_11_2026.xlsx",
               source: "drive",
-              drive_path: "Sao Kê Ngân hàng/2026/tcb_2026_mock.xlsx",
+              drive_path: "Sao Kê Ngân hàng/2026/TCB_SaoKe_TK_190364782979713_Thang_01_den_11_2026.xlsx",
               balance_verified: true,
               verify_note: "Khớp 100%",
               imported_by: "admin",
@@ -278,7 +364,7 @@ async function mockPartnerDebt(page: Page) {
               short_name: "TAN THANH PHUONG",
               customer_id: 1,
               is_customer: true,
-              is_supplier: false,
+              is_supplier: true,
               payment_terms_days: 0,
               credit_limit: 0,
             },
@@ -300,7 +386,7 @@ async function mockPartnerDebt(page: Page) {
               id: 901,
               statement_id: 1,
               bank_code: "TCB",
-              account_number: "79713",
+              account_number: "190364782979713",
               txn_date: "2026-11-25",
               reference_number: "FT263290001",
               counterparty_bank: "VCB",
@@ -347,26 +433,115 @@ async function mockPartnerDebt(page: Page) {
     return route.fulfill({ json: {} });
   });
 
-  return () => txPatchedBody;
+  return {
+    getPatchedBody: () => txPatchedBody,
+    getLastSummaryQuery: () => lastSummaryQuery,
+  };
 }
 
-test("renders PartnerDebt reconciliation flow, alerts, bank mapping, without overflow", async ({ page }) => {
-  const getPatchedBody = await mockPartnerDebt(page);
+test("renders PartnerDebt reconciliation flow, alerts, bank mapping, without overflow or clipping", async ({
+  page,
+}) => {
+  const { getPatchedBody } = await mockPartnerDebt(page);
   await page.goto("/cong-no-doi-tac");
 
   await expect(page.getByRole("heading", { name: /Theo dõi & Đối chiếu Công nợ Đối tác/i })).toBeVisible();
-  await expect(page.getByText(/15\.000\.000/).first()).toBeVisible();
+  await expect(page.getByText(/1\.248\.500\.000/).first()).toBeVisible();
   await expect(page.getByText(/73\.450\.770/).first()).toBeVisible();
   await expect(page.getByText(TTP_NAME).first()).toBeVisible();
 
   // Check zero horizontal overflow on initial summary view
-  const ovSummary = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2);
+  const ovSummary = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2,
+  );
   expect(ovSummary).toBe(true);
 
-  // Open TTP ledger drawer
-  await page.getByRole("button", { name: /Mở sổ chi tiết|Sổ chi tiết/i }).first().click();
+  // Verify 10-digit VND KPI values are never physically clipped inside KPI cards (360px/390px/1280px)
+  const kpiClips = await page.evaluate(() => {
+    const vals = Array.from(document.querySelectorAll<HTMLElement>(".pd-kpi-strip .ui-kpi-value"));
+    return vals
+      .map((el) => ({ text: el.textContent?.trim(), sw: el.scrollWidth, cw: el.clientWidth }))
+      .filter((x) => x.sw > x.cw + 2);
+  });
+  expect(kpiClips).toEqual([]);
+
+  // On desktop (>820px), verify table has zero horizontal overflow & closing balance uses semantic color
+  const isDesktop = (page.viewportSize()?.width ?? 1280) > 820;
+  if (isDesktop) {
+    const tableMetrics = await page.evaluate(() => {
+      const wrap = document.querySelector<HTMLElement>(".pd-table-wrap");
+      const partnerCell = document.querySelector<HTMLElement>(".pd-table tbody td.pd-col-partner");
+      const closingSpan = document.querySelector<HTMLElement>(".pd-table .pd-closing-val");
+      const bodyColor = getComputedStyle(document.body).color;
+      return {
+        overflowX: wrap ? wrap.scrollWidth - wrap.clientWidth : 0,
+        partnerWidth: partnerCell ? partnerCell.getBoundingClientRect().width : 0,
+        closingColor: closingSpan ? getComputedStyle(closingSpan).color : "",
+        bodyColor,
+      };
+    });
+    expect(tableMetrics.overflowX).toBeLessThanOrEqual(2);
+    expect(tableMetrics.partnerWidth).toBeGreaterThanOrEqual(240);
+    expect(tableMetrics.closingColor).not.toBe(tableMetrics.bodyColor);
+  } else {
+    // On mobile/tablet (<=820px):
+    // 1. Ensure 3-stat strip values (incl. 10-digit VND 2.029.747.100 đ) never truncate at 360px/390px
+    const statClips = await page.evaluate(() => {
+      const vals = Array.from(document.querySelectorAll<HTMLElement>(".pd-card-stats .pd-stat-val"));
+      return vals
+        .map((el) => ({ text: el.textContent?.trim(), sw: el.scrollWidth, cw: el.clientWidth }))
+        .filter((x) => x.sw > x.cw + 1);
+    });
+    expect(statClips).toEqual([]);
+
+    // 2. Open and close mobile Lọc filter panel and verify zero horizontal overflow & clickable toggle
+    const filterBtn = page.locator(".pd-mobile-filter-btn");
+    await expect(filterBtn).toBeVisible();
+    await filterBtn.click();
+    await expect(page.locator(".pd-toolbar-advanced.is-open")).toBeVisible();
+    const openFilterMetrics = await page.evaluate(() => {
+      const btn = document.querySelector<HTMLElement>(".pd-mobile-filter-btn");
+      const search = document.querySelector<HTMLElement>(".pd-search-box");
+      const vw = window.innerWidth;
+      const rect = btn?.getBoundingClientRect();
+      return {
+        docOverflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        btnInViewport: rect ? rect.right <= vw + 1 && rect.left >= 0 : false,
+        searchWidth: search ? search.getBoundingClientRect().width : 0,
+      };
+    });
+    expect(openFilterMetrics.docOverflowX).toBeLessThanOrEqual(2);
+    expect(openFilterMetrics.btnInViewport).toBe(true);
+    expect(openFilterMetrics.searchWidth).toBeGreaterThanOrEqual(160);
+    // Close again to confirm button wasn't occluded or shifted off-screen
+    await filterBtn.click();
+    await expect(page.locator(".pd-toolbar-advanced.is-open")).toHaveCount(0);
+  }
+
+  // Open TTP ledger drawer (works on both desktop chevron button and mobile card button)
+  await page.getByRole("button", { name: new RegExp(`Mở sổ chi tiết.*TÂN THANH PHƯƠNG`, "i") }).click();
   await expect(page.getByText(/168\.416\.000/).first()).toBeVisible();
   await expect(page.getByText(/-73\.450\.770/).first()).toBeVisible();
+
+  // Verify drawer header is intact (title not crushed & close button inside viewport)
+  const drawerLayout = await page.evaluate(() => {
+    const title = document.querySelector<HTMLElement>(".pd-drawer .ui-drawer-title");
+    const closeBtn = document.querySelector<HTMLElement>(".pd-drawer .ui-modal-close");
+    const kpiCards = Array.from(document.querySelectorAll<HTMLElement>(".pd-drawer-kpi"));
+    const vw = window.innerWidth;
+    const closeRect = closeBtn?.getBoundingClientRect();
+    return {
+      titleWidth: title ? title.getBoundingClientRect().width : 0,
+      closeInViewport: closeRect ? closeRect.right <= vw + 2 && closeRect.left >= 0 : false,
+      kpiColsRow1:
+        kpiCards.length >= 2
+          ? Math.abs(kpiCards[0].getBoundingClientRect().top - kpiCards[1].getBoundingClientRect().top) < 8
+          : false,
+    };
+  });
+  expect(drawerLayout.titleWidth).toBeGreaterThanOrEqual(180);
+  expect(drawerLayout.closeInViewport).toBe(true);
+  expect(drawerLayout.kpiColsRow1).toBe(true);
 
   // Switch to Invoice & Alerts tab inside drawer
   await page.getByRole("tab", { name: /Đối chiếu HĐ & Cảnh báo/i }).click();
@@ -377,9 +552,19 @@ test("renders PartnerDebt reconciliation flow, alerts, bank mapping, without ove
   await page.keyboard.press("Escape");
 
   // Switch to Bank Statements tab and map an unmapped transaction
-  await page.getByRole("tab", { name: /Sao kê & Giao dịch NH/i }).click();
+  await page.getByRole("tab", { name: /Sao kê NH/i }).click();
   await expect(page.getByText(/Mạch số dư sao kê liên tục không đứt đoạn/i)).toBeVisible();
-  await expect(page.getByText("tcb_2026_mock.xlsx").first()).toBeVisible();
+  await expect(
+    page.getByText("TCB_SaoKe_TK_190364782979713_Thang_01_den_11_2026.xlsx").first(),
+  ).toBeVisible();
+
+  if (isDesktop) {
+    const stmtOverflow = await page.evaluate(() => {
+      const wrap = document.querySelector<HTMLElement>(".pd-stmt-table")?.closest<HTMLElement>(".pd-table-wrap");
+      return wrap ? wrap.scrollWidth - wrap.clientWidth : 0;
+    });
+    expect(stmtOverflow).toBeLessThanOrEqual(2);
+  }
 
   await page.getByRole("button", { name: /Gán MST|Gán \/ Phân loại/i }).first().click();
   await page.getByLabel("Chọn đối tác theo MST").selectOption(TTP_MST);
@@ -388,6 +573,38 @@ test("renders PartnerDebt reconciliation flow, alerts, bank mapping, without ove
   await expect.poll(() => getPatchedBody()?.partner_mst).toBe(TTP_MST);
   expect(getPatchedBody()?.remember_account).toBe(true);
 
-  const ovBank = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2);
+  const ovBank = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2,
+  );
   expect(ovBank).toBe(true);
+});
+
+test("supports dark mode, quick filter chips, sorting, and load-more pagination cleanly", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("ksp_theme", "dark");
+  });
+  const { getLastSummaryQuery } = await mockPartnerDebt(page, { extraPartners: 35 });
+  await page.goto("/cong-no-doi-tac");
+
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByText(/Hiển thị 25 \/ 37 đối tác/i)).toBeVisible();
+
+  // Load more brings remaining 12 partners into view
+  await page.getByRole("button", { name: /Xem thêm 12 đối tác/i }).click();
+  await expect(page.getByText(/Hiển thị 37 \/ 37 đối tác/i)).toBeVisible();
+
+  // Quick filter chips trigger API filters
+  await page.getByRole("button", { name: /^TK 131$/ }).click();
+  await expect.poll(() => getLastSummaryQuery().ledger_type).toBe("ar_131");
+
+  await page.getByRole("button", { name: /^Còn nợ$/ }).click();
+  await expect.poll(() => getLastSummaryQuery().status).toBe("owing");
+
+  // Verify zero horizontal overflow in dark mode
+  const ovDark = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2,
+  );
+  expect(ovDark).toBe(true);
 });

@@ -132,78 +132,100 @@ export function PartnerDebt({
   }, [loadSummary, openPartner, selectedLedger, selectedMst]);
 
   const kpi = summaryResp?.kpi;
+  const isArOwingActive =
+    activeTab === "summary" && filters.ledger_type === "ar_131" && filters.status === "owing";
+  const isArCreditActive =
+    activeTab === "summary" && filters.ledger_type === "ar_131" && filters.status === "credit";
+  const isApActive = activeTab === "summary" && filters.ledger_type === "ap_331";
+  const isBankUnmappedActive = activeTab === "bank" && bankUnmappedDefault;
 
   return (
     <PageShell maxWidth="wide" data-page="partner-debt">
       <PageHeader
+        className="pd-page-header"
         icon="banknote"
-        eyebrow="Kế toán Công nợ · Ánh xạ theo MST"
-        title="Theo dõi & Đối chiếu Công nợ Đối tác (TK 131 / 331)"
-        subtitle="Tổng hợp hóa đơn bán ra (iHOADON), hóa đơn mua vào và sao kê ngân hàng Techcombank / Vietcombank xuyên suốt nhiều năm theo từng Mã số thuế."
+        title="Theo dõi & Đối chiếu Công nợ Đối tác"
+        subtitle="Tổng hợp hóa đơn bán/mua (iHOADON) và sao kê TCB / VCB theo Mã số thuế (TK 131 / 331)."
         actions={
           <AppButton
             size="sm"
             variant="secondary"
             leftIcon="refresh"
             loading={loading}
+            aria-label="Làm mới"
             onClick={loadSummary}
           >
-            Làm mới
+            <span className="pd-refresh-label">Làm mới</span>
           </AppButton>
         }
       />
 
       {banner && (
-        <div className="ui-mb-3">
-          <InlineAlert tone={banner.tone} onDismiss={() => setBanner(null)}>
-            {banner.msg}
-          </InlineAlert>
-        </div>
+        <InlineAlert tone={banner.tone} onDismiss={() => setBanner(null)}>
+          {banner.msg}
+        </InlineAlert>
       )}
 
       <KpiStrip
+        className="pd-kpi-strip"
         columns={4}
         loading={!summaryResp && loading}
         items={[
           {
-            label: "Phải thu KH còn nợ (TK 131)",
+            label: "Phải thu KH (131)",
             value: fmtVnd(kpi?.ar_owing_total ?? 0),
-            sub: "Khách hàng chưa tất toán",
+            sub: "Khách hàng còn nợ",
             icon: "wallet",
             tone: "warning",
+            active: isArOwingActive,
             onClick: () => {
               setActiveTab("summary");
-              setFilters((f) => ({ ...f, ledger_type: "ar_131", status: "owing" }));
+              setFilters((f) =>
+                isArOwingActive
+                  ? { ...f, ledger_type: "all", status: "all" }
+                  : { ...f, ledger_type: "ar_131", status: "owing" },
+              );
             },
           },
           {
-            label: "KH trả dư / Ứng trước (TK 131)",
+            label: "KH trả dư (131)",
             value: fmtVnd(kpi?.ar_credit_total ?? 0),
-            sub: "Khoản INUT đang nhận dư / cọc",
+            sub: "Ứng trước / tiền cọc",
             icon: "coins",
-            tone: "brand",
+            tone: "info",
+            active: isArCreditActive,
             onClick: () => {
               setActiveTab("summary");
-              setFilters((f) => ({ ...f, ledger_type: "ar_131", status: "credit" }));
+              setFilters((f) =>
+                isArCreditActive
+                  ? { ...f, ledger_type: "all", status: "all" }
+                  : { ...f, ledger_type: "ar_131", status: "credit" },
+              );
             },
           },
           {
-            label: "Phải trả NCC (TK 331)",
+            label: "Phải trả NCC (331)",
             value: fmtVnd(kpi?.ap_owing_total ?? 0),
-            sub: `Trả trước NCC: ${fmtVnd(kpi?.ap_credit_total ?? 0)}`,
+            sub: `Trả trước: ${fmtVnd(kpi?.ap_credit_total ?? 0)}`,
             icon: "building-2",
             tone: (kpi?.ap_owing_total ?? 0) > 0 ? "danger" : "success",
+            active: isApActive,
             onClick: () => {
               setActiveTab("summary");
-              setFilters((f) => ({ ...f, ledger_type: "ap_331", status: "all" }));
+              setFilters((f) =>
+                isApActive
+                  ? { ...f, ledger_type: "all", status: "all" }
+                  : { ...f, ledger_type: "ap_331", status: "all" },
+              );
             },
           },
           {
-            label: "GD ngân hàng chưa khớp MST",
+            label: "GD chưa khớp MST",
             value: String(kpi?.unmapped_bank_tx_count ?? 0),
-            sub: "Bấm để gán STK / phân loại",
+            sub: (kpi?.unmapped_bank_tx_count ?? 0) > 0 ? "Bấm để gán STK" : "Đã khớp toàn bộ",
             icon: (kpi?.unmapped_bank_tx_count ?? 0) > 0 ? "alert-triangle" : "check-circle",
             tone: (kpi?.unmapped_bank_tx_count ?? 0) > 0 ? "danger" : "success",
+            active: isBankUnmappedActive,
             onClick: () => {
               setBankUnmappedDefault(true);
               setActiveTab("bank");
@@ -212,63 +234,60 @@ export function PartnerDebt({
         ]}
       />
 
-      <div className="ui-mt-4">
-        <ResponsiveTabs<PartnerDebtMainTab>
-          active={activeTab}
-          onChange={(t) => {
-            if (t === "bank") setBankUnmappedDefault(false);
-            setActiveTab(t);
-          }}
-          tabs={[
-            {
-              id: "summary",
-              label: "Bảng Công nợ Theo Đối tác",
-              icon: "scale",
-              badge: summaryResp?.items.length ?? 0,
-            },
-            {
-              id: "bank",
-              label: "Sao kê & Giao dịch NH",
-              icon: "banknote",
-              badge: kpi?.unmapped_bank_tx_count || undefined,
-            },
-          ]}
-        />
-      </div>
+      <ResponsiveTabs<PartnerDebtMainTab>
+        className="pd-main-tabs"
+        active={activeTab}
+        onChange={(t) => {
+          if (t === "bank") setBankUnmappedDefault(false);
+          setActiveTab(t);
+        }}
+        tabs={[
+          {
+            id: "summary",
+            label: "Công nợ Đối tác",
+            icon: "scale",
+            badge: summaryResp?.items.length ?? 0,
+          },
+          {
+            id: "bank",
+            label: "Sao kê NH",
+            icon: "banknote",
+            badge: kpi?.unmapped_bank_tx_count || undefined,
+          },
+        ]}
+      />
 
-      <div className="ui-mt-3">
-        {activeTab === "summary" ? (
-          <DebtSummaryTab
-            items={summaryResp?.items ?? []}
-            loading={loading}
-            continuity={summaryResp?.continuity ?? null}
-            filters={filters}
-            onFiltersChange={setFilters}
-            onResetFilters={() => {
-              const r = defaultYearRange();
-              setFilters({
-                q: "",
-                ledger_type: "all",
-                from_date: r.from_date,
-                to_date: r.to_date,
-                status: "all",
-                hide_bank_fees: true,
-              });
-            }}
-            onSelectPartner={(it: PartnerDebtSummaryItem) => openPartner(it.mst_norm, it.ledger_type)}
-            onSwitchToBankTab={() => {
-              setBankUnmappedDefault(false);
-              setActiveTab("bank");
-            }}
-          />
-        ) : (
-          <BankStatementsTab
-            initialUnmappedOnly={bankUnmappedDefault}
-            onChanged={loadSummary}
-            onNotify={notify}
-          />
-        )}
-      </div>
+      {activeTab === "summary" ? (
+        <DebtSummaryTab
+          items={summaryResp?.items ?? []}
+          loading={loading}
+          continuity={summaryResp?.continuity ?? null}
+          filters={filters}
+          onFiltersChange={setFilters}
+          onResetFilters={() => {
+            const r = defaultYearRange();
+            setFilters({
+              q: "",
+              ledger_type: "all",
+              from_date: r.from_date,
+              to_date: r.to_date,
+              status: "all",
+              hide_bank_fees: true,
+            });
+          }}
+          onSelectPartner={(it: PartnerDebtSummaryItem) => openPartner(it.mst_norm, it.ledger_type)}
+          onSwitchToBankTab={() => {
+            setBankUnmappedDefault(false);
+            setActiveTab("bank");
+          }}
+        />
+      ) : (
+        <BankStatementsTab
+          initialUnmappedOnly={bankUnmappedDefault}
+          onChanged={loadSummary}
+          onNotify={notify}
+        />
+      )}
 
       <PartnerLedgerDrawer
         open={drawerOpen}

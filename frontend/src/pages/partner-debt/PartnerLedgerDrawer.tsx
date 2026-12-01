@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type PartnerDebtDetailResp } from "../../api";
 import {
   AppButton,
+  DataView,
   DetailDrawer,
   EmptyState,
   FormField,
@@ -13,10 +14,12 @@ import {
 } from "../../components/ui";
 import {
   MANUAL_KIND_LABELS,
+  debtClosingAmtClass,
   debtStatusBadge,
   fmtDateVn,
   fmtVnd,
   openingBasisLabel,
+  openingBasisShort,
 } from "./helpers";
 
 export type LedgerDrawerTab = "ledger" | "invoices" | "aliases" | "export";
@@ -241,9 +244,13 @@ export function PartnerLedgerDrawer({
   };
 
   const stBadge = s ? debtStatusBadge(ledgerType, s.status) : null;
+  const closingAmtCls = s ? debtClosingAmtClass(ledgerType, s.closing_net) : "";
   const unmappedKnownAccounts = detail
     ? detail.seen_bank_accounts.filter(
-        (acct) => !detail.aliases.some((a) => a.alias_type === "account" && a.alias_value_norm === acct.replace(/\s+/g, "")),
+        (acct) =>
+          !detail.aliases.some(
+            (a) => a.alias_type === "account" && a.alias_value_norm === acct.replace(/\s+/g, ""),
+          ),
       )
     : [];
 
@@ -252,26 +259,30 @@ export function PartnerLedgerDrawer({
       open={open}
       onClose={onClose}
       size="lg"
+      className="pd-drawer"
       title={p ? p.name : "Đang tải sổ công nợ..."}
       subtitle={
         p && s ? (
           <span>
-            MST <strong>{p.mst_display}</strong> · {ledgerType === "ar_131" ? "TK 131 (Phải thu)" : "TK 331 (Phải trả)"} · Kỳ {fmtDateVn(s.from_date)} – {fmtDateVn(s.to_date || toDate)}
+            MST <strong>{p.mst_display}</strong> ·{" "}
+            {ledgerType === "ar_131" ? "TK 131 (Phải thu)" : "TK 331 (Phải trả)"} ·{" "}
+            {fmtDateVn(s.from_date)} – {fmtDateVn(s.to_date || toDate)}
           </span>
         ) : undefined
       }
       headerActions={
         p && detail ? (
           <div className="ui-row">
-            {(p.is_customer || ledgerType === "ap_331") && (p.is_supplier || detail.other_ledger_summary.invoices_total !== 0) && (
-              <AppButton
-                size="sm"
-                variant="secondary"
-                onClick={() => onSwitchLedger(ledgerType === "ar_131" ? "ap_331" : "ar_131")}
-              >
-                Chuyển sang {ledgerType === "ar_131" ? "TK 331 (Mua)" : "TK 131 (Bán)"}
-              </AppButton>
-            )}
+            {(p.is_customer || ledgerType === "ap_331") &&
+              (p.is_supplier || detail.other_ledger_summary.invoices_total !== 0) && (
+                <AppButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onSwitchLedger(ledgerType === "ar_131" ? "ap_331" : "ar_131")}
+                >
+                  Đổi {ledgerType === "ar_131" ? "TK 331 (Mua)" : "TK 131 (Bán)"}
+                </AppButton>
+              )}
             <a
               href={api.partnerDebtExportExcelUrl({
                 mst: p.mst_norm,
@@ -291,39 +302,51 @@ export function PartnerLedgerDrawer({
       {loading || !detail || !s || !p ? (
         <div className="ui-pad-3 ui-muted">Đang tổng hợp sổ chi tiết hóa đơn & sao kê ngân hàng...</div>
       ) : (
-        <div className="ui-stack--lg">
-          {/* Summary KPI Strip inside Drawer */}
-          <div className="ui-grid-4">
-            <div className="ui-subpanel">
+        <div className="ui-stack--md">
+          {/* 2x2 Responsive KPI Grid inside Drawer (never clips at 640px desktop or 360px mobile) */}
+          <div className="pd-drawer-kpi-grid">
+            <div className="pd-drawer-kpi">
               <div className="ui-kicker">Dư đầu kỳ</div>
-              <div className="ui-text-strong ui-tabular">{fmtVnd(s.opening_net)}</div>
-              <div className="ui-muted">{openingBasisLabel(s.opening_basis, s.anchor_date)}</div>
+              <div className="pd-drawer-kpi-val">{fmtVnd(s.opening_net)}</div>
+              <div className="pd-drawer-kpi-sub">{openingBasisShort(s.opening_basis, s.anchor_date)}</div>
             </div>
-            <div className="ui-subpanel">
+            <div className="pd-drawer-kpi">
               <div className="ui-kicker">Hóa đơn trong kỳ</div>
-              <div className="ui-text-strong ui-tabular">{fmtVnd(s.invoices_total)}</div>
-              <div className="ui-muted">{s.invoice_count} hóa đơn hợp lệ</div>
+              <div className="pd-drawer-kpi-val">{fmtVnd(s.invoices_total)}</div>
+              <div className="pd-drawer-kpi-sub">{s.invoice_count} hóa đơn hợp lệ</div>
             </div>
-            <div className="ui-subpanel">
+            <div className="pd-drawer-kpi">
               <div className="ui-kicker">Thanh toán ròng</div>
-              <div className="ui-text-strong ui-tabular">{fmtVnd(s.net_paid)}</div>
-              <div className="ui-muted">
+              <div className="pd-drawer-kpi-val">{fmtVnd(s.net_paid)}</div>
+              <div className="pd-drawer-kpi-sub">
                 {s.refunds_total > 0
                   ? `Thu ${fmtVnd(s.gross_paid)} − Hoàn ${fmtVnd(s.refunds_total)}`
                   : `Tổng thu/chi ${fmtVnd(s.gross_paid)}`}
               </div>
             </div>
-            <div className={`ui-subpanel ${s.closing_net < 0 ? "ui-subpanel--brand" : s.closing_net > 0 ? "ui-subpanel--warning" : "ui-subpanel--success"}`}>
+            <div className={`pd-drawer-kpi ${stBadge ? `pd-drawer-kpi--${stBadge.heroTone}` : ""}`}>
               <div className="ui-kicker">Dư cuối kỳ</div>
-              <div className="ui-text-strong ui-tabular">{fmtVnd(s.closing_net)}</div>
-              {stBadge && <StatusBadge tone={stBadge.tone} size="sm">{stBadge.label}</StatusBadge>}
+              <div className={`pd-drawer-kpi-val ${closingAmtCls}`}>{fmtVnd(s.closing_net)}</div>
+              {stBadge && (
+                <div className="pd-drawer-badge-row">
+                  <StatusBadge tone={stBadge.tone} size="sm">
+                    {stBadge.label}
+                  </StatusBadge>
+                </div>
+              )}
             </div>
           </div>
 
           {detail.other_ledger_summary.closing_net !== 0 && (
-            <InlineAlert tone="info" title={`Đối tác hai chiều (${detail.other_ledger_summary.ledger_type === "ap_331" ? "TK 331 Phải trả" : "TK 131 Phải thu"})`}>
-              Số dư bên {detail.other_ledger_summary.ledger_type === "ap_331" ? "Phải trả NCC (TK 331)" : "Phải thu KH (TK 131)"} hiện là{" "}
-              <strong>{fmtVnd(detail.other_ledger_summary.closing_net)}</strong>. Có thể lập bút toán bù trừ 131↔331 ngay trong tab Sổ chi tiết.
+            <InlineAlert
+              tone="info"
+              title={`Đối tác hai chiều (${detail.other_ledger_summary.ledger_type === "ap_331" ? "TK 331 Phải trả" : "TK 131 Phải thu"})`}
+            >
+              Số dư bên{" "}
+              {detail.other_ledger_summary.ledger_type === "ap_331"
+                ? "Phải trả NCC (TK 331)"
+                : "Phải thu KH (TK 131)"}{" "}
+              hiện là <strong>{fmtVnd(detail.other_ledger_summary.closing_net)}</strong>. Có thể lập bút toán bù trừ 131↔331 ngay trong tab Sổ chi tiết.
             </InlineAlert>
           )}
 
@@ -339,32 +362,30 @@ export function PartnerLedgerDrawer({
                 icon: "alert-triangle",
                 badge: detail.alerts.length || undefined,
               },
-              { id: "aliases", label: "STK & Nhận diện MST", icon: "link", badge: detail.aliases.length },
-              { id: "export", label: "Biên bản & Xuất file", icon: "file-signature" },
+              { id: "aliases", label: "STK & Alias", icon: "link", badge: detail.aliases.length },
+              { id: "export", label: "Xuất & Ký số", icon: "file-signature" },
             ]}
           />
 
           {subTab === "ledger" && (
             <div className="ui-stack--md">
-              <div className="ui-row-between">
-                <div className="ui-row">
-                  <AppButton
-                    size="sm"
-                    variant="secondary"
-                    leftIcon="edit"
-                    onClick={() => setShowOpeningForm((v) => !v)}
-                  >
-                    Chốt số dư đầu kỳ
-                  </AppButton>
-                  <AppButton
-                    size="sm"
-                    variant="primary"
-                    leftIcon="plus"
-                    onClick={() => setShowManualForm((v) => !v)}
-                  >
-                    Thêm bút toán (Tiền mặt / Bù trừ)
-                  </AppButton>
-                </div>
+              <div className="ui-row">
+                <AppButton
+                  size="sm"
+                  variant="secondary"
+                  leftIcon="edit"
+                  onClick={() => setShowOpeningForm((v) => !v)}
+                >
+                  Chốt số dư đầu kỳ
+                </AppButton>
+                <AppButton
+                  size="sm"
+                  variant="primary"
+                  leftIcon="plus"
+                  onClick={() => setShowManualForm((v) => !v)}
+                >
+                  Thêm bút toán
+                </AppButton>
               </div>
 
               {showOpeningForm && (
@@ -374,7 +395,13 @@ export function PartnerLedgerDrawer({
                       <input type="date" className="ui-input" value={obDate} onChange={(e) => setObDate(e.target.value)} />
                     </FormField>
                     <FormField label="Ghi chú căn cứ (BCTC / Biên bản)">
-                      <input type="text" className="ui-input" value={obNote} onChange={(e) => setObNote(e.target.value)} placeholder="VD: Số dư chốt sổ 31/12/2025" />
+                      <input
+                        type="text"
+                        className="ui-input"
+                        value={obNote}
+                        onChange={(e) => setObNote(e.target.value)}
+                        placeholder="VD: Số dư chốt sổ 31/12/2025"
+                      />
                     </FormField>
                     <FormField label={ledgerType === "ar_131" ? "Dư Nợ đầu kỳ (Khách nợ)" : "Dư Nợ đầu kỳ (Trả trước NCC)"}>
                       <input type="number" min={0} className="ui-input" value={obDebit} onChange={(e) => setObDebit(e.target.value)} />
@@ -414,19 +441,40 @@ export function PartnerLedgerDrawer({
                       </select>
                     </FormField>
                     <FormField label="Số tiền (VNĐ)" required>
-                      <input type="number" min={1} className="ui-input" value={meAmount} onChange={(e) => setMeAmount(e.target.value)} placeholder="VD: 10000000" />
+                      <input
+                        type="number"
+                        min={1}
+                        className="ui-input"
+                        value={meAmount}
+                        onChange={(e) => setMeAmount(e.target.value)}
+                        placeholder="VD: 10000000"
+                      />
                     </FormField>
                     <FormField label="Số chứng từ">
-                      <input type="text" className="ui-input" value={meRef} onChange={(e) => setMeRef(e.target.value)} placeholder="VD: PT-01 / BBBT-02" />
+                      <input
+                        type="text"
+                        className="ui-input"
+                        value={meRef}
+                        onChange={(e) => setMeRef(e.target.value)}
+                        placeholder="VD: PT-01 / BBBT-02"
+                      />
                     </FormField>
                     <FormField label="Diễn giải" fullWidth>
-                      <input type="text" className="ui-input" value={meDesc} onChange={(e) => setMeDesc(e.target.value)} placeholder="Mô tả nội dung chứng từ..." />
+                      <input
+                        type="text"
+                        className="ui-input"
+                        value={meDesc}
+                        onChange={(e) => setMeDesc(e.target.value)}
+                        placeholder="Mô tả nội dung chứng từ..."
+                      />
                     </FormField>
                   </FormGrid>
                   {meKind === "offset_131_331" && (
                     <label className="ui-inline ui-mt-2 ui-text-xs">
                       <input type="checkbox" checked={meMirror} onChange={(e) => setMeMirror(e.target.checked)} />
-                      <span>Tự động ghi giảm đối ứng ở sổ còn lại ({ledgerType === "ar_131" ? "TK 331" : "TK 131"})</span>
+                      <span>
+                        Tự động ghi giảm đối ứng ở sổ còn lại ({ledgerType === "ar_131" ? "TK 331" : "TK 131"})
+                      </span>
                     </label>
                   )}
                   <div className="ui-row-end ui-mt-3">
@@ -440,66 +488,155 @@ export function PartnerLedgerDrawer({
                 </SectionCard>
               )}
 
-              <div className="ui-table-scroll-wrap">
-                <table className="ui-table">
-                  <thead>
-                    <tr>
-                      <th>Ngày</th>
-                      <th>Loại CT</th>
-                      <th>Số chứng từ</th>
-                      <th>Diễn giải</th>
-                      <th className="col-num">Nợ / Tăng</th>
-                      <th className="col-num">Có / Giảm</th>
-                      <th className="col-num">Lũy kế</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="ui-subpanel--1">
-                      <td>{fmtDateVn(s.from_date)}</td>
-                      <td colSpan={3} className="ui-text-semibold">
-                        Số dư đầu kỳ ({openingBasisLabel(s.opening_basis, s.anchor_date)})
-                      </td>
-                      <td className="col-num">—</td>
-                      <td className="col-num">—</td>
-                      <td className="col-num ui-text-strong">{fmtVnd(s.opening_net)}</td>
-                    </tr>
-                    {detail.ledger_rows.map((row, idx) => (
-                      <tr key={`${row.source}-${row.source_id}-${idx}`}>
-                        <td className="ui-nowrap">{row.date_vn}</td>
-                        <td className="ui-nowrap">
-                          <StatusBadge
-                            tone={
-                              row.kind.includes("invoice")
-                                ? "neutral"
-                                : row.kind.includes("refund")
-                                  ? "danger"
-                                  : "success"
-                            }
-                            size="sm"
-                          >
-                            {row.entry_type_label}
-                          </StatusBadge>
+              <DataView
+                tableClassName="ui-table-scroll-wrap"
+                desktop={
+                  <table className="ui-table pd-table pd-drawer-table">
+                    <thead>
+                      <tr>
+                        <th>Ngày / Chứng từ</th>
+                        <th className="pd-drawer-desc-col">Diễn giải</th>
+                        <th className="col-num">Nợ (+)</th>
+                        <th className="col-num">Có (−)</th>
+                        <th className="col-num">Lũy kế</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="ui-subpanel--1">
+                        <td className="ui-nowrap">{fmtDateVn(s.from_date)}</td>
+                        <td className="ui-text-semibold">
+                          Số dư đầu kỳ ({openingBasisLabel(s.opening_basis, s.anchor_date)})
                         </td>
-                        <td className="ui-mono">{row.ref_code || "—"}</td>
-                        <td className="ui-wrap">{row.description}</td>
-                        <td className="col-num">{row.debit > 0 ? fmtVnd(row.debit) : "—"}</td>
-                        <td className="col-num">{row.credit > 0 ? fmtVnd(row.credit) : "—"}</td>
-                        <td className={`col-num ${row.running_balance < 0 ? "ui-text-brand" : row.running_balance > 0 ? "ui-text-warning" : "ui-text-success"}`}>
-                          {fmtVnd(row.running_balance)}
+                        <td className="col-num">—</td>
+                        <td className="col-num">—</td>
+                        <td className="col-num">
+                          <span className="pd-amt pd-amt--strong">{fmtVnd(s.opening_net)}</span>
                         </td>
                       </tr>
-                    ))}
-                    <tr>
-                      <td colSpan={4} className="ui-text-strong">
-                        Tổng phát sinh trong kỳ & Dư cuối kỳ
-                      </td>
-                      <td className="col-num ui-text-strong">{fmtVnd(s.period_debit)}</td>
-                      <td className="col-num ui-text-strong">{fmtVnd(s.period_credit)}</td>
-                      <td className="col-num ui-text-strong">{fmtVnd(s.closing_net)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                      {detail.ledger_rows.map((row, idx) => {
+                        const runCls = debtClosingAmtClass(ledgerType, row.running_balance);
+                        return (
+                          <tr key={`${row.source}-${row.source_id}-${idx}`}>
+                            <td className="ui-nowrap">
+                              <div className="ui-text-semibold">{row.date_vn}</div>
+                              <div className="ui-mt-1">
+                                <StatusBadge
+                                  tone={
+                                    row.kind.includes("invoice")
+                                      ? "neutral"
+                                      : row.kind.includes("refund")
+                                        ? "danger"
+                                        : "success"
+                                  }
+                                  size="sm"
+                                >
+                                  {row.entry_type_label}
+                                </StatusBadge>
+                              </div>
+                              {row.ref_code && <div className="ui-muted ui-mono ui-mt-1">{row.ref_code}</div>}
+                            </td>
+                            <td className="ui-wrap pd-drawer-desc-col">{row.description}</td>
+                            <td className="col-num">
+                              <span className="pd-amt">{row.debit > 0 ? fmtVnd(row.debit) : "—"}</span>
+                            </td>
+                            <td className="col-num">
+                              <span className="pd-amt">{row.credit > 0 ? fmtVnd(row.credit) : "—"}</span>
+                            </td>
+                            <td className="col-num">
+                              <span className={`pd-amt pd-amt--strong ${runCls}`}>
+                                {fmtVnd(row.running_balance)}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      <tr>
+                        <td colSpan={2} className="ui-text-strong">
+                          Tổng phát sinh trong kỳ & Dư cuối kỳ
+                        </td>
+                        <td className="col-num">
+                          <span className="pd-amt pd-amt--strong">{fmtVnd(s.period_debit)}</span>
+                        </td>
+                        <td className="col-num">
+                          <span className="pd-amt pd-amt--strong">{fmtVnd(s.period_credit)}</span>
+                        </td>
+                        <td className="col-num">
+                          <span className={`pd-amt pd-amt--strong ${closingAmtCls}`}>
+                            {fmtVnd(s.closing_net)}
+                          </span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                }
+                mobileCards={
+                  <div className="pd-drawer-mobile-list">
+                    <div className="pd-ledger-card pd-ledger-card--summary">
+                      <div className="pd-ledger-card-top">
+                        <span className="ui-text-semibold">Số dư đầu kỳ</span>
+                        <span className="ui-muted">{fmtDateVn(s.from_date)}</span>
+                      </div>
+                      <div className="pd-ledger-card-nums">
+                        <span className="ui-muted">{openingBasisShort(s.opening_basis, s.anchor_date)}</span>
+                        <strong className="pd-amt">{fmtVnd(s.opening_net)}</strong>
+                      </div>
+                    </div>
+
+                    {detail.ledger_rows.map((row, idx) => {
+                      const runCls = debtClosingAmtClass(ledgerType, row.running_balance);
+                      return (
+                        <div key={`${row.source}-${row.source_id}-${idx}`} className="pd-ledger-card">
+                          <div className="pd-ledger-card-top">
+                            <span className="ui-inline">
+                              <strong>{row.date_vn}</strong>
+                              {row.ref_code && <span className="ui-muted ui-mono">· {row.ref_code}</span>}
+                            </span>
+                            <StatusBadge
+                              tone={
+                                row.kind.includes("invoice")
+                                  ? "neutral"
+                                  : row.kind.includes("refund")
+                                    ? "danger"
+                                    : "success"
+                              }
+                              size="sm"
+                            >
+                              {row.entry_type_label}
+                            </StatusBadge>
+                          </div>
+                          <div className="pd-ledger-card-desc">{row.description}</div>
+                          <div className="pd-ledger-card-nums">
+                            <span className="pd-amt">
+                              {row.debit > 0 ? (
+                                <span className="pd-amt--warning">+{fmtVnd(row.debit)}</span>
+                              ) : row.credit > 0 ? (
+                                <span className="pd-amt--success">−{fmtVnd(row.credit)}</span>
+                              ) : (
+                                "—"
+                              )}
+                            </span>
+                            <span className="ui-inline">
+                              <span className="ui-muted">Lũy kế:</span>
+                              <strong className={`pd-amt ${runCls}`}>{fmtVnd(row.running_balance)}</strong>
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div className="pd-ledger-card pd-ledger-card--summary">
+                      <div className="pd-ledger-card-top">
+                        <strong className="ui-text-strong">Dư cuối kỳ</strong>
+                        <strong className={`pd-amt ${closingAmtCls}`}>{fmtVnd(s.closing_net)}</strong>
+                      </div>
+                      <div className="pd-ledger-card-nums ui-muted">
+                        <span>Nợ: {fmtVnd(s.period_debit)}</span>
+                        <span>Có: {fmtVnd(s.period_credit)}</span>
+                      </div>
+                    </div>
+                  </div>
+                }
+              />
 
               {detail.manual_entries.length > 0 && (
                 <SectionCard title="Bút toán thủ công đã nhập" padding="compact" tone="subtle">
@@ -507,7 +644,9 @@ export function PartnerLedgerDrawer({
                     {detail.manual_entries.map((me) => (
                       <div key={me.id} className="ui-row-between">
                         <span className="ui-text-sm">
-                          {fmtDateVn(me.entry_date)} · <strong>{MANUAL_KIND_LABELS[me.entry_kind] || me.entry_kind}</strong> · {fmtVnd(me.amount)} ({me.description})
+                          {fmtDateVn(me.entry_date)} ·{" "}
+                          <strong>{MANUAL_KIND_LABELS[me.entry_kind] || me.entry_kind}</strong> ·{" "}
+                          {fmtVnd(me.amount)} ({me.description})
                         </span>
                         <AppButton
                           size="sm"
@@ -541,7 +680,13 @@ export function PartnerLedgerDrawer({
                 <div className="ui-muted">
                   Tự động ghép 1:1, phát hiện sai lệch đảo số và phân bổ FIFO các hóa đơn sau mốc chốt sổ.
                 </div>
-                <AppButton size="sm" variant="primary" leftIcon="check-circle" loading={busy} onClick={handleAutoReconcile}>
+                <AppButton
+                  size="sm"
+                  variant="primary"
+                  leftIcon="check-circle"
+                  loading={busy}
+                  onClick={handleAutoReconcile}
+                >
                   Lưu đối chiếu tự động
                 </AppButton>
               </div>
@@ -549,57 +694,133 @@ export function PartnerLedgerDrawer({
               {detail.invoices.length === 0 ? (
                 <EmptyState icon="file-text" title="Không có hóa đơn nào trong phạm vi đối chiếu" compact />
               ) : (
-                <div className="ui-table-scroll-wrap">
-                  <table className="ui-table">
-                    <thead>
-                      <tr>
-                        <th>Hóa đơn</th>
-                        <th>Ngày</th>
-                        <th className="col-num">Giá trị HĐ</th>
-                        <th className="col-num">Đã khớp</th>
-                        <th className="col-num">Còn lại</th>
-                        <th>Tham chiếu & Lưu ý</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detail.invoices.map((inv) => (
-                        <tr key={`${inv.source}-${inv.source_id}`}>
-                          <td className="ui-mono">{inv.ref_code}</td>
-                          <td className="ui-nowrap">{fmtDateVn(inv.date)}</td>
-                          <td className="col-num">{fmtVnd(inv.amount)}</td>
-                          <td className="col-num">{fmtVnd(inv.paid_amount)}</td>
-                          <td className={`col-num ${inv.remaining_amount > 0 ? "ui-text-warning" : "ui-text-success"}`}>
-                            {fmtVnd(inv.remaining_amount)}
-                          </td>
-                          <td>
-                            <div className="ui-stack--xs">
-                              <StatusBadge
-                                tone={
-                                  inv.match_kind === "near_mismatch"
-                                    ? "danger"
-                                    : inv.status === "paid"
-                                      ? "success"
-                                      : inv.status === "partial"
-                                        ? "warning"
-                                        : "neutral"
-                                }
-                                size="sm"
-                              >
-                                {inv.status === "paid" ? "Đã thanh toán đủ" : inv.status === "partial" ? "TT một phần / Lệch" : "Chưa thanh toán"}
-                              </StatusBadge>
-                              {inv.matched_refs.length > 0 && (
-                                <span className="ui-muted">{inv.matched_refs.join(", ")}</span>
-                              )}
-                              {inv.shortfall_note && (
-                                <span className="ui-text-danger ui-text-xs">{inv.shortfall_note}</span>
-                              )}
-                            </div>
-                          </td>
+                <DataView
+                  tableClassName="ui-table-scroll-wrap"
+                  desktop={
+                    <table className="ui-table pd-table pd-drawer-table">
+                      <thead>
+                        <tr>
+                          <th>Hóa đơn</th>
+                          <th className="col-num">Giá trị HĐ</th>
+                          <th className="col-num">Đã khớp</th>
+                          <th className="col-num">Còn lại</th>
+                          <th>Trạng thái & Tham chiếu</th>
                         </tr>
+                      </thead>
+                      <tbody>
+                        {detail.invoices.map((inv) => (
+                          <tr key={`${inv.source}-${inv.source_id}`}>
+                            <td className="ui-nowrap">
+                              <div className="ui-mono ui-text-semibold">{inv.ref_code}</div>
+                              <div className="ui-muted">{fmtDateVn(inv.date)}</div>
+                            </td>
+                            <td className="col-num">
+                              <span className="pd-amt">{fmtVnd(inv.amount)}</span>
+                            </td>
+                            <td className="col-num">
+                              <span className="pd-amt">{fmtVnd(inv.paid_amount)}</span>
+                            </td>
+                            <td className="col-num">
+                              <span
+                                className={`pd-amt pd-amt--strong ${
+                                  inv.remaining_amount > 0 ? "pd-amt--warning" : "pd-amt--success"
+                                }`}
+                              >
+                                {fmtVnd(inv.remaining_amount)}
+                              </span>
+                            </td>
+                            <td>
+                              <div className="ui-stack--xs">
+                                <StatusBadge
+                                  tone={
+                                    inv.match_kind === "near_mismatch"
+                                      ? "danger"
+                                      : inv.status === "paid"
+                                        ? "success"
+                                        : inv.status === "partial"
+                                          ? "warning"
+                                          : "neutral"
+                                  }
+                                  size="sm"
+                                >
+                                  {inv.status === "paid"
+                                    ? "Đã TT đủ"
+                                    : inv.status === "partial"
+                                      ? "TT một phần / Lệch"
+                                      : "Chưa TT"}
+                                </StatusBadge>
+                                {inv.matched_refs.length > 0 && (
+                                  <span className="ui-muted">{inv.matched_refs.join(", ")}</span>
+                                )}
+                                {inv.shortfall_note && (
+                                  <span className="pd-amt--danger ui-text-xs">{inv.shortfall_note}</span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  }
+                  mobileCards={
+                    <div className="pd-drawer-mobile-list">
+                      {detail.invoices.map((inv) => (
+                        <div key={`${inv.source}-${inv.source_id}`} className="pd-ledger-card">
+                          <div className="pd-ledger-card-top">
+                            <span className="ui-inline">
+                              <strong className="ui-mono">{inv.ref_code}</strong>
+                              <span className="ui-muted">· {fmtDateVn(inv.date)}</span>
+                            </span>
+                            <StatusBadge
+                              tone={
+                                inv.match_kind === "near_mismatch"
+                                  ? "danger"
+                                  : inv.status === "paid"
+                                    ? "success"
+                                    : inv.status === "partial"
+                                      ? "warning"
+                                      : "neutral"
+                              }
+                              size="sm"
+                            >
+                              {inv.status === "paid"
+                                ? "Đã TT đủ"
+                                : inv.status === "partial"
+                                  ? "TT một phần / Lệch"
+                                  : "Chưa TT"}
+                            </StatusBadge>
+                          </div>
+                          <div className="pd-card-stats">
+                            <div className="pd-stat-cell">
+                              <span className="pd-stat-label">Giá trị HĐ</span>
+                              <strong className="pd-stat-val">{fmtVnd(inv.amount)}</strong>
+                            </div>
+                            <div className="pd-stat-cell">
+                              <span className="pd-stat-label">Đã khớp</span>
+                              <strong className="pd-stat-val">{fmtVnd(inv.paid_amount)}</strong>
+                            </div>
+                            <div className="pd-stat-cell">
+                              <span className="pd-stat-label">Còn lại</span>
+                              <strong
+                                className={`pd-stat-val ${
+                                  inv.remaining_amount > 0 ? "pd-amt--warning" : "pd-amt--success"
+                                }`}
+                              >
+                                {fmtVnd(inv.remaining_amount)}
+                              </strong>
+                            </div>
+                          </div>
+                          {inv.matched_refs.length > 0 && (
+                            <div className="ui-muted">{inv.matched_refs.join(", ")}</div>
+                          )}
+                          {inv.shortfall_note && (
+                            <div className="pd-amt--danger ui-text-xs">{inv.shortfall_note}</div>
+                          )}
+                        </div>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </div>
+                  }
+                />
               )}
 
               {detail.allocations.length > 0 && (
@@ -630,7 +851,11 @@ export function PartnerLedgerDrawer({
           {subTab === "aliases" && (
             <div className="ui-stack--md">
               {unmappedKnownAccounts.length > 0 && (
-                <SectionCard title="Số tài khoản đã thấy trong giao dịch NH (chưa lưu alias cố định)" padding="compact" tone="subtle">
+                <SectionCard
+                  title="Số tài khoản đã thấy trong giao dịch NH (chưa lưu alias cố định)"
+                  padding="compact"
+                  tone="subtle"
+                >
                   <div className="ui-row">
                     {unmappedKnownAccounts.map((acct) => (
                       <AppButton
@@ -681,7 +906,13 @@ export function PartnerLedgerDrawer({
                   </FormField>
                 </FormGrid>
                 <div className="ui-row-end ui-mt-2">
-                  <AppButton size="sm" variant="primary" leftIcon="plus" loading={busy} onClick={() => handleAddAlias()}>
+                  <AppButton
+                    size="sm"
+                    variant="primary"
+                    leftIcon="plus"
+                    loading={busy}
+                    onClick={() => handleAddAlias()}
+                  >
                     Lưu alias & Ghép lại sao kê
                   </AppButton>
                 </div>

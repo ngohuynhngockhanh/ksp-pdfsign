@@ -8,21 +8,23 @@ import {
 } from "../../api";
 import {
   AppButton,
+  AppIcon,
   AppModal,
   DataView,
   EmptyState,
   FilterBar,
   FormField,
   InlineAlert,
-  MobileCard,
-  MobileCardActions,
-  MobileCardGrid,
-  MobileCardHeader,
-  MobileCardRow,
   SectionCard,
   StatusBadge,
 } from "../../components/ui";
-import { TX_CATEGORY_LABELS, fmtDateVn, fmtVnd, txCategoryTone } from "./helpers";
+import {
+  TX_CATEGORY_LABELS,
+  fmtDateVn,
+  fmtVnd,
+  txCategoryShortLabel,
+  txCategoryTone,
+} from "./helpers";
 
 interface BankStatementsTabProps {
   initialUnmappedOnly?: boolean;
@@ -196,13 +198,13 @@ export function BankStatementsTab({
   };
 
   return (
-    <div className="ui-stack--lg">
+    <div className="ui-stack--md">
       <SectionCard
-        title="Sao kê Ngân hàng Đã nạp & Kiểm tra Mạch Số dư"
+        title="Sao kê Ngân hàng Đã nạp"
         icon="banknote"
         padding="flush"
         actions={
-          <div className="ui-row">
+          <div className="pd-bank-actions">
             <AppButton
               size="sm"
               variant="primary"
@@ -213,7 +215,8 @@ export function BankStatementsTab({
               Đồng bộ Drive (2025–2026)
             </AppButton>
             <label className="ui-btn ui-btn--secondary ui-btn--sm ui-clickable">
-              <span>Nạp file (.xlsx/.xls/.csv)</span>
+              <AppIcon name="upload" size={14} />
+              <span>Nạp file</span>
               <input
                 type="file"
                 accept=".xlsx,.xls,.csv"
@@ -228,7 +231,7 @@ export function BankStatementsTab({
               loading={busy}
               onClick={handleRematch}
             >
-              Tự động ghép lại
+              Ghép lại
             </AppButton>
           </div>
         }
@@ -236,11 +239,22 @@ export function BankStatementsTab({
         {continuity && (
           <div className="ui-pad-3">
             {continuity.ok ? (
-              <InlineAlert tone="success" title="Mạch số dư sao kê liên tục không đứt đoạn">
-                {continuity.accounts
-                  .map((a) => `${a.bank_code} ${a.account_number}: ${a.statement_count} tệp (${fmtDateVn(a.period_from)} – ${fmtDateVn(a.period_to)})`)
-                  .join(" · ")}
-              </InlineAlert>
+              <div className="pd-continuity-bar" role="status">
+                <div className="pd-continuity-main">
+                  <AppIcon name="check-circle" size={15} />
+                  <span className="pd-continuity-title">
+                    Mạch số dư sao kê liên tục không đứt đoạn
+                  </span>
+                  <span className="pd-continuity-accounts">
+                    {continuity.accounts
+                      .map(
+                        (a) =>
+                          `${a.bank_code} ${a.account_number}: ${a.statement_count} tệp (${fmtDateVn(a.period_from)} – ${fmtDateVn(a.period_to)})`,
+                      )
+                      .join(" · ")}
+                  </span>
+                </div>
+              </div>
             ) : (
               <InlineAlert tone="warning" title="Cảnh báo kiểm tra liên tục sao kê">
                 {continuity.issues.map((iss, idx) => (
@@ -252,6 +266,7 @@ export function BankStatementsTab({
         )}
 
         <DataView
+          tableClassName="ui-table-scroll-wrap pd-table-wrap"
           empty={
             stmts.length === 0 ? (
               <EmptyState
@@ -263,48 +278,64 @@ export function BankStatementsTab({
             ) : undefined
           }
           desktop={
-            <table className="ui-table">
+            <table className="ui-table pd-table pd-stmt-table">
               <thead>
                 <tr>
                   <th>Ngân hàng / STK</th>
-                  <th>Tên tệp</th>
+                  <th className="pd-stmt-file-col">Tên tệp</th>
                   <th>Kỳ sao kê</th>
                   <th className="col-num">Đầu kỳ</th>
                   <th className="col-num">Cuối kỳ</th>
                   <th className="col-num">Số GD</th>
-                  <th>Kiểm tra số dư</th>
+                  <th>Số dư</th>
                 </tr>
               </thead>
               <tbody>
                 {stmts.map((s) => (
                   <tr
                     key={s.id}
-                    className="ui-clickable"
+                    className={`ui-clickable${statementId === s.id ? " ui-row-selected" : ""}`}
                     onClick={() => {
                       setStatementId((prev) => (prev === s.id ? null : s.id));
                       setOffset(0);
                     }}
                   >
-                    <td>
-                      <StatusBadge tone="brand" size="sm">{s.bank_code}</StatusBadge>{" "}
-                      <span className="ui-mono">{s.account_number}</span>
+                    <td className="ui-nowrap">
+                      <div>
+                        <StatusBadge tone="brand" size="sm">
+                          {s.bank_code}
+                        </StatusBadge>
+                      </div>
+                      <div className="ui-mono ui-text-xs ui-mt-1">{s.account_number}</div>
                     </td>
-                    <td>
-                      <div className="ui-text-semibold">{s.filename}</div>
-                      {s.drive_path && <div className="ui-muted">{s.drive_path}</div>}
+                    <td className="pd-stmt-file-col">
+                      <div className="ui-text-semibold pd-stmt-file-text" title={s.filename}>
+                        {s.filename}
+                      </div>
+                      {s.drive_path && (
+                        <div className="ui-muted pd-stmt-file-text" title={s.drive_path}>
+                          {s.drive_path}
+                        </div>
+                      )}
                     </td>
                     <td className="ui-nowrap">
                       {fmtDateVn(s.period_from)} – {fmtDateVn(s.period_to)}
                     </td>
-                    <td className="col-num">{fmtVnd(s.opening_balance)}</td>
-                    <td className="col-num">{fmtVnd(s.closing_balance)}</td>
                     <td className="col-num">
-                      {s.tx_count}
+                      <span className="pd-amt">{fmtVnd(s.opening_balance)}</span>
+                    </td>
+                    <td className="col-num">
+                      <span className="pd-amt">{fmtVnd(s.closing_balance)}</span>
+                    </td>
+                    <td className="col-num">
+                      <span className="pd-amt">{s.tx_count}</span>
                       {s.unmapped_count > 0 && (
-                        <div className="ui-text-danger ui-text-xs">{s.unmapped_count} chưa khớp</div>
+                        <div className="pd-amt--danger ui-text-xs ui-nowrap">
+                          {s.unmapped_count} chưa khớp
+                        </div>
                       )}
                     </td>
-                    <td>
+                    <td className="ui-nowrap">
                       <StatusBadge tone={s.balance_verified ? "success" : "danger"} size="sm">
                         {s.balance_verified ? "Khớp 100%" : "Lệch số dư"}
                       </StatusBadge>
@@ -314,14 +345,71 @@ export function BankStatementsTab({
               </tbody>
             </table>
           }
+          mobileCards={
+            <div className="pd-card-list">
+              {stmts.map((s) => (
+                <article
+                  key={s.id}
+                  className={`pd-stmt-card${statementId === s.id ? " is-active" : ""}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setStatementId((prev) => (prev === s.id ? null : s.id));
+                    setOffset(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setStatementId((prev) => (prev === s.id ? null : s.id));
+                      setOffset(0);
+                    }
+                  }}
+                >
+                  <div className="pd-card-top">
+                    <div className="pd-card-ids">
+                      <StatusBadge tone="brand" size="sm">
+                        {s.bank_code}
+                      </StatusBadge>
+                      <span className="pd-mst-code">{s.account_number}</span>
+                    </div>
+                    <StatusBadge tone={s.balance_verified ? "success" : "danger"} size="sm">
+                      {s.balance_verified ? "Khớp 100%" : "Lệch số dư"}
+                    </StatusBadge>
+                  </div>
+                  <div className="pd-stmt-filename">{s.filename}</div>
+                  <div className="ui-muted">
+                    Kỳ: {fmtDateVn(s.period_from)} – {fmtDateVn(s.period_to)}
+                  </div>
+                  <div className="pd-card-stats">
+                    <div className="pd-stat-cell">
+                      <span className="pd-stat-label">Đầu kỳ</span>
+                      <strong className="pd-stat-val">{fmtVnd(s.opening_balance)}</strong>
+                    </div>
+                    <div className="pd-stat-cell">
+                      <span className="pd-stat-label">Cuối kỳ</span>
+                      <strong className="pd-stat-val">{fmtVnd(s.closing_balance)}</strong>
+                    </div>
+                    <div className="pd-stat-cell">
+                      <span className="pd-stat-label">Số GD</span>
+                      <strong className="pd-stat-val">{s.tx_count} GD</strong>
+                    </div>
+                  </div>
+                  {s.unmapped_count > 0 && (
+                    <div className="pd-card-foot">
+                      <span className="pd-amt--danger ui-text-xs">
+                        {s.unmapped_count} GD chưa khớp MST
+                      </span>
+                      <span>Bấm để lọc sao kê</span>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          }
         />
       </SectionCard>
 
-      <SectionCard
-        title={`Sổ Giao dịch Ngân hàng (${totalTxs} dòng)`}
-        icon="coins"
-        padding="flush"
-      >
+      <SectionCard title={`Sổ Giao dịch Ngân hàng (${totalTxs} dòng)`} icon="coins" padding="flush">
         <div className="ui-pad-3">
           <FilterBar
             search={{
@@ -330,7 +418,7 @@ export function BankStatementsTab({
                 setQ(val);
                 setOffset(0);
               },
-              placeholder: "Tìm theo nội dung CK, số bút toán, STK đối ứng hoặc MST...",
+              placeholder: "Tìm nội dung CK, bút toán, STK hoặc MST...",
             }}
             activeCount={(unmappedOnly ? 1 : 0) + (category ? 1 : 0) + (statementId ? 1 : 0)}
             onReset={() => {
@@ -358,7 +446,7 @@ export function BankStatementsTab({
                     </option>
                   ))}
                 </select>
-                <label className="ui-inline ui-text-xs">
+                <label className="pd-fee-toggle">
                   <input
                     type="checkbox"
                     checked={unmappedOnly}
@@ -377,20 +465,20 @@ export function BankStatementsTab({
         <DataView
           loading={loading}
           skeletonCols={7}
-          tableClassName="ui-table-scroll-wrap"
+          tableClassName="ui-table-scroll-wrap pd-table-wrap"
           empty={
             txs.length === 0 ? (
               <EmptyState icon="check-circle" title="Không có giao dịch nào khớp bộ lọc" compact />
             ) : undefined
           }
           desktop={
-            <table className="ui-table">
+            <table className="ui-table pd-table">
               <thead>
                 <tr>
                   <th>Ngày</th>
                   <th>Đối ứng (STK / Tên NH)</th>
                   <th>Diễn giải</th>
-                  <th className="col-num">Ghi Nợ (-)</th>
+                  <th className="col-num">Ghi Nợ (−)</th>
                   <th className="col-num">Ghi Có (+)</th>
                   <th>Ánh xạ MST & Nhóm</th>
                   <th className="col-act">Gán MST</th>
@@ -411,16 +499,26 @@ export function BankStatementsTab({
                       </div>
                     </td>
                     <td className="ui-wrap">{tx.description}</td>
-                    <td className="col-num">{(tx.debit_amount || 0) > 0 ? fmtVnd(tx.debit_amount) : "—"}</td>
-                    <td className="col-num">{(tx.credit_amount || 0) > 0 ? fmtVnd(tx.credit_amount) : "—"}</td>
+                    <td className="col-num">
+                      <span className={`pd-amt${(tx.debit_amount || 0) > 0 ? " pd-amt--danger" : " pd-amt--muted"}`}>
+                        {(tx.debit_amount || 0) > 0 ? fmtVnd(tx.debit_amount) : "—"}
+                      </span>
+                    </td>
+                    <td className="col-num">
+                      <span className={`pd-amt${(tx.credit_amount || 0) > 0 ? " pd-amt--success" : " pd-amt--muted"}`}>
+                        {(tx.credit_amount || 0) > 0 ? fmtVnd(tx.credit_amount) : "—"}
+                      </span>
+                    </td>
                     <td>
                       <div className="ui-stack--xs">
                         <StatusBadge tone={txCategoryTone(tx.category)} size="sm">
-                          {TX_CATEGORY_LABELS[tx.category] || tx.category}
+                          {txCategoryShortLabel(tx.category)}
                         </StatusBadge>
                         {tx.partner_mst_norm && (
                           <span className="ui-text-xs">
-                            <strong className="ui-code">{tx.partner_mst_display || tx.partner_mst_norm}</strong>{" "}
+                            <span className="pd-mst-code">
+                              {tx.partner_mst_display || tx.partner_mst_norm}
+                            </span>{" "}
                             {tx.partner_name}
                           </span>
                         )}
@@ -443,40 +541,70 @@ export function BankStatementsTab({
             </table>
           }
           mobileCards={
-            <div className="ui-mobile-card-list">
-              {txs.map((tx) => (
-                <MobileCard key={tx.id}>
-                  <MobileCardHeader
-                    title={tx.counterparty_name || tx.description?.slice(0, 60) || "Giao dịch NH"}
-                    subtitle={`${fmtDateVn(tx.txn_date)} · ${tx.reference_number || ""}`}
-                    badge={
+            <div className="pd-card-list">
+              {txs.map((tx) => {
+                const isCredit = (tx.credit_amount || 0) > 0;
+                const amount = isCredit ? tx.credit_amount : tx.debit_amount;
+                return (
+                  <article key={tx.id} className="pd-tx-card">
+                    <div className="pd-card-top">
+                      <span className="ui-muted ui-mono">
+                        {fmtDateVn(tx.txn_date)}
+                        {tx.reference_number ? ` · ${tx.reference_number}` : ""}
+                      </span>
                       <StatusBadge tone={txCategoryTone(tx.category)} size="sm">
-                        {TX_CATEGORY_LABELS[tx.category] || tx.category}
+                        {txCategoryShortLabel(tx.category)}
                       </StatusBadge>
-                    }
-                  />
-                  <MobileCardGrid cols={2}>
-                    <MobileCardRow label="Ghi Nợ" value={(tx.debit_amount || 0) > 0 ? fmtVnd(tx.debit_amount) : "—"} />
-                    <MobileCardRow label="Ghi Có" value={(tx.credit_amount || 0) > 0 ? fmtVnd(tx.credit_amount) : "—"} />
-                    <MobileCardRow label="MST đối tác" value={tx.partner_mst_display || tx.partner_mst_norm || "Chưa gán"} />
-                  </MobileCardGrid>
-                  <MobileCardActions>
-                    <AppButton size="sm" variant="primary" leftIcon="edit" onClick={() => openMapModal(tx)}>
-                      Gán / Phân loại
-                    </AppButton>
-                  </MobileCardActions>
-                </MobileCard>
-              ))}
+                    </div>
+
+                    <div className="pd-card-name">
+                      {tx.counterparty_name || tx.description?.slice(0, 70) || "Giao dịch NH"}
+                    </div>
+
+                    {tx.description && (
+                      <div className="ui-muted ui-wrap">{tx.description}</div>
+                    )}
+
+                    <div className="pd-tx-amount-bar">
+                      <strong className={`pd-amt ${isCredit ? "pd-amt--success" : "pd-amt--danger"}`}>
+                        {isCredit ? "+" : "−"}
+                        {fmtVnd(amount)}
+                      </strong>
+                      {tx.partner_mst_norm ? (
+                        <span className="pd-mst-code">
+                          MST {tx.partner_mst_display || tx.partner_mst_norm}
+                        </span>
+                      ) : (
+                        <span className="ui-muted">Chưa gán MST</span>
+                      )}
+                    </div>
+
+                    <div className="ui-row-between">
+                      <span className="ui-muted ui-mono">
+                        {tx.counterparty_account || tx.counterparty_bank || ""}
+                      </span>
+                      <AppButton
+                        size="sm"
+                        variant={tx.category === "unclassified" ? "primary" : "secondary"}
+                        leftIcon="edit"
+                        onClick={() => openMapModal(tx)}
+                      >
+                        {tx.category === "unclassified" ? "Gán MST" : "Sửa phân loại"}
+                      </AppButton>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           }
         />
 
         {totalTxs > limit && (
-          <div className="ui-pad-3 ui-row-between">
-            <span className="ui-muted">
+          <div className="pd-list-footer">
+            <span>
               Hiển thị {offset + 1} – {Math.min(offset + limit, totalTxs)} / {totalTxs} giao dịch
             </span>
-            <div className="ui-row">
+            <div className="pd-list-footer-actions">
               <AppButton
                 size="sm"
                 variant="secondary"
@@ -527,52 +655,52 @@ export function BankStatementsTab({
               <div className="ui-text-sm ui-mt-1">{editingTx.description}</div>
             </div>
 
-              <FormField label="Ánh xạ tới Đối tác (MST)">
-                <select
-                  aria-label="Chọn đối tác theo MST"
-                  className="ui-select"
-                  value={mapMst}
-                  onChange={(e) => {
-                    const m = e.target.value;
-                    setMapMst(m);
-                    if (m && !mapCategory.startsWith("partner_")) {
-                      setMapCategory((editingTx.credit_amount || 0) > 0 ? "partner_ar" : "partner_ap");
-                    }
-                  }}
-                >
-                  <option value="">-- Không phải đối tác (Nội bộ / Thuế / Ngân hàng) --</option>
-                  {partners.map((p) => (
-                    <option key={p.mst_norm} value={p.mst_norm}>
-                      {p.mst_display} · {p.name}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
+            <FormField label="Ánh xạ tới Đối tác (MST)">
+              <select
+                aria-label="Chọn đối tác theo MST"
+                className="ui-select"
+                value={mapMst}
+                onChange={(e) => {
+                  const m = e.target.value;
+                  setMapMst(m);
+                  if (m && !mapCategory.startsWith("partner_")) {
+                    setMapCategory((editingTx.credit_amount || 0) > 0 ? "partner_ar" : "partner_ap");
+                  }
+                }}
+              >
+                <option value="">-- Không phải đối tác (Nội bộ / Thuế / Ngân hàng) --</option>
+                {partners.map((p) => (
+                  <option key={p.mst_norm} value={p.mst_norm}>
+                    {p.mst_display} · {p.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
 
-              <FormField label="Nhóm phân loại hạch toán">
-                <select
-                  aria-label="Nhóm phân loại giao dịch"
-                  className="ui-select"
-                  value={mapCategory}
-                  onChange={(e) => setMapCategory(e.target.value)}
-                >
-                  {Object.entries(TX_CATEGORY_LABELS).map(([k, lbl]) => (
-                    <option key={k} value={k}>
-                      {lbl}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
+            <FormField label="Nhóm phân loại hạch toán">
+              <select
+                aria-label="Nhóm phân loại giao dịch"
+                className="ui-select"
+                value={mapCategory}
+                onChange={(e) => setMapCategory(e.target.value)}
+              >
+                {Object.entries(TX_CATEGORY_LABELS).map(([k, lbl]) => (
+                  <option key={k} value={k}>
+                    {lbl}
+                  </option>
+                ))}
+              </select>
+            </FormField>
 
-              <FormField label="Ghi chú kiểm toán">
-                <input
-                  type="text"
-                  className="ui-input"
-                  value={mapNote}
-                  onChange={(e) => setMapNote(e.target.value)}
-                  placeholder="Ghi chú nội bộ..."
-                />
-              </FormField>
+            <FormField label="Ghi chú kiểm toán">
+              <input
+                type="text"
+                className="ui-input"
+                value={mapNote}
+                onChange={(e) => setMapNote(e.target.value)}
+                placeholder="Ghi chú nội bộ..."
+              />
+            </FormField>
 
             {mapMst && (
               <div className="ui-stack--xs">

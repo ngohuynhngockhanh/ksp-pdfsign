@@ -1,20 +1,22 @@
+import { useEffect, useMemo, useState } from "react";
 import type { BankContinuityReport, PartnerDebtSummaryItem } from "../../api";
+import { api } from "../../api";
 import {
   AppButton,
+  AppIcon,
   DataView,
   EmptyState,
-  FilterBar,
   InlineAlert,
-  MobileCard,
-  MobileCardActions,
-  MobileCardGrid,
-  MobileCardHeader,
-  MobileCardRow,
   SectionCard,
   StatusBadge,
 } from "../../components/ui";
-import { api } from "../../api";
-import { debtStatusBadge, fmtDateVn, fmtVnd, openingBasisLabel } from "./helpers";
+import {
+  debtClosingAmtClass,
+  debtStatusBadge,
+  fmtDateVn,
+  fmtVnd,
+  openingBasisShort,
+} from "./helpers";
 
 export interface DebtSummaryFilterState {
   q: string;
@@ -24,6 +26,16 @@ export interface DebtSummaryFilterState {
   status: "all" | "owing" | "credit" | "settled" | "alert";
   hide_bank_fees: boolean;
 }
+
+type SortKey =
+  | "abs_closing_desc"
+  | "closing_desc"
+  | "closing_asc"
+  | "alerts_desc"
+  | "invoices_desc"
+  | "name_asc";
+
+const PAGE_STEP = 25;
 
 interface DebtSummaryTabProps {
   items: PartnerDebtSummaryItem[];
@@ -46,10 +58,63 @@ export function DebtSummaryTab({
   onSelectPartner,
   onSwitchToBankTab,
 }: DebtSummaryTabProps) {
-  const activeCount =
+  const [sortBy, setSortBy] = useState<SortKey>("abs_closing_desc");
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_STEP);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  // Reset pagination whenever dataset filter or sort changes
+  useEffect(() => {
+    setVisibleCount(PAGE_STEP);
+  }, [filters, sortBy]);
+
+  const alertPartnerCount = useMemo(
+    () => items.reduce((acc, it) => acc + (it.alert_count > 0 ? 1 : 0), 0),
+    [items],
+  );
+
+  const sortedItems = useMemo(() => {
+    const arr = [...items];
+    arr.sort((a, b) => {
+      switch (sortBy) {
+        case "abs_closing_desc": {
+          const diff = Math.abs(b.closing_net) - Math.abs(a.closing_net);
+          if (diff !== 0) return diff;
+          return b.alert_count - a.alert_count || a.name.localeCompare(b.name, "vi");
+        }
+        case "closing_desc":
+          return b.closing_net - a.closing_net || a.name.localeCompare(b.name, "vi");
+        case "closing_asc":
+          return a.closing_net - b.closing_net || a.name.localeCompare(b.name, "vi");
+        case "alerts_desc":
+          return (
+            b.alert_count - a.alert_count ||
+            Math.abs(b.closing_net) - Math.abs(a.closing_net) ||
+            a.name.localeCompare(b.name, "vi")
+          );
+        case "invoices_desc":
+          return b.invoices_total - a.invoices_total || a.name.localeCompare(b.name, "vi");
+        case "name_asc":
+          return a.name.localeCompare(b.name, "vi");
+        default:
+          return 0;
+      }
+    });
+    return arr;
+  }, [items, sortBy]);
+
+  const visibleItems = useMemo(
+    () => sortedItems.slice(0, visibleCount),
+    [sortedItems, visibleCount],
+  );
+
+  const remaining = Math.max(0, sortedItems.length - visibleItems.length);
+
+  const activeFilterCount =
     (filters.ledger_type !== "all" ? 1 : 0) +
     (filters.status !== "all" ? 1 : 0) +
     (!filters.hide_bank_fees ? 1 : 0);
+
+  const hasAnyFilter = activeFilterCount > 0 || filters.q.trim().length > 0;
 
   const excelHref = api.partnerDebtExportExcelUrl({
     mst: filters.q.trim() || undefined,
@@ -59,8 +124,15 @@ export function DebtSummaryTab({
     hide_bank_fees: filters.hide_bank_fees,
   });
 
+  const toggleStatus = (next: DebtSummaryFilterState["status"]) => {
+    onFiltersChange({
+      ...filters,
+      status: filters.status === next ? "all" : next,
+    });
+  };
+
   return (
-    <div className="ui-stack--lg">
+    <div className="ui-stack--sm">
       {continuity && !continuity.ok && continuity.issues.length > 0 && (
         <InlineAlert
           tone="warning"
@@ -77,14 +149,27 @@ export function DebtSummaryTab({
       )}
 
       {continuity && continuity.ok && continuity.accounts.length > 0 && (
-        <InlineAlert tone="success" title="Mạch số dư sao kê ngân hàng khớp 100%">
-          {continuity.accounts
-            .map((a) => `${a.bank_code} ${a.account_number} (${fmtDateVn(a.period_from)} – ${fmtDateVn(a.period_to)})`)
-            .join(" · ")}
-        </InlineAlert>
+        <div className="pd-continuity-bar" role="status">
+          <div className="pd-continuity-main">
+            <AppIcon name="check-circle" size={15} />
+            <span className="pd-continuity-title">Mạch sao kê khớp 100%</span>
+            <span className="pd-continuity-accounts">
+              {continuity.accounts
+                .map(
+                  (a) =>
+                    `${a.bank_code} ${a.account_number} (${fmtDateVn(a.period_from)} – ${fmtDateVn(a.period_to)})`,
+                )
+                .join(" · ")}
+            </span>
+          </div>
+          <button type="button" className="pd-continuity-link" onClick={onSwitchToBankTab}>
+            Xem sao kê →
+          </button>
+        </div>
       )}
 
       <SectionCard
+        className="pd-summary-card"
         title="Bảng Tổng Hợp Công Nợ Theo Mã Số Thuế"
         icon="building-2"
         padding="flush"
@@ -93,94 +178,195 @@ export function DebtSummaryTab({
             href={excelHref}
             className="ui-btn ui-btn--secondary ui-btn--sm"
             download
+            title="Xuất Excel tổng hợp công nợ"
           >
-            <span className="ui-inline">
-              <span>Xuất Excel tổng hợp</span>
-            </span>
+            <AppIcon name="file-spreadsheet" size={15} />
+            <span>Xuất Excel</span>
           </a>
         }
       >
-        <div className="ui-pad-3">
-          <FilterBar
-            search={{
-              value: filters.q,
-              onChange: (q) => onFiltersChange({ ...filters, q }),
-              placeholder: "Tìm theo MST hoặc tên đối tác (vd: 2800817718, Tân Thanh Phương)...",
-            }}
-            activeCount={activeCount}
-            onReset={onResetFilters}
-            filters={
-              <div className="ui-row ui-row--md">
-                <select
-                  aria-label="Loại sổ công nợ"
-                  className="ui-select"
-                  value={filters.ledger_type}
-                  onChange={(e) =>
-                    onFiltersChange({
-                      ...filters,
-                      ledger_type: e.target.value as DebtSummaryFilterState["ledger_type"],
-                    })
-                  }
-                >
-                  <option value="all">Tất cả sổ (131 & 331)</option>
-                  <option value="ar_131">TK 131 · Phải thu KH</option>
-                  <option value="ap_331">TK 331 · Phải trả NCC</option>
-                </select>
-
-                <select
-                  aria-label="Trạng thái công nợ"
-                  className="ui-select"
-                  value={filters.status}
-                  onChange={(e) =>
-                    onFiltersChange({
-                      ...filters,
-                      status: e.target.value as DebtSummaryFilterState["status"],
-                    })
-                  }
-                >
-                  <option value="all">Mọi trạng thái</option>
-                  <option value="owing">Còn nợ phải trả/thu</option>
-                  <option value="credit">Trả dư / Ứng trước</option>
-                  <option value="settled">Đã tất toán (0đ)</option>
-                  <option value="alert">Có cảnh báo đối chiếu</option>
-                </select>
-
+        {/* Streamlined Search + Collapsible Date/Sort + Quick Filter Chips */}
+        <div className="pd-toolbar" role="search">
+          <div className="pd-toolbar-top">
+            <div className="pd-toolbar-search-row">
+              <div className="pd-search-box">
+                <span className="pd-search-icon" aria-hidden="true">
+                  <AppIcon name="search" size={15} />
+                </span>
                 <input
-                  type="date"
-                  aria-label="Từ ngày"
-                  className="ui-input ui-date-filter-input"
-                  value={filters.from_date}
-                  onChange={(e) => onFiltersChange({ ...filters, from_date: e.target.value })}
+                  type="search"
+                  className="ui-input pd-search-input"
+                  value={filters.q}
+                  onChange={(e) => onFiltersChange({ ...filters, q: e.target.value })}
+                  placeholder="Tìm MST hoặc tên đối tác..."
+                  aria-label="Tìm theo MST hoặc tên đối tác"
                 />
-                <input
-                  type="date"
-                  aria-label="Đến ngày"
-                  className="ui-input ui-date-filter-input"
-                  value={filters.to_date}
-                  onChange={(e) => onFiltersChange({ ...filters, to_date: e.target.value })}
-                />
-
-                <label className="ui-inline ui-text-xs">
-                  <input
-                    type="checkbox"
-                    checked={filters.hide_bank_fees}
-                    onChange={(e) =>
-                      onFiltersChange({ ...filters, hide_bank_fees: e.target.checked })
-                    }
-                  />
-                  <span>Ẩn phí/lãi NH (0100230800)</span>
-                </label>
+                {filters.q && (
+                  <button
+                    type="button"
+                    className="pd-search-clear"
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    onClick={() => onFiltersChange({ ...filters, q: "" })}
+                  >
+                    <AppIcon name="x" size={14} />
+                  </button>
+                )}
               </div>
-            }
-          />
+
+              <AppButton
+                size="sm"
+                variant={mobileFiltersOpen ? "primary" : "secondary"}
+                leftIcon="sliders-horizontal"
+                className="pd-mobile-filter-btn"
+                aria-expanded={mobileFiltersOpen}
+                onClick={() => setMobileFiltersOpen((v) => !v)}
+              >
+                Lọc
+                {activeFilterCount > 0 && (
+                  <span className="ui-filter-bar-count">{activeFilterCount}</span>
+                )}
+              </AppButton>
+            </div>
+
+            <div className={`pd-toolbar-advanced${mobileFiltersOpen ? " is-open" : ""}`}>
+              <div className="pd-date-pair">
+                <div className="pd-date-field">
+                  <span className="pd-date-label">Từ ngày</span>
+                  <input
+                    type="date"
+                    aria-label="Từ ngày"
+                    className="ui-input pd-date-input"
+                    value={filters.from_date}
+                    onChange={(e) => onFiltersChange({ ...filters, from_date: e.target.value })}
+                  />
+                </div>
+                <span className="pd-date-sep" aria-hidden="true">–</span>
+                <div className="pd-date-field">
+                  <span className="pd-date-label">Đến ngày</span>
+                  <input
+                    type="date"
+                    aria-label="Đến ngày"
+                    className="ui-input pd-date-input"
+                    value={filters.to_date}
+                    onChange={(e) => onFiltersChange({ ...filters, to_date: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <select
+                aria-label="Sắp xếp công nợ"
+                className="ui-select pd-sort-select"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
+              >
+                <option value="abs_closing_desc">Sắp xếp: |Dư cuối| lớn nhất</option>
+                <option value="closing_desc">Còn nợ nhiều nhất</option>
+                <option value="closing_asc">Trả dư nhiều nhất</option>
+                <option value="alerts_desc">Có cảnh báo trước</option>
+                <option value="invoices_desc">Hóa đơn cao nhất</option>
+                <option value="name_asc">Tên đối tác A–Z</option>
+              </select>
+
+              <label className="pd-fee-toggle">
+                <input
+                  type="checkbox"
+                  checked={filters.hide_bank_fees}
+                  onChange={(e) =>
+                    onFiltersChange({ ...filters, hide_bank_fees: e.target.checked })
+                  }
+                />
+                <span>Ẩn phí NH</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="pd-chip-row" aria-label="Bộ lọc nhanh công nợ">
+            <button
+              type="button"
+              className={`pd-chip${filters.ledger_type === "all" && filters.status === "all" ? " is-active" : ""}`}
+              onClick={() => onFiltersChange({ ...filters, ledger_type: "all", status: "all" })}
+            >
+              Tất cả
+            </button>
+            <button
+              type="button"
+              className={`pd-chip${filters.ledger_type === "ar_131" ? " is-active" : ""}`}
+              aria-pressed={filters.ledger_type === "ar_131"}
+              onClick={() =>
+                onFiltersChange({
+                  ...filters,
+                  ledger_type: filters.ledger_type === "ar_131" ? "all" : "ar_131",
+                })
+              }
+            >
+              TK 131
+            </button>
+            <button
+              type="button"
+              className={`pd-chip${filters.ledger_type === "ap_331" ? " is-active" : ""}`}
+              aria-pressed={filters.ledger_type === "ap_331"}
+              onClick={() =>
+                onFiltersChange({
+                  ...filters,
+                  ledger_type: filters.ledger_type === "ap_331" ? "all" : "ap_331",
+                })
+              }
+            >
+              TK 331
+            </button>
+
+            <span className="pd-chip-sep" aria-hidden="true" />
+
+            <button
+              type="button"
+              className={`pd-chip pd-chip--warning${filters.status === "owing" ? " is-active" : ""}`}
+              aria-pressed={filters.status === "owing"}
+              onClick={() => toggleStatus("owing")}
+            >
+              Còn nợ
+            </button>
+            <button
+              type="button"
+              className={`pd-chip pd-chip--info${filters.status === "credit" ? " is-active" : ""}`}
+              aria-pressed={filters.status === "credit"}
+              onClick={() => toggleStatus("credit")}
+            >
+              Trả dư
+            </button>
+            <button
+              type="button"
+              className={`pd-chip pd-chip--danger${filters.status === "alert" ? " is-active" : ""}`}
+              aria-pressed={filters.status === "alert"}
+              onClick={() => toggleStatus("alert")}
+            >
+              <AppIcon name="alert-triangle" size={12} />
+              <span>Cảnh báo</span>
+              {alertPartnerCount > 0 && <span className="pd-chip-count">{alertPartnerCount}</span>}
+            </button>
+            <button
+              type="button"
+              className={`pd-chip pd-chip--success${filters.status === "settled" ? " is-active" : ""}`}
+              aria-pressed={filters.status === "settled"}
+              onClick={() => toggleStatus("settled")}
+            >
+              Tất toán
+            </button>
+
+            {hasAnyFilter && (
+              <button type="button" className="pd-chip-reset" onClick={onResetFilters}>
+                <AppIcon name="rotate-ccw" size={12} />
+                <span>Xóa lọc</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <DataView
           loading={loading}
-          skeletonCols={8}
-          tableClassName="ui-table-scroll-wrap"
+          skeletonCols={7}
+          tableClassName="ui-table-scroll-wrap pd-table-wrap"
           empty={
-            items.length === 0 ? (
+            sortedItems.length === 0 ? (
               <EmptyState
                 icon="scale"
                 title="Chưa có phát sinh công nợ phù hợp bộ lọc"
@@ -194,31 +380,58 @@ export function DebtSummaryTab({
             ) : undefined
           }
           desktop={
-            <table className="ui-table">
+            <table className="ui-table pd-table">
               <thead>
                 <tr>
-                  <th>Mã số thuế</th>
-                  <th>Đối tác</th>
-                  <th>Loại sổ</th>
-                  <th className="col-num">Dư đầu kỳ</th>
-                  <th className="col-num">Hóa đơn</th>
-                  <th className="col-num">Thanh toán ròng</th>
-                  <th className="col-num">Dư cuối kỳ</th>
-                  <th>Trạng thái</th>
-                  <th className="col-act">Chi tiết</th>
+                  <th className="pd-col-partner">
+                    <button
+                      type="button"
+                      className={`pd-th-sort${sortBy === "name_asc" ? " is-active" : ""}`}
+                      onClick={() => setSortBy("name_asc")}
+                    >
+                      <span>Đối tác & MST</span>
+                    </button>
+                  </th>
+                  <th className="col-num pd-col-num">Dư đầu kỳ</th>
+                  <th className="col-num pd-col-num">
+                    <button
+                      type="button"
+                      className={`pd-th-sort${sortBy === "invoices_desc" ? " is-active" : ""}`}
+                      onClick={() => setSortBy("invoices_desc")}
+                    >
+                      <span>Hóa đơn</span>
+                    </button>
+                  </th>
+                  <th className="col-num pd-col-num">TT ròng</th>
+                  <th className="col-num pd-col-closing">
+                    <button
+                      type="button"
+                      className={`pd-th-sort${
+                        sortBy === "abs_closing_desc" || sortBy === "closing_desc" || sortBy === "closing_asc"
+                          ? " is-active"
+                          : ""
+                      }`}
+                      onClick={() =>
+                        setSortBy((prev) =>
+                          prev === "abs_closing_desc"
+                            ? "closing_desc"
+                            : prev === "closing_desc"
+                              ? "closing_asc"
+                              : "abs_closing_desc",
+                        )
+                      }
+                    >
+                      <span>Dư cuối kỳ</span>
+                    </button>
+                  </th>
+                  <th className="pd-col-status">Trạng thái</th>
+                  <th className="col-act pd-col-act" aria-label="Chi tiết" />
                 </tr>
               </thead>
               <tbody>
-                {items.map((it) => {
+                {visibleItems.map((it) => {
                   const st = debtStatusBadge(it.ledger_type, it.status);
-                  const closingCls =
-                    it.closing_net > 0
-                      ? it.ledger_type === "ap_331"
-                        ? "ui-text-danger"
-                        : "ui-text-warning"
-                      : it.closing_net < 0
-                        ? "ui-text-brand"
-                        : "ui-text-success";
+                  const amtCls = debtClosingAmtClass(it.ledger_type, it.closing_net);
 
                   return (
                     <tr
@@ -226,34 +439,47 @@ export function DebtSummaryTab({
                       className="ui-clickable"
                       onClick={() => onSelectPartner(it)}
                     >
-                      <td>
-                        <span className="ui-code">{it.mst_display}</span>
-                      </td>
-                      <td>
-                        <div className="ui-text-semibold">{it.name}</div>
-                        <div className="ui-muted">
-                          {openingBasisLabel(it.opening_basis, it.anchor_date)} · {it.invoice_count} HĐ
+                      <td className="pd-col-partner">
+                        <div className="pd-partner-name" title={it.name}>
+                          {it.name}
+                        </div>
+                        <div className="pd-partner-meta">
+                          <span
+                            className={`pd-ledger-pill${it.ledger_type === "ap_331" ? " pd-ledger-pill--ap" : ""}`}
+                          >
+                            {it.ledger_type === "ar_131" ? "TK 131" : "TK 331"}
+                          </span>
+                          <span className="pd-mst-code">{it.mst_display}</span>
+                          <span>
+                            {openingBasisShort(it.opening_basis, it.anchor_date)} · {it.invoice_count} HĐ
+                          </span>
                         </div>
                       </td>
-                      <td>
-                        <StatusBadge
-                          tone={it.ledger_type === "ar_131" ? "brand" : "neutral"}
-                          size="sm"
-                        >
-                          {it.ledger_type === "ar_131" ? "TK 131" : "TK 331"}
-                        </StatusBadge>
+                      <td className="col-num pd-col-num">
+                        <span className={`pd-amt${it.opening_net === 0 ? " pd-amt--muted" : ""}`}>
+                          {fmtVnd(it.opening_net)}
+                        </span>
                       </td>
-                      <td className="col-num">{fmtVnd(it.opening_net)}</td>
-                      <td className="col-num">{fmtVnd(it.invoices_total)}</td>
-                      <td className="col-num">
-                        <div>{fmtVnd(it.net_paid)}</div>
+                      <td className="col-num pd-col-num">
+                        <span className={`pd-amt${it.invoices_total === 0 ? " pd-amt--muted" : ""}`}>
+                          {fmtVnd(it.invoices_total)}
+                        </span>
+                      </td>
+                      <td className="col-num pd-col-num">
+                        <div className={`pd-amt${it.net_paid === 0 ? " pd-amt--muted" : ""}`}>
+                          {fmtVnd(it.net_paid)}
+                        </div>
                         {it.refunds_total > 0 && (
-                          <div className="ui-muted">Đã trừ hoàn {fmtVnd(it.refunds_total)}</div>
+                          <div className="pd-sub-note">Trừ hoàn {fmtVnd(it.refunds_total)}</div>
                         )}
                       </td>
-                      <td className={`col-num ${closingCls}`}>{fmtVnd(it.closing_net)}</td>
-                      <td>
-                        <div className="ui-stack--xs">
+                      <td className="col-num pd-col-closing">
+                        <span className={`pd-amt pd-closing-val ${amtCls}`}>
+                          {fmtVnd(it.closing_net)}
+                        </span>
+                      </td>
+                      <td className="pd-col-status">
+                        <div className="pd-status-cell">
                           <StatusBadge tone={st.tone} size="sm">
                             {st.label}
                           </StatusBadge>
@@ -265,19 +491,21 @@ export function DebtSummaryTab({
                         </div>
                       </td>
                       <td
-                        className="col-act"
+                        className="col-act pd-col-act"
                         onClick={(e) => {
                           e.stopPropagation();
                         }}
                       >
                         <AppButton
-                          variant="secondary"
+                          variant="ghost"
                           size="sm"
-                          leftIcon="file-text"
+                          iconOnly
+                          leftIcon="chevron-right"
+                          className="pd-row-chevron"
+                          aria-label={`Mở sổ chi tiết ${it.name}`}
+                          title="Mở sổ chi tiết"
                           onClick={() => onSelectPartner(it)}
-                        >
-                          Sổ chi tiết
-                        </AppButton>
+                        />
                       </td>
                     </tr>
                   );
@@ -286,55 +514,122 @@ export function DebtSummaryTab({
             </table>
           }
           mobileCards={
-            <div className="ui-mobile-card-list">
-              {items.map((it) => {
+            <div className="pd-card-list">
+              {visibleItems.map((it) => {
                 const st = debtStatusBadge(it.ledger_type, it.status);
+                const amtCls = debtClosingAmtClass(it.ledger_type, it.closing_net);
+
                 return (
-                  <MobileCard
+                  <article
                     key={`${it.mst_norm}-${it.ledger_type}`}
+                    className="pd-card"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Mở sổ chi tiết ${it.name}`}
                     onClick={() => onSelectPartner(it)}
-                  >
-                    <MobileCardHeader
-                      title={it.name}
-                      subtitle={`MST ${it.mst_display} · ${it.ledger_type === "ar_131" ? "TK 131" : "TK 331"}`}
-                      badge={
-                        <StatusBadge tone={st.tone} size="sm">
-                          {st.label}
-                        </StatusBadge>
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelectPartner(it);
                       }
-                    />
-                    <MobileCardGrid cols={2}>
-                      <MobileCardRow label="Dư đầu kỳ" value={fmtVnd(it.opening_net)} />
-                      <MobileCardRow label="Hóa đơn" value={fmtVnd(it.invoices_total)} />
-                      <MobileCardRow label="Thanh toán ròng" value={fmtVnd(it.net_paid)} />
-                      <MobileCardRow label="Dư cuối kỳ" value={fmtVnd(it.closing_net)} />
-                    </MobileCardGrid>
-                    {it.alert_count > 0 && (
-                      <div className="ui-mt-2">
+                    }}
+                  >
+                    <div className="pd-card-top">
+                      <div className="pd-card-ids">
+                        <span
+                          className={`pd-ledger-pill${it.ledger_type === "ap_331" ? " pd-ledger-pill--ap" : ""}`}
+                        >
+                          {it.ledger_type === "ar_131" ? "TK 131" : "TK 331"}
+                        </span>
+                        <span className="pd-mst-code">{it.mst_display}</span>
+                        <span className="pd-card-inv-count">{it.invoice_count} HĐ</span>
+                      </div>
+                      {it.alert_count > 0 && (
                         <StatusBadge tone="danger" size="sm" icon="alert-triangle">
-                          {it.alert_count} cảnh báo đối chiếu
+                          {it.alert_count} lưu ý
                         </StatusBadge>
+                      )}
+                    </div>
+
+                    <h3 className="pd-card-name" title={it.name}>
+                      {it.name}
+                    </h3>
+
+                    <div className={`pd-balance-hero pd-balance-hero--${st.heroTone}`}>
+                      <div className="pd-balance-hero-left">
+                        <span className="pd-balance-kicker">Dư cuối kỳ</span>
+                        <span className={`pd-balance-meaning ${amtCls}`}>{st.label}</span>
+                      </div>
+                      <div className="pd-balance-hero-right">
+                        <strong className={`pd-balance-amount ${amtCls}`}>
+                          {fmtVnd(it.closing_net)}
+                        </strong>
+                        <span className="pd-balance-chevron" aria-hidden="true">
+                          <AppIcon name="chevron-right" size={16} />
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pd-card-stats">
+                      <div className="pd-stat-cell">
+                        <span className="pd-stat-label">Đầu kỳ</span>
+                        <strong className="pd-stat-val">{fmtVnd(it.opening_net)}</strong>
+                      </div>
+                      <div className="pd-stat-cell">
+                        <span className="pd-stat-label">Hóa đơn</span>
+                        <strong className="pd-stat-val">{fmtVnd(it.invoices_total)}</strong>
+                      </div>
+                      <div className="pd-stat-cell">
+                        <span className="pd-stat-label">TT ròng</span>
+                        <strong className="pd-stat-val">{fmtVnd(it.net_paid)}</strong>
+                      </div>
+                    </div>
+
+                    {it.refunds_total > 0 && (
+                      <div className="pd-card-foot">
+                        <span>{openingBasisShort(it.opening_basis, it.anchor_date)}</span>
+                        <span>Đã trừ hoàn {fmtVnd(it.refunds_total)}</span>
                       </div>
                     )}
-                    <MobileCardActions>
-                      <AppButton
-                        size="sm"
-                        variant="primary"
-                        leftIcon="file-text"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectPartner(it);
-                        }}
-                      >
-                        Mở sổ chi tiết
-                      </AppButton>
-                    </MobileCardActions>
-                  </MobileCard>
+                  </article>
                 );
               })}
             </div>
           }
         />
+
+        {sortedItems.length > 0 && (
+          <div className="pd-list-footer">
+            <span>
+              Hiển thị <strong>{visibleItems.length}</strong> / <strong>{sortedItems.length}</strong> đối tác
+            </span>
+            <div className="pd-list-footer-actions">
+              {remaining > 0 && (
+                <>
+                  <AppButton
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setVisibleCount((c) => c + PAGE_STEP)}
+                  >
+                    Xem thêm {Math.min(PAGE_STEP, remaining)} đối tác
+                  </AppButton>
+                  <AppButton
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setVisibleCount(sortedItems.length)}
+                  >
+                    Xem tất cả ({sortedItems.length})
+                  </AppButton>
+                </>
+              )}
+              {remaining === 0 && visibleCount > PAGE_STEP && (
+                <AppButton size="sm" variant="ghost" onClick={() => setVisibleCount(PAGE_STEP)}>
+                  Thu gọn ({PAGE_STEP})
+                </AppButton>
+              )}
+            </div>
+          </div>
+        )}
       </SectionCard>
     </div>
   );
