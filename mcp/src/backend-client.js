@@ -130,6 +130,7 @@ const READ_ROUTES = {
   partner_debt_summary: ({ args }) => ['/api/partner-debt/summary', args.filters || {}],
   partner_debt_ledger: ({ args }) => [`/api/partner-debt/partners/${segment(args.id || args.query)}`, args.filters || {}],
   partner_debt_individuals: ({ args }) => ['/api/partner-debt/individuals', args.filters || {}],
+  partner_debt_card_reconciliation: ({ args }) => ['/api/partner-debt/card-reconciliation', args.filters || {}],
   payroll: ({ args }) => [resolveAllowlisted(PAYROLL_READ_ROUTES, args.filters?.resource, 'employees', 'payroll'), args.filters || {}],
   email_sync: () => ['/api/inv/email-sync/runs'],
   telegram: () => ['/api/telegram/status'],

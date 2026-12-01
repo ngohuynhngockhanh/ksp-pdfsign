@@ -570,6 +570,163 @@ async function mockPartnerDebt(page: Page, opts?: { extraPartners?: number }) {
       });
     }
 
+    if (url.pathname === "/api/partner-debt/card-reconciliation") {
+      return route.fulfill({
+        json: {
+          from_date: "2026-01-01",
+          to_date: "2026-12-31",
+          kpi: {
+            debit_count: 3,
+            debit_total: 28_654_660,
+            refund_count: 2,
+            refund_total: 23_777_000,
+            paired_count: 2,
+            paired_total: 23_777_000,
+            net_spend_total: 4_877_660,
+            unmatched_refund_count: 0,
+          },
+          merchants: [
+            {
+              merchant_key: "shopee",
+              merchant_name: "Shopee",
+              card_mask: "402156...7668",
+              channels: ["pos"],
+              debit_count: 2,
+              debit_total: 23_777_000,
+              refund_count: 2,
+              refund_total: 23_777_000,
+              paired_count: 2,
+              paired_total: 23_777_000,
+              net_spend: 0,
+              status: "refunded_all",
+            },
+            {
+              merchant_key: "alibaba",
+              merchant_name: "Alibaba.com",
+              card_mask: "402156...7668",
+              channels: ["internet"],
+              debit_count: 1,
+              debit_total: 4_877_660,
+              refund_count: 0,
+              refund_total: 0,
+              paired_count: 0,
+              paired_total: 0,
+              net_spend: 4_877_660,
+              status: "net_spend",
+            },
+          ],
+          pairs: [
+            {
+              pair_id: "352-341",
+              merchant_key: "shopee",
+              merchant_name: "Shopee",
+              card_mask: "402156...7668",
+              channel: "pos",
+              amount: 12_246_000,
+              days_to_refund: 5,
+              debit_tx: {
+                id: 352,
+                txn_date: "2026-07-15",
+                actual_date: "2026-07-15",
+                amount: 12_246_000,
+                reference_number: "FT26196601325780",
+                account_number: "79713",
+                counterparty_account: "VND1500200270001",
+                description: "GD THE QUA POS SO THE 402156...7668 NGAY 15/07/2026 TAI Shopee 19001221 VN APPCODE 771880 TID R2410896",
+                card_mask: "402156...7668",
+                channel: "pos",
+                merchant_key: "shopee",
+                merchant_name: "Shopee",
+                app_code: "771880",
+                arn: "",
+                tid: "R2410896",
+              },
+              refund_tx: {
+                id: 341,
+                txn_date: "2026-07-20",
+                actual_date: "2026-07-20",
+                amount: 12_246_000,
+                reference_number: "FT26201030850348",
+                account_number: "79713",
+                counterparty_account: "VND1500200110001",
+                description: "GD CREDIT/REV APP: 067799 ARN: 5102 06 TAI Shopee SO THE 402156XXXXXX76 68",
+                card_mask: "402156...7668",
+                channel: "refund",
+                merchant_key: "shopee",
+                merchant_name: "Shopee",
+                app_code: "067799",
+                arn: "510206",
+                tid: "",
+              },
+            },
+            {
+              pair_id: "242-235",
+              merchant_key: "shopee",
+              merchant_name: "Shopee",
+              card_mask: "402156...7668",
+              channel: "pos",
+              amount: 11_531_000,
+              days_to_refund: 9,
+              debit_tx: {
+                id: 242,
+                txn_date: "2026-06-01",
+                actual_date: "2026-06-01",
+                amount: 11_531_000,
+                reference_number: "FT26152814301200",
+                account_number: "79713",
+                counterparty_account: "VND1500200270001",
+                description: "GD THE QUA POS SO THE 402156...7668 NGAY 01/06/2026 TAI Shopee 19001221 VN APPCODE 559944 TID R2410896",
+                card_mask: "402156...7668",
+                channel: "pos",
+                merchant_key: "shopee",
+                merchant_name: "Shopee",
+                app_code: "559944",
+                arn: "",
+                tid: "R2410896",
+              },
+              refund_tx: {
+                id: 235,
+                txn_date: "2026-06-10",
+                actual_date: "2026-06-10",
+                amount: 11_531_000,
+                reference_number: "FT26161498537678",
+                account_number: "79713",
+                counterparty_account: "VND1500200110001",
+                description: "GD CREDIT/REV APP: 052519 ARN: 7846 05 TAI Shopee SO THE 402156XXXXXX76 68",
+                card_mask: "402156...7668",
+                channel: "refund",
+                merchant_key: "shopee",
+                merchant_name: "Shopee",
+                app_code: "052519",
+                arn: "784605",
+                tid: "",
+              },
+            },
+          ],
+          open_debits: [
+            {
+              id: 363,
+              txn_date: "2026-07-08",
+              actual_date: "2026-07-08",
+              amount: 4_877_660,
+              reference_number: "FT26189750336387",
+              account_number: "79713",
+              counterparty_account: "VND1500200270001",
+              description: "GD THE TREN INTERNET SO THE 402156...7668 NGAY 08/07/2026 TAI Alibaba.com Luxembourg LU APPCODE 573689",
+              card_mask: "402156...7668",
+              channel: "internet",
+              merchant_key: "alibaba",
+              merchant_name: "Alibaba.com",
+              app_code: "573689",
+              arn: "",
+              tid: "",
+            },
+          ],
+          unmatched_refunds: [],
+        },
+      });
+    }
+
     return route.fulfill({ json: {} });
   });
 
@@ -697,6 +854,10 @@ test("renders PartnerDebt reconciliation flow, alerts, bank mapping, without ove
   await expect(
     page.getByText("TCB_SaoKe_TK_190364782979713_Thang_01_den_11_2026.xlsx").first(),
   ).toBeVisible();
+  await expect(page.getByText(/Đối chiếu Thẻ POS \/ Internet & Hoàn thẻ/i)).toBeVisible();
+  await expect(page.getByText("Shopee").first()).toBeVisible();
+  await expect(page.getByText(/Đã hoàn 100%/i).first()).toBeVisible();
+  await expect(page.getByText(/11\.531\.000/).first()).toBeVisible();
 
   if (isDesktop) {
     const stmtOverflow = await page.evaluate(() => {
@@ -705,6 +866,10 @@ test("renders PartnerDebt reconciliation flow, alerts, bank mapping, without ove
     });
     expect(stmtOverflow).toBeLessThanOrEqual(2);
   }
+  const ovBankTab = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2,
+  );
+  expect(ovBankTab).toBe(true);
 
   await page.getByRole("button", { name: /Gán MST|Gán \/ Phân loại/i }).first().click();
   await page.getByLabel("Chọn đối tác theo MST").selectOption(TTP_MST);

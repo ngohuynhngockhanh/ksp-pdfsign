@@ -625,3 +625,83 @@ def test_individuals_piecework_and_payroll_reconciliation(debt_client):
     assert nham["total_net_payable"] == 17_072_500
     assert nham["paid_for_period"] == 17_072_500
     assert nham["closing_net"] == 0
+
+
+def test_card_pos_shopee_and_refund_reconciliation(debt_client):
+    gen = get_session()
+    db = next(gen)
+    try:
+        db.add(
+            InvPurchase(
+                ngay="2025-12-29",
+                ky_hieu="K25TAB",
+                so_hd="1155666",
+                mst_ban="0106773786",
+                ten_ban="CÔNG TY TNHH SHOPEE",
+                tong_tien=29_000,
+                status="active",
+            )
+        )
+        db.commit()
+    finally:
+        gen.close()
+
+    stmt_bytes = _make_tcb_workbook_bytes(
+        period_label="Từ ngày 01/12/2025 đến 31/07/2026",
+        opening_balance=100_000_000,
+        closing_balance=100_000_000 - (11_531_000 + 12_246_000 - 11_531_000 - 12_246_000 + 4_877_660 + 2_820_000 - 2_820_000),
+        tx_rows_oldest_first=[
+            ("02/04/2026", "FT26092524078172", "ACB", "77997799168", "CONG TY CO PHAN PHAT TRIEN CONG NGHE SO VIETNAM", "Chuyen khoan mua them f5d ve kiem thu firmware inut", 2_820_000, 0),
+            ("02/04/2026", "FT26092A01035774", "ACB", ".", "_ACB HOI SO", "(B/O ACB HOI SO) 23655 Hoan Tra LCC 10003923 Ngay 02/04/2026 do Sai ten DVH FT26092524078172", 0, 2_820_000),
+            ("01/06/2026", "FT26152814301200", "TCB", "VND1500200270001", "", "GD THE QUA POS SO THE 402156...7668 NGAY 01/06/2026 TAI Shopee 19001221 VN APPCODE 559944 TID R2410896", 11_531_000, 0),
+            ("10/06/2026", "FT26161498537678", "TCB", "VND1500200110001", ".", "GD CREDIT/REV APP: 052519 ARN: 7846 05 TAI Shopee SO THE 402156XXXXXX76 68", 0, 11_531_000),
+            ("08/07/2026", "FT26189750336387", "TCB", "VND1500200270001", "", "GD THE TREN INTERNET SO THE 402156...7668 NGAY 08/07/2026 TAI Alibaba.com Luxembourg LU APPCODE 573689", 4_877_660, 0),
+            ("15/07/2026", "FT26196601325780", "TCB", "VND1500200270001", "", "GD THE QUA POS SO THE 402156...7668 NGAY 15/07/2026 TAI Shopee 19001221 VN APPCODE 771880 TID R2410896", 12_246_000, 0),
+            ("20/07/2026", "FT26201030850348", "TCB", "VND1500200110001", ".", "GD CREDIT/REV APP: 067799 ARN: 5102 06 TAI Shopee SO THE 402156XXXXXX76 68", 0, 12_246_000),
+        ],
+    )
+    imp = debt_client.post(
+        "/api/partner-debt/bank-statements/import",
+        files={"file": ("card_pos.xlsx", stmt_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert imp.status_code == 200, imp.text
+
+    txs_resp = debt_client.get("/api/partner-debt/bank-transactions?limit=200").json()["items"]
+    by_ref = {t["reference_number"]: t for t in txs_resp}
+    assert by_ref["FT26152814301200"]["category"] == "card_payment"
+    assert by_ref["FT26152814301200"]["partner_mst_norm"] == ""
+    assert by_ref["FT26196601325780"]["category"] == "card_payment"
+    assert by_ref["FT26161498537678"]["category"] == "card_refund"
+    assert by_ref["FT26201030850348"]["category"] == "card_refund"
+    assert by_ref["FT26189750336387"]["category"] == "card_payment"
+    assert by_ref["FT26092524078172"]["category"] == "internal_transfer"
+    assert by_ref["FT26092A01035774"]["category"] == "internal_transfer"
+
+    summ = debt_client.get("/api/partner-debt/summary?ledger_type=ap_331&from_date=2026-01-01&to_date=2026-12-31").json()
+    shopee_item = next(it for it in summ["items"] if it["mst_norm"] == "0106773786")
+    assert shopee_item["gross_paid"] == 0
+    assert shopee_item["closing_net"] == 29_000
+
+    recon = debt_client.get("/api/partner-debt/card-reconciliation?from_date=2026-01-01&to_date=2026-12-31")
+    assert recon.status_code == 200, recon.text
+    rc = recon.json()
+    kpi = rc["kpi"]
+    assert kpi["debit_count"] == 3
+    assert kpi["debit_total"] == 28_654_660
+    assert kpi["refund_count"] == 2
+    assert kpi["refund_total"] == 23_777_000
+    assert kpi["paired_count"] == 2
+    assert kpi["paired_total"] == 23_777_000
+    assert kpi["net_spend_total"] == 4_877_660
+    assert kpi["unmatched_refund_count"] == 0
+    assert len(rc["pairs"]) == 2
+    assert len(rc["open_debits"]) == 1
+    assert len(rc["unmatched_refunds"]) == 0
+
+    m_shopee = next(m for m in rc["merchants"] if m["merchant_key"] == "shopee")
+    assert m_shopee["status"] == "refunded_all"
+    assert m_shopee["net_spend"] == 0
+
+    m_alibaba = next(m for m in rc["merchants"] if m["merchant_key"] == "alibaba")
+    assert m_alibaba["status"] == "net_spend"
+    assert m_alibaba["net_spend"] == 4_877_660

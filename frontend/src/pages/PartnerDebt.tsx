@@ -303,6 +303,8 @@ export function PartnerDebt({
       ) : (
         <BankStatementsTab
           initialUnmappedOnly={bankUnmappedDefault}
+          fromDate={filters.from_date}
+          toDate={filters.to_date}
           onChanged={loadSummary}
           onNotify={notify}
         />

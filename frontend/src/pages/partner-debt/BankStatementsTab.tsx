@@ -4,6 +4,7 @@ import {
   type BankContinuityReport,
   type BankStatementItem,
   type BankTransactionItem,
+  type PartnerDebtCardReconResp,
   type PartnerListItem,
 } from "../../api";
 import {
@@ -28,17 +29,25 @@ import {
 
 interface BankStatementsTabProps {
   initialUnmappedOnly?: boolean;
+  fromDate?: string;
+  toDate?: string;
   onChanged: () => void;
   onNotify: (msg: string, tone?: "success" | "danger") => void;
 }
 
 export function BankStatementsTab({
   initialUnmappedOnly = false,
+  fromDate,
+  toDate,
   onChanged,
   onNotify,
 }: BankStatementsTabProps) {
   const [stmts, setStmts] = useState<BankStatementItem[]>([]);
   const [continuity, setContinuity] = useState<BankContinuityReport | null>(null);
+  const [cardRecon, setCardRecon] = useState<PartnerDebtCardReconResp | null>(null);
+  const [cardMerchantFilter, setCardMerchantFilter] = useState("");
+  const [cardViewMode, setCardViewMode] = useState<"pairs" | "open" | "unmatched">("pairs");
+  const [showAllCardRows, setShowAllCardRows] = useState(false);
   const [txs, setTxs] = useState<BankTransactionItem[]>([]);
   const [totalTxs, setTotalTxs] = useState(0);
   const [partners, setPartners] = useState<PartnerListItem[]>([]);
@@ -67,17 +76,19 @@ export function BankStatementsTab({
 
   const loadStatementsAndPartners = useCallback(async () => {
     try {
-      const [stRes, pRes] = await Promise.all([
+      const [stRes, pRes, cRes] = await Promise.all([
         api.partnerDebtBankStatements(),
         api.partnerDebtPartners(),
+        api.partnerDebtCardReconciliation({ from_date: fromDate, to_date: toDate }),
       ]);
       setStmts(stRes.items);
       setContinuity(stRes.continuity);
       setPartners(pRes.items);
+      setCardRecon(cRes);
     } catch (e) {
       onNotify((e as Error).message, "danger");
     }
-  }, [onNotify]);
+  }, [fromDate, toDate, onNotify]);
 
   const loadTxs = useCallback(async () => {
     setLoading(true);
@@ -408,6 +419,365 @@ export function BankStatementsTab({
           }
         />
       </SectionCard>
+
+      {cardRecon && (cardRecon.kpi.debit_count > 0 || cardRecon.kpi.refund_count > 0) && (() => {
+        const filteredPairs = cardMerchantFilter
+          ? cardRecon.pairs.filter((p) => p.merchant_key === cardMerchantFilter)
+          : cardRecon.pairs;
+        const filteredOpen = cardMerchantFilter
+          ? cardRecon.open_debits.filter((d) => d.merchant_key === cardMerchantFilter)
+          : cardRecon.open_debits;
+        const filteredUnmatched = cardMerchantFilter
+          ? cardRecon.unmatched_refunds.filter((r) => r.merchant_key === cardMerchantFilter)
+          : cardRecon.unmatched_refunds;
+
+        const effectiveMode =
+          cardViewMode === "unmatched" && filteredUnmatched.length === 0
+            ? filteredPairs.length > 0
+              ? "pairs"
+              : "open"
+            : cardViewMode === "pairs" && filteredPairs.length === 0 && filteredOpen.length > 0
+              ? "open"
+              : cardViewMode;
+
+        const activeTotal =
+          effectiveMode === "pairs"
+            ? filteredPairs.length
+            : effectiveMode === "open"
+              ? filteredOpen.length
+              : filteredUnmatched.length;
+        const visiblePairs = showAllCardRows ? filteredPairs : filteredPairs.slice(0, 5);
+        const visibleOpen = showAllCardRows ? filteredOpen : filteredOpen.slice(0, 5);
+        const visibleUnmatched = showAllCardRows ? filteredUnmatched : filteredUnmatched.slice(0, 5);
+
+        const chBadge = (ch: string) => (ch === "pos" ? "POS" : ch === "internet" ? "Internet" : "Thẻ");
+
+        return (
+          <SectionCard
+            title="Đối chiếu Thẻ POS / Internet & Hoàn thẻ"
+            icon="credit-card"
+            padding="flush"
+          >
+            <div className="ui-pad-3 ui-stack--sm">
+              <div className="pd-indiv-kpi-grid">
+                <div className="pd-substat-box">
+                  <span className="pd-substat-label">Chi qua thẻ</span>
+                  <strong className="pd-substat-val">{fmtVnd(cardRecon.kpi.debit_total)}</strong>
+                  <span className="pd-substat-sub">{cardRecon.kpi.debit_count} giao dịch</span>
+                </div>
+                <div className="pd-substat-box is-ok">
+                  <span className="pd-substat-label">Đã hoàn thẻ</span>
+                  <strong className="pd-substat-val pd-amt--success">{fmtVnd(cardRecon.kpi.refund_total)}</strong>
+                  <span className="pd-substat-sub">{cardRecon.kpi.paired_count} cặp đối ứng</span>
+                </div>
+                <div className="pd-substat-box">
+                  <span className="pd-substat-label">Chi ròng qua thẻ</span>
+                  <strong className="pd-substat-val">{fmtVnd(cardRecon.kpi.net_spend_total)}</strong>
+                  <span className="pd-substat-sub">{cardRecon.open_debits.length} GD chưa hoàn</span>
+                </div>
+                <div className={`pd-substat-box${cardRecon.kpi.unmatched_refund_count > 0 ? " is-warn" : " is-ok"}`}>
+                  <span className="pd-substat-label">Hoàn chưa khớp</span>
+                  <strong className="pd-substat-val">{cardRecon.kpi.unmatched_refund_count} GD</strong>
+                  <span className="pd-substat-sub">
+                    {cardRecon.kpi.unmatched_refund_count === 0 ? "Khớp đủ 100%" : "Cần kiểm tra kỳ trước"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pd-card-recon-merchants">
+                <button
+                  type="button"
+                  className={`pd-chip${cardMerchantFilter === "" ? " is-active" : ""}`}
+                  onClick={() => {
+                    setCardMerchantFilter("");
+                    setShowAllCardRows(false);
+                  }}
+                >
+                  Tất cả ({cardRecon.merchants.length})
+                </button>
+                {cardRecon.merchants.map((m) => {
+                  const active = cardMerchantFilter === m.merchant_key;
+                  return (
+                    <button
+                      key={`${m.merchant_key}-${m.card_mask}`}
+                      type="button"
+                      className={`pd-chip pd-card-recon-pill${active ? " is-active" : ""}${m.status === "refunded_all" ? " pd-chip--success" : ""}`}
+                      onClick={() => {
+                        setCardMerchantFilter(active ? "" : m.merchant_key);
+                        setShowAllCardRows(false);
+                      }}
+                    >
+                      <span>{m.merchant_name}</span>
+                      {m.card_mask && <span className="ui-muted ui-mono">{m.card_mask}</span>}
+                      <span>
+                        {m.paired_count > 0 ? `${m.paired_count} cặp` : `${m.debit_count} GD`} · Ròng {fmtVnd(m.net_spend)}
+                      </span>
+                      {m.status === "refunded_all" && (
+                        <StatusBadge tone="success" size="sm">
+                          Hoàn đủ 100%
+                        </StatusBadge>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="pd-card-recon-modes">
+                <button
+                  type="button"
+                  className={`pd-chip${effectiveMode === "pairs" ? " is-active pd-chip--success" : ""}`}
+                  onClick={() => {
+                    setCardViewMode("pairs");
+                    setShowAllCardRows(false);
+                  }}
+                >
+                  Cặp Chi ↔ Hoàn ({filteredPairs.length})
+                </button>
+                <button
+                  type="button"
+                  className={`pd-chip${effectiveMode === "open" ? " is-active pd-chip--info" : ""}`}
+                  onClick={() => {
+                    setCardViewMode("open");
+                    setShowAllCardRows(false);
+                  }}
+                >
+                  Chi ròng chưa hoàn ({filteredOpen.length})
+                </button>
+                {filteredUnmatched.length > 0 && (
+                  <button
+                    type="button"
+                    className={`pd-chip${effectiveMode === "unmatched" ? " is-active pd-chip--warning" : ""}`}
+                    onClick={() => {
+                      setCardViewMode("unmatched");
+                      setShowAllCardRows(false);
+                    }}
+                  >
+                    Hoàn chưa khớp ({filteredUnmatched.length})
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {effectiveMode === "pairs" ? (
+              <DataView
+                tableClassName="ui-table-scroll-wrap pd-table-wrap"
+                empty={
+                  visiblePairs.length === 0 ? (
+                    <EmptyState icon="credit-card" title="Chưa có cặp Chi ↔ Hoàn nào" compact />
+                  ) : undefined
+                }
+                desktop={
+                  <table className="ui-table pd-table pd-card-recon-table">
+                    <thead>
+                      <tr>
+                        <th>Merchant / Thẻ</th>
+                        <th>Lệnh Chi (POS / Net)</th>
+                        <th>Lệnh Hoàn (CREDIT/REV)</th>
+                        <th className="col-num">Số tiền đối ứng</th>
+                        <th>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visiblePairs.map((p) => (
+                        <tr key={p.pair_id}>
+                          <td>
+                            <div className="pd-card-recon-cell-title">
+                              <span className="ui-text-semibold">{p.merchant_name}</span>
+                              <StatusBadge tone="info" size="sm">
+                                {chBadge(p.channel)}
+                              </StatusBadge>
+                            </div>
+                            <div className="ui-muted ui-mono ui-text-xs">{p.card_mask || "—"}</div>
+                          </td>
+                          <td>
+                            <div className="ui-nowrap">
+                              <strong>{fmtDateVn(p.debit_tx.txn_date)}</strong>{" "}
+                              <span className="ui-muted ui-mono">{p.debit_tx.reference_number}</span>
+                            </div>
+                            <div className="ui-muted ui-mono ui-text-xs">
+                              {p.debit_tx.app_code ? `APPCODE ${p.debit_tx.app_code}` : ""}
+                              {p.debit_tx.tid ? ` · TID ${p.debit_tx.tid}` : ""}
+                            </div>
+                          </td>
+                          <td>
+                            <div className="ui-nowrap">
+                              <strong>{fmtDateVn(p.refund_tx.txn_date)}</strong>{" "}
+                              <span className="ui-muted">(+{p.days_to_refund} ngày)</span>{" "}
+                              <span className="ui-muted ui-mono">{p.refund_tx.reference_number}</span>
+                            </div>
+                            <div className="ui-muted ui-mono ui-text-xs">
+                              {p.refund_tx.app_code ? `APP ${p.refund_tx.app_code}` : ""}
+                              {p.refund_tx.arn ? ` · ARN ${p.refund_tx.arn}` : ""}
+                            </div>
+                          </td>
+                          <td className="col-num">
+                            <span className="pd-amt pd-amt--success">{fmtVnd(p.amount)}</span>
+                          </td>
+                          <td className="ui-nowrap">
+                            <StatusBadge tone="success" size="sm">
+                              Đã hoàn 100%
+                            </StatusBadge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                }
+                mobileCards={
+                  <div className="pd-card-list">
+                    {visiblePairs.map((p) => (
+                      <article key={p.pair_id} className="pd-card">
+                        <div className="pd-card-top">
+                          <div className="pd-card-ids">
+                            <span className="ui-text-semibold">{p.merchant_name}</span>
+                            <StatusBadge tone="info" size="sm">
+                              {chBadge(p.channel)}
+                            </StatusBadge>
+                            {p.card_mask && <span className="pd-mst-code">{p.card_mask}</span>}
+                          </div>
+                          <StatusBadge tone="success" size="sm">
+                            Đã hoàn 100%
+                          </StatusBadge>
+                        </div>
+                        <div className="pd-card-recon-pair-rows">
+                          <div>
+                            <span className="ui-muted">Chi:</span> {fmtDateVn(p.debit_tx.txn_date)} ·{" "}
+                            <span className="ui-mono">{p.debit_tx.reference_number}</span>
+                            {p.debit_tx.app_code ? ` · APPCODE ${p.debit_tx.app_code}` : ""}
+                          </div>
+                          <div>
+                            <span className="ui-muted">Hoàn (+{p.days_to_refund}N):</span>{" "}
+                            {fmtDateVn(p.refund_tx.txn_date)} ·{" "}
+                            <span className="ui-mono">{p.refund_tx.reference_number}</span>
+                            {p.refund_tx.arn ? ` · ARN ${p.refund_tx.arn}` : ""}
+                          </div>
+                        </div>
+                        <div className="pd-card-foot">
+                          <span className="ui-muted">Đối ứng ròng 0 đ</span>
+                          <strong className="pd-amt pd-amt--success">{fmtVnd(p.amount)}</strong>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                }
+              />
+            ) : (
+              (() => {
+                const list = effectiveMode === "open" ? visibleOpen : visibleUnmatched;
+                const isRefundList = effectiveMode === "unmatched";
+                return (
+                  <DataView
+                    tableClassName="ui-table-scroll-wrap pd-table-wrap"
+                    empty={
+                      list.length === 0 ? (
+                        <EmptyState
+                          icon="check-circle"
+                          title={isRefundList ? "Không có lệnh hoàn nào chưa khớp" : "Không có giao dịch thẻ nào chưa hoàn"}
+                          compact
+                        />
+                      ) : undefined
+                    }
+                    desktop={
+                      <table className="ui-table pd-table">
+                        <thead>
+                          <tr>
+                            <th>Ngày / Bút toán</th>
+                            <th>Merchant / Thẻ</th>
+                            <th>Diễn giải / Mã chuẩn chi</th>
+                            <th className="col-num">Số tiền</th>
+                            <th>Trạng thái</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {list.map((tx) => (
+                            <tr key={tx.id}>
+                              <td className="ui-nowrap">
+                                <div>{fmtDateVn(tx.txn_date)}</div>
+                                <div className="ui-muted ui-mono">{tx.reference_number}</div>
+                              </td>
+                              <td>
+                                <div className="pd-card-recon-cell-title">
+                                  <span className="ui-text-semibold">{tx.merchant_name}</span>
+                                  <StatusBadge tone="info" size="sm">
+                                    {chBadge(tx.channel)}
+                                  </StatusBadge>
+                                </div>
+                                <div className="ui-muted ui-mono ui-text-xs">{tx.card_mask || "—"}</div>
+                              </td>
+                              <td className="ui-wrap">
+                                <div>{tx.description}</div>
+                                {(tx.app_code || tx.arn) && (
+                                  <div className="ui-muted ui-mono ui-text-xs">
+                                    {tx.app_code ? `APPCODE ${tx.app_code}` : ""}
+                                    {tx.arn ? ` · ARN ${tx.arn}` : ""}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="col-num">
+                                <span className={`pd-amt ${isRefundList ? "pd-amt--success" : "pd-amt--brand"}`}>
+                                  {fmtVnd(tx.amount)}
+                                </span>
+                              </td>
+                              <td className="ui-nowrap">
+                                <StatusBadge tone={isRefundList ? "warning" : "info"} size="sm">
+                                  {isRefundList ? "Hoàn chưa ghép" : "Chi ròng"}
+                                </StatusBadge>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    }
+                    mobileCards={
+                      <div className="pd-card-list">
+                        {list.map((tx) => (
+                          <article key={tx.id} className="pd-card">
+                            <div className="pd-card-top">
+                              <span className="ui-muted ui-mono">
+                                {fmtDateVn(tx.txn_date)} · {tx.reference_number}
+                              </span>
+                              <StatusBadge tone={isRefundList ? "warning" : "info"} size="sm">
+                                {isRefundList ? "Hoàn chưa ghép" : "Chi ròng"}
+                              </StatusBadge>
+                            </div>
+                            <div className="pd-card-name">
+                              {tx.merchant_name} · {chBadge(tx.channel)} {tx.card_mask}
+                            </div>
+                            <div className="ui-muted ui-wrap">{tx.description}</div>
+                            <div className="pd-card-foot">
+                              <span className="ui-muted ui-mono">
+                                {tx.app_code ? `APPCODE ${tx.app_code}` : ""}
+                              </span>
+                              <strong className={`pd-amt ${isRefundList ? "pd-amt--success" : "pd-amt--brand"}`}>
+                                {fmtVnd(tx.amount)}
+                              </strong>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    }
+                  />
+                );
+              })()
+            )}
+
+            {activeTotal > 5 && (
+              <div className="pd-list-footer">
+                <span>
+                  Đang hiển thị {Math.min(showAllCardRows ? activeTotal : 5, activeTotal)} / {activeTotal} mục
+                </span>
+                <AppButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setShowAllCardRows((prev) => !prev)}
+                >
+                  {showAllCardRows ? "Thu gọn" : `Xem tất cả ${activeTotal} mục`}
+                </AppButton>
+              </div>
+            )}
+          </SectionCard>
+        );
+      })()}
 
       <SectionCard title={`Sổ Giao dịch Ngân hàng (${totalTxs} dòng)`} icon="coins" padding="flush">
         <div className="ui-pad-3">

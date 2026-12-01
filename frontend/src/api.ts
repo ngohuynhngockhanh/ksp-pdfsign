@@ -2595,6 +2595,18 @@ export const api = {
     const qs = q.toString();
     return req<PartnerDebtIndividualsResp>(`/api/partner-debt/individuals${qs ? `?${qs}` : ""}`);
   },
+  async partnerDebtCardReconciliation(params?: {
+    from_date?: string;
+    to_date?: string;
+    q?: string;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.q) q.set("q", params.q);
+    const qs = q.toString();
+    return req<PartnerDebtCardReconResp>(`/api/partner-debt/card-reconciliation${qs ? `?${qs}` : ""}`);
+  },
   async partnerDebtPartners(q = "", refresh = false) {
     const p = new URLSearchParams();
     if (q) p.set("q", q);
@@ -6955,5 +6967,69 @@ export interface PartnerDebtIndividualsResp {
   piecework_workers: PieceworkWorkerItem[];
   unmatched_piecework_txs: UnmatchedPieceworkTxItem[];
   payroll_employees: PayrollEmployeeReconItem[];
+}
+
+export interface CardReconTxRef {
+  id: number;
+  txn_date: string;
+  actual_date: string;
+  amount: number;
+  reference_number: string;
+  account_number: string;
+  counterparty_account: string;
+  description: string;
+  card_mask: string;
+  channel: string;
+  merchant_key: string;
+  merchant_name: string;
+  app_code: string;
+  arn: string;
+  tid: string;
+}
+
+export interface CardReconPairItem {
+  pair_id: string;
+  merchant_key: string;
+  merchant_name: string;
+  card_mask: string;
+  channel: string;
+  amount: number;
+  days_to_refund: number;
+  debit_tx: CardReconTxRef;
+  refund_tx: CardReconTxRef;
+}
+
+export interface CardReconMerchantItem {
+  merchant_key: string;
+  merchant_name: string;
+  card_mask: string;
+  channels: string[];
+  debit_count: number;
+  debit_total: number;
+  refund_count: number;
+  refund_total: number;
+  paired_count: number;
+  paired_total: number;
+  net_spend: number;
+  status: "refunded_all" | "net_spend" | "credit_excess" | string;
+}
+
+export interface PartnerDebtCardReconResp {
+  from_date: string;
+  to_date: string;
+  kpi: {
+    debit_count: number;
+    debit_total: number;
+    refund_count: number;
+    refund_total: number;
+    paired_count: number;
+    paired_total: number;
+    net_spend_total: number;
+    unmatched_refund_count: number;
+  };
+  merchants: CardReconMerchantItem[];
+  pairs: CardReconPairItem[];
+  open_debits: CardReconTxRef[];
+  unmatched_refunds: CardReconTxRef[];
 }
 

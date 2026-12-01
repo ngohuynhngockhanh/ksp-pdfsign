@@ -44,6 +44,7 @@ _VALID_TX_CATEGORIES = {
     "payroll",
     "payroll_refund",
     "piecework",
+    "card_payment",
     "card_refund",
     "director_loan",
     "bank_fee",
@@ -230,6 +231,22 @@ def api_partner_debt_individuals(
     db: Session = Depends(get_session),
 ):
     return partner_debt.compute_individuals_summary(
+        db,
+        from_date=_validate_iso_date(from_date, "from_date"),
+        to_date=_validate_iso_date(to_date, "to_date"),
+        q=q,
+    )
+
+
+@router.get("/card-reconciliation")
+def api_partner_debt_card_reconciliation(
+    from_date: str = Query(""),
+    to_date: str = Query(""),
+    q: str = Query(""),
+    _user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    return partner_debt.compute_card_reconciliation(
         db,
         from_date=_validate_iso_date(from_date, "from_date"),
         to_date=_validate_iso_date(to_date, "to_date"),

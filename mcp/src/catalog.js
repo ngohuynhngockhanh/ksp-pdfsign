@@ -132,6 +132,7 @@ const definitions = [
   ['partner_debt_summary', 'Read partner debt summary across customers and suppliers mapped by tax code (TK 131 / TK 331).', 'read', 'read', 'finance'],
   ['partner_debt_ledger', 'Read detailed debt ledger, invoice reconciliation, alerts, and bank aliases for a partner by tax code (MST).', 'read', 'read', 'finance'],
   ['partner_debt_individuals', 'Read reconciliation summary for individual piecework contracts (HDGK) and payroll labor payouts (TK 334).', 'read', 'read', 'finance'],
+  ['partner_debt_card_reconciliation', 'Read corporate card POS/internet spend and matching card refund reconciliation (e.g. Shopee POS vs GD CREDIT/REV).', 'read', 'read', 'finance'],
   ['payroll', 'Read or prepare/execute payroll employee, period, import, review, lock, payment, and Drive operations.', 'high_risk', 'prepare_execute', 'payroll'],
   ['email_sync', 'Read email-sync settings/runs or prepare/execute test and sync operations.', 'write', 'prepare_execute', 'integrations'],
 

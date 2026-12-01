@@ -308,11 +308,74 @@ def _piecework_code_token(contract_code: str) -> str:
     return re.sub(r"[^a-z0-9]", "", normalize_text(contract_code))
 
 
+def _parse_card_tx_meta(tx: BankTransaction) -> dict[str, Any]:
+    """Trich xuat so the, kenh POS/Internet, merchant, APPCODE, ARN, TID tu mo ta giao dich the."""
+    raw = (tx.description or "").strip()
+    desc_norm = normalize_text(raw)
+
+    card_mask = ""
+    m_card = re.search(r"(?:so\s*the\s*)?(\d{6})[\.\*xX\s]+(\d{2}\s*\d{2})", raw, re.IGNORECASE)
+    if m_card:
+        tail4 = re.sub(r"\s+", "", m_card.group(2))
+        card_mask = f"{m_card.group(1)}...{tail4}"
+
+    if "gd the qua pos" in desc_norm:
+        channel = "pos"
+    elif "gd the tren internet" in desc_norm:
+        channel = "internet"
+    elif "gd credit rev" in desc_norm or "credit/rev" in raw.lower():
+        channel = "refund"
+    else:
+        channel = "card"
+
+    merchant_raw = ""
+    m_merch = re.search(r"\bTAI\s+(.+?)(?:\s+APPCODE\b|\s+TID\b|\s+SO\s+THE\b|$)", raw, re.IGNORECASE)
+    if m_merch:
+        merchant_raw = m_merch.group(1).strip()
+
+    merch_norm = normalize_text(merchant_raw)
+    if "shopee" in merch_norm or "tai shopee" in desc_norm:
+        merchant_name = "Shopee"
+        merchant_key = "shopee"
+    elif "alibaba" in merch_norm or "alibaba" in desc_norm:
+        merchant_name = "Alibaba.com"
+        merchant_key = "alibaba"
+    else:
+        cleaned = re.sub(r"\s+(?:\d{6,}|VN|US|SG|LU|UK)\b.*$", "", merchant_raw, flags=re.IGNORECASE).strip()
+        merchant_name = cleaned or merchant_raw or "Thẻ doanh nghiệp"
+        merchant_key = re.sub(r"[^a-z0-9]+", "", normalize_text(merchant_name))[:32] or "card"
+
+    m_app = re.search(r"\b(?:APPCODE|APP:)\s*([A-Z0-9]+)", raw, re.IGNORECASE)
+    app_code = m_app.group(1).upper() if m_app else ""
+
+    m_arn = re.search(r"\bARN:\s*([0-9\s]+?)(?:\s+TAI\b|\s+SO\s+THE\b|$)", raw, re.IGNORECASE)
+    arn = re.sub(r"\s+", "", m_arn.group(1)) if m_arn else ""
+
+    m_tid = re.search(r"\bTID\s+([A-Z0-9]+)", raw, re.IGNORECASE)
+    tid = m_tid.group(1).upper() if m_tid else ""
+
+    m_dt = re.search(r"\bNGAY\s+(\d{2})/(\d{2})/(\d{4})", raw, re.IGNORECASE)
+    actual_date = f"{m_dt.group(3)}-{m_dt.group(2)}-{m_dt.group(1)}" if m_dt else ""
+
+    return {
+        "card_mask": card_mask,
+        "channel": channel,
+        "merchant_raw": merchant_raw,
+        "merchant_name": merchant_name,
+        "merchant_key": merchant_key,
+        "app_code": app_code,
+        "arn": arn,
+        "tid": tid,
+        "actual_date": actual_date,
+    }
+
+
 def _classify_non_partner(
     tx: BankTransaction,
     piecework_contracts: list[PieceworkContract] | None = None,
+    bounced_wire_refs: dict[str, tuple[int, str]] | None = None,
 ) -> tuple[str, str] | None:
-    """Tra ve (category, reason) neu la giao dich noi bo/ngan hang/luong/HD khoan/thue."""
+    """Tra ve (category, reason) neu la giao dich noi bo/ngan hang/luong/HD khoan/the/thue."""
     ref = (tx.reference_number or "").upper()
     acct_norm = re.sub(r"\s+", "", tx.counterparty_account or "")
     name_norm = normalize_text(tx.counterparty_name)
@@ -338,6 +401,18 @@ def _classify_non_partner(
         or desc_norm.startswith("ok 149011")
     ):
         return "term_deposit", "Tiền gửi có kỳ hạn / Quỹ dự phòng"
+
+    # Failed outbound wire transfers and their exact return credits (HOAN TRA LCC / LENH GOC)
+    if tx.credit_amount > 0 and ("hoan tra lcc" in combined or "hoan tra lenh goc" in combined):
+        return "internal_transfer", "Hoàn trả lệnh chuyển khoản gốc bị từ chối"
+    if (
+        tx.debit_amount > 0
+        and bounced_wire_refs
+        and ref in bounced_wire_refs
+        and bounced_wire_refs[ref][0] == tx.debit_amount
+    ):
+        return "internal_transfer", f"Lệnh CK gốc bị hoàn trả (đối ứng {bounced_wire_refs[ref][1]})"
+
     if (
         "nttq+" in (tx.description or "").lower()
         or "ntdt+" in (tx.description or "").lower()
@@ -352,8 +427,33 @@ def _classify_non_partner(
         or "phong ke toan nha nuoc" in combined
     ):
         return "tax_customs", "Nộp thuế / Hải quan / BHXH / Công đoàn / Quỹ"
-    if "gd credit rev" in combined or "hoan tra lcc" in combined or "hoan tra lenh goc" in combined:
-        return "card_refund", "Hoàn tiền giao dịch thẻ / lệnh gốc"
+
+    # Corporate card POS / Internet charges and matching card refunds (checked BEFORE partner keyword matching)
+    if tx.credit_amount > 0 and (
+        "gd credit rev" in combined
+        or "credit/rev" in (tx.description or "").lower()
+        or ("hoan tien" in desc_norm and "so the" in desc_norm)
+    ):
+        meta = _parse_card_tx_meta(tx)
+        suffix = f" ({meta['card_mask']})" if meta["card_mask"] else ""
+        return "card_refund", f"Hoàn tiền giao dịch thẻ {meta['merchant_name']}{suffix}"
+
+    if tx.debit_amount > 0 and (
+        "gd the qua pos" in desc_norm
+        or "gd the tren internet" in desc_norm
+        or (
+            "so the " in desc_norm
+            and (
+                "appcode" in desc_norm
+                or "tid " in desc_norm
+                or acct_norm.startswith("VND150020027")
+            )
+        )
+    ):
+        meta = _parse_card_tx_meta(tx)
+        ch_lbl = "POS" if meta["channel"] == "pos" else ("Internet" if meta["channel"] == "internet" else "Thẻ")
+        suffix = f" ({meta['card_mask']})" if meta["card_mask"] else ""
+        return "card_payment", f"Chi tiêu thẻ qua {ch_lbl} tại {meta['merchant_name']}{suffix}"
 
     # Check salary refund / payout FIRST so seed piecework contractors sharing staff bank accounts never hijack payroll
     if (
@@ -511,14 +611,26 @@ def classify_and_map_transactions(db: Session, force_rematch: bool = False) -> d
         if (c.status or "").lower() != "cancelled" and normalize_text(c.worker_name) != "test"
     ]
 
+    all_txs = list(db.scalars(select(BankTransaction)))
+    bounced_wire_refs: dict[str, tuple[int, str]] = {}
+    for row in all_txs:
+        if row.credit_amount <= 0:
+            continue
+        comb = normalize_text(f"{row.counterparty_name} {row.description}")
+        if "hoan tra lcc" in comb or "hoan tra lenh goc" in comb:
+            own_ref = (row.reference_number or "").upper()
+            for orig_ref in re.findall(r"\b(FT[A-Z0-9]{10,})\b", (row.description or "").upper()):
+                if orig_ref != own_ref:
+                    bounced_wire_refs[orig_ref] = (int(row.credit_amount), own_ref)
+
     stats = {"processed": 0, "mapped": 0, "non_partner": 0, "unmapped": 0, "skipped_manual": 0}
-    for tx in db.scalars(select(BankTransaction)):
+    for tx in all_txs:
         if tx.mapping_source == "manual" and not force_rematch:
             stats["skipped_manual"] += 1
             continue
         stats["processed"] += 1
 
-        non_p = _classify_non_partner(tx, piecework_contracts)
+        non_p = _classify_non_partner(tx, piecework_contracts, bounced_wire_refs=bounced_wire_refs)
         if non_p is not None:
             tx.category, tx.mapping_reason = non_p
             tx.partner_mst_norm = ""
@@ -2442,4 +2554,251 @@ def compute_individuals_summary(
         "piecework_workers": piecework_workers,
         "unmatched_piecework_txs": unmatched_piecework_txs,
         "payroll_employees": payroll_employees,
+    }
+
+
+def _card_tx_payload(tx: BankTransaction, meta: dict[str, Any], is_credit: bool) -> dict[str, Any]:
+    return {
+        "id": tx.id,
+        "txn_date": tx.txn_date,
+        "actual_date": meta["actual_date"] or tx.txn_date,
+        "amount": int(tx.credit_amount if is_credit else tx.debit_amount),
+        "reference_number": tx.reference_number or "",
+        "account_number": tx.account_number or "",
+        "counterparty_account": tx.counterparty_account or "",
+        "description": tx.description or "",
+        "card_mask": meta["card_mask"],
+        "channel": meta["channel"],
+        "merchant_key": meta["merchant_key"],
+        "merchant_name": meta["merchant_name"],
+        "app_code": meta["app_code"],
+        "arn": meta["arn"],
+        "tid": meta["tid"],
+    }
+
+
+def _in_iso_period(dt: str, from_date: str, to_date: str) -> bool:
+    if from_date and dt < from_date:
+        return False
+    if to_date and dt > to_date:
+        return False
+    return True
+
+
+def compute_card_reconciliation(
+    db: Session,
+    *,
+    from_date: str = "",
+    to_date: str = "",
+    q: str = "",
+) -> dict[str, Any]:
+    """Doi chieu chi tieu the doanh nghiệp (POS/Internet) va cac giao dich hoan the tuong ung."""
+    if not from_date:
+        from_date = f"{date.today().year}-01-01"
+    if not to_date:
+        to_date = f"{date.today().year}-12-31"
+
+    rows = list(
+        db.scalars(
+            select(BankTransaction)
+            .where(BankTransaction.category.in_(("card_payment", "card_refund")))
+            .order_by(BankTransaction.txn_date.asc(), BankTransaction.id.asc())
+        )
+    )
+
+    debits: list[tuple[BankTransaction, dict[str, Any]]] = []
+    credits: list[tuple[BankTransaction, dict[str, Any]]] = []
+    for tx in rows:
+        meta = _parse_card_tx_meta(tx)
+        if tx.category == "card_payment" and tx.debit_amount > 0:
+            debits.append((tx, meta))
+        elif tx.category == "card_refund" and tx.credit_amount > 0:
+            credits.append((tx, meta))
+
+    used_debits: set[int] = set()
+    used_credits: set[int] = set()
+    all_pairs: list[dict[str, Any]] = []
+
+    for cr_idx, (cr, cr_meta) in enumerate(credits):
+        try:
+            cr_dt = date.fromisoformat(cr.txn_date)
+        except ValueError:
+            continue
+        cr_amt = int(cr.credit_amount)
+        cr_mask = cr_meta["card_mask"]
+        cr_mkey = cr_meta["merchant_key"]
+
+        matched_idx: int | None = None
+        matched_days = 0
+        for dr_idx, (dr, dr_meta) in enumerate(debits):
+            if dr_idx in used_debits:
+                continue
+            if int(dr.debit_amount) != cr_amt:
+                continue
+            try:
+                dr_dt = date.fromisoformat(dr.txn_date)
+            except ValueError:
+                continue
+            days = (cr_dt - dr_dt).days
+            if days < 0 or days > 45:
+                continue
+            dr_mask = dr_meta["card_mask"]
+            if cr_mask and dr_mask and cr_mask != dr_mask:
+                continue
+            dr_mkey = dr_meta["merchant_key"]
+            if cr_mkey and dr_mkey and cr_mkey != dr_mkey and cr_mkey not in dr_mkey and dr_mkey not in cr_mkey:
+                continue
+            matched_idx = dr_idx
+            matched_days = days
+            break
+
+        if matched_idx is not None:
+            used_debits.add(matched_idx)
+            used_credits.add(cr_idx)
+            dr, dr_meta = debits[matched_idx]
+            all_pairs.append({
+                "pair_id": f"{dr.id}-{cr.id}",
+                "merchant_key": dr_meta["merchant_key"] or cr_meta["merchant_key"] or "card",
+                "merchant_name": dr_meta["merchant_name"] or cr_meta["merchant_name"] or "Thẻ doanh nghiệp",
+                "card_mask": dr_meta["card_mask"] or cr_meta["card_mask"],
+                "channel": dr_meta["channel"] if dr_meta["channel"] in ("pos", "internet") else "card",
+                "amount": cr_amt,
+                "days_to_refund": matched_days,
+                "debit_tx": _card_tx_payload(dr, dr_meta, is_credit=False),
+                "refund_tx": _card_tx_payload(cr, cr_meta, is_credit=True),
+            })
+
+    q_norm = normalize_text(q)
+
+    def _matches_q_tx(item: dict[str, Any]) -> bool:
+        if not q_norm:
+            return True
+        hay = normalize_text(
+            " ".join([
+                item.get("merchant_name", ""),
+                item.get("card_mask", ""),
+                item.get("description", ""),
+                item.get("reference_number", ""),
+                item.get("app_code", ""),
+                item.get("arn", ""),
+            ])
+        )
+        return q_norm in hay
+
+    period_pairs = [
+        p
+        for p in all_pairs
+        if (
+            _in_iso_period(p["debit_tx"]["txn_date"], from_date, to_date)
+            or _in_iso_period(p["refund_tx"]["txn_date"], from_date, to_date)
+        )
+        and (not q_norm or _matches_q_tx(p["debit_tx"]) or _matches_q_tx(p["refund_tx"]))
+    ]
+    open_debits = [
+        _card_tx_payload(dr, dr_meta, is_credit=False)
+        for idx, (dr, dr_meta) in enumerate(debits)
+        if idx not in used_debits and _in_iso_period(dr.txn_date, from_date, to_date)
+    ]
+    open_debits = [d for d in open_debits if _matches_q_tx(d)]
+
+    unmatched_refunds = [
+        _card_tx_payload(cr, cr_meta, is_credit=True)
+        for idx, (cr, cr_meta) in enumerate(credits)
+        if idx not in used_credits and _in_iso_period(cr.txn_date, from_date, to_date)
+    ]
+    unmatched_refunds = [c for c in unmatched_refunds if _matches_q_tx(c)]
+
+    merchant_buckets: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def _bucket(mkey: str, mname: str, mask: str) -> dict[str, Any]:
+        k = (mkey or "card", mask or "")
+        b = merchant_buckets.get(k)
+        if b is None:
+            b = {
+                "merchant_key": k[0],
+                "merchant_name": mname or "Thẻ doanh nghiệp",
+                "card_mask": mask,
+                "channels": set(),
+                "debit_count": 0,
+                "debit_total": 0,
+                "refund_count": 0,
+                "refund_total": 0,
+                "paired_count": 0,
+                "paired_total": 0,
+            }
+            merchant_buckets[k] = b
+        return b
+
+    for p in period_pairs:
+        b = _bucket(p["merchant_key"], p["merchant_name"], p["card_mask"])
+        b["channels"].add(p["channel"])
+        b["debit_count"] += 1
+        b["debit_total"] += p["amount"]
+        b["refund_count"] += 1
+        b["refund_total"] += p["amount"]
+        b["paired_count"] += 1
+        b["paired_total"] += p["amount"]
+
+    for d in open_debits:
+        b = _bucket(d["merchant_key"], d["merchant_name"], d["card_mask"])
+        b["channels"].add(d["channel"])
+        b["debit_count"] += 1
+        b["debit_total"] += d["amount"]
+
+    for c in unmatched_refunds:
+        b = _bucket(c["merchant_key"], c["merchant_name"], c["card_mask"])
+        b["channels"].add(c["channel"])
+        b["refund_count"] += 1
+        b["refund_total"] += c["amount"]
+
+    merchants: list[dict[str, Any]] = []
+    for b in merchant_buckets.values():
+        net_spend = b["debit_total"] - b["refund_total"]
+        if net_spend == 0 and b["debit_total"] > 0:
+            st = "refunded_all"
+        elif net_spend > 0:
+            st = "net_spend"
+        else:
+            st = "credit_excess"
+        merchants.append({
+            "merchant_key": b["merchant_key"],
+            "merchant_name": b["merchant_name"],
+            "card_mask": b["card_mask"],
+            "channels": sorted(ch for ch in b["channels"] if ch),
+            "debit_count": b["debit_count"],
+            "debit_total": b["debit_total"],
+            "refund_count": b["refund_count"],
+            "refund_total": b["refund_total"],
+            "paired_count": b["paired_count"],
+            "paired_total": b["paired_total"],
+            "net_spend": net_spend,
+            "status": st,
+        })
+
+    merchants.sort(key=lambda m: (-m["debit_total"], m["merchant_name"]))
+    period_pairs.sort(key=lambda p: (p["refund_tx"]["txn_date"], p["debit_tx"]["txn_date"], p["pair_id"]), reverse=True)
+    open_debits.sort(key=lambda d: (d["txn_date"], d["id"]), reverse=True)
+    unmatched_refunds.sort(key=lambda c: (c["txn_date"], c["id"]), reverse=True)
+
+    debit_total = sum(p["amount"] for p in period_pairs) + sum(d["amount"] for d in open_debits)
+    refund_total = sum(p["amount"] for p in period_pairs) + sum(c["amount"] for c in unmatched_refunds)
+    paired_total = sum(p["amount"] for p in period_pairs)
+
+    return {
+        "from_date": from_date,
+        "to_date": to_date,
+        "kpi": {
+            "debit_count": len(period_pairs) + len(open_debits),
+            "debit_total": debit_total,
+            "refund_count": len(period_pairs) + len(unmatched_refunds),
+            "refund_total": refund_total,
+            "paired_count": len(period_pairs),
+            "paired_total": paired_total,
+            "net_spend_total": debit_total - refund_total,
+            "unmatched_refund_count": len(unmatched_refunds),
+        },
+        "merchants": merchants,
+        "pairs": period_pairs,
+        "open_debits": open_debits,
+        "unmatched_refunds": unmatched_refunds,
     }
