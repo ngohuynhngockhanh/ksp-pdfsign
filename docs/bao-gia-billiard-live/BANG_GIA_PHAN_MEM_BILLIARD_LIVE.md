@@ -1,11 +1,13 @@
 # BẢNG TỔNG HỢP BÁO GIÁ CÁC GÓI PHẦN MỀM BILLIARD LIVE
 
-> **Mã tài liệu:** `BG-BL-MASTER` · **Phiên bản:** `v1.0` · **Ngày cập nhật:** `01/12/2026`  
+> **Mã tài liệu:** `BG-BL-MASTER` · **Phiên bản:** `v1.1` · **Ngày cập nhật:** `01/12/2026`  
 > **Đơn vị sở hữu:** CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT (`INUT JSC`) · MST: `4401053694`  
 > **Trụ sở:** `161 Trường Chinh, Phường Tuy Hòa, Tỉnh Đắk Lắk, Việt Nam` · **Hotline:** `0972 768 491` · **Website:** https://inut.vn/solutions/billiard-live  
 > **Đại lý phân phối ủy quyền (trên hệ thống báo giá):** `16POOL STUDIO` (`https://16pool.vn/`) · Địa chỉ: `TDP 6 An Dương, TP. Hải Phòng` · Hotline: `0888.221.087` · Email: `contact@16pool.vn`  
 > **Mô hình bản quyền:** **Mua đứt trọn đời — KHÔNG thu phí thuê bao hằng tháng.**  
-> **Cập nhật lại PDF sau khi sửa file này:** chạy `/home/ksp/ksp-pdfsign/backend/.venv/bin/python docs/bao-gia-billiard-live/build_pdf.py`
+> **Kho KSP Drive tổng hợp (Báo giá + 6 thư mục con Video & Highlight AI):** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g  
+> **Xem trực tuyến bản Markdown (Shortlink):** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report  
+> **Cập nhật lại PDF & Drive sau khi sửa file này:** chạy `build_pdf.py` rồi `sync_drive.py` trong `docs/bao-gia-billiard-live/`
 
 ---
 
@@ -153,7 +155,7 @@ Toàn bộ số liệu dưới đây tính chính xác theo chuẩn động cơ 
    - Phần mềm: sử dụng bản quyền trọn đời, **không thu phí thuê bao hằng tháng**.
 4. **Kênh xuất báo giá & đại lý ủy quyền:**
    - **Xuất trực tiếp bởi INUT JSC:** Dùng biểu mẫu và đầu mối Công ty Cổ phần Đầu tư và Phát triển Công nghệ iNut (`hotro@mysmarthome.com.vn` / `0972 768 491`).
-   - **Xuất qua Đại lý phân phối ủy quyền (`16POOL STUDIO — 16pool.vn`):** Dùng logo & thông tin đại lý tại Hải Phòng (`0888.221.087`); đơn giá niêm yết đầu ra cho khách giữ đồng nhất với bảng giá chuẩn INUT (`31.090.000 đ` Full Combo 10 bàn; `17.790.000 đ` Chỉ PM 10 bàn). *(Ghi chú: Tỷ lệ hoa hồng / giá sỉ nội bộ cho đại lý đang chờ cập nhật ở Mục 7).*
+   - **Xuất qua Đại lý phân phối ủy quyền (`16POOL STUDIO — 16pool.vn`):** Dùng logo & thông tin đại lý tại Hải Phòng (`0888.221.087`); đơn giá niêm yết đầu ra cho khách giữ đồng nhất với bảng giá chuẩn INUT (`31.090.000 đ` Full Combo 10 bàn; `17.790.000 đ` Chỉ PM 10 bàn). *(Ghi chú: Tỷ lệ hoa hồng / giá sỉ nội bộ cho đại lý đang chờ cập nhật ở Mục 8).*
 5. **Quy trình & tiến độ thanh toán chuẩn:**
    - **Gói Full Combo (Camera + Phần mềm — hỗ trợ trả góp 3–6 tháng):** Chia **5 đợt**: Đợt 1 **`30%`** (khi ký xác nhận & chuẩn bị thiết bị) → Đợt 2 **`25%`** (nghiệm thu lắp đặt camera) → Đợt 3, 4, 5 chia đều phần **`45%` còn lại** (`~15%/tháng` qua 3 kỳ bàn giao & trả góp).
    - **Gói Chỉ Phần mềm hoặc Chỉ Camera:** Chia **2 đợt**: **`50%`** khi đăng ký bản quyền / tạm ứng thiết bị — **`50%`** khi nghiệm thu bàn giao hệ thống ổn định.
@@ -200,19 +202,67 @@ Toàn bộ số liệu dưới đây tính chính xác theo chuẩn động cơ 
 
 ---
 
-## 7. Sổ Theo Dõi Phiên Bản, Hạng Mục Chờ Bổ Sung & Hướng Dẫn Cập Nhật
+## 7. Kho Link Ánh Xạ: KSP Drive, Video Hướng Dẫn & Thư Viện Highlight AI
 
-### 7.1. Lịch sử phiên bản & điều chỉnh chính sách giá (Changelog)
+Toàn bộ báo giá mẫu, video hướng dẫn trên điện thoại, clip Highlight AI thực tế và video quảng cáo Facebook Ads được ánh xạ **zero-copy** (không nhân bản tệp đĩa, giữ nguyên toàn bộ link chia sẻ lẻ đã cấp) vào một cây thư mục KSP Drive duy nhất.
+
+### 7.1. Cây thư mục KSP Drive tổng hợp (`BILLIARD-LIVE-MASTER-HUB`)
+
+- **Link mở toàn bộ Kho KSP Drive (có nút tải ZIP & duyệt 6 thư mục con):** [Mở Kho KSP Drive tổng hợp](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g)
+- **Link đọc nhanh bản Markdown trực tuyến:** [Mở Shortlink Report](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report) · **Tải trọn bộ ZIP:** [Tải ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/download.zip)
+
+| Thư mục trên KSP Drive | Số tệp | Nội dung ánh xạ bên trong | Link Drive lẻ đã cấp trước đây |
+| :--- | :---: | :--- | :--- |
+| **Gốc thư mục (`Folder #24`)** | 2 ghim | `BANG_GIA_PHAN_MEM_BILLIARD_LIVE.pdf` & `BANG_GIA_PHAN_MEM_BILLIARD_LIVE.md` | [Mở Thư mục gốc](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g) |
+| **`01_Bao_Gia_Mau_PDF`** | 4 | Các mẫu Báo giá PDF hiện hành (`#209`, `#210`, `#211`, `#213` — iNut & 16Pool) | Nằm trong Kho tổng hợp |
+| **`02_Video_Huong_Dan_AI_Tren_Dien_Thoai`** | 2 | Video hướng dẫn từng bước trên ĐT (`9:16` · Kokoro TTS · che URL): Magic Arena & NTV | Nằm trong Kho tổng hợp |
+| **`03_Highlight_AI_99_Billiards`** | 6 | Video Marketing 9:16 (`55s`) + 3 clip Highlight (`CS6 Bàn 02`, `CS9 Bàn 03`, `CS11 Bàn 36`) + Ảnh bìa + Caption | [Drive 99 Billiards (#19)](https://ksp-pdf-signer.p2p.inut.io.vn/d/rIiK4ywwkggAO7PWLINaIiipuUeWKamn) |
+| **`04_Highlight_AI_Zone_9_Billiards`** | 5 | 5 clip Highlight AI thực tế đủ bộ Carom 3 Băng (`L4`), Libre (`L6`), Pool 9-Ball (`A1`), Pool 15 Bi (`D1`) | [Drive Zone 9 (#7)](https://ksp-pdf-signer.p2p.inut.io.vn/d/joLTBF5cK-bk7Ryz6YhwEFXLBNo1guB1) |
+| **`05_Highlight_AI_Magic_Arena_Va_NTV`** | 4 | Clip Highlight AI thực tế `16:9` Ngang & `9:16` Dọc tại Magic Arena Đà Nẵng & NTV Billiards | Nằm trong Kho tổng hợp |
+| **`06_Video_Ads_Pro_Kiosk_Va_AI_VAR`** | 4 | Video Facebook Ads (`1:1` & `9:16`), Thumbnail & Ad Copy cho Bảng điểm Pro Kiosk & AI VAR 4.0 | [Drive Video Ads (#15)](https://ksp-pdf-signer.p2p.inut.io.vn/d/Hg-gAM1brsRFGFv2tYovrKITmZTRQQi-) |
+
+### 7.2. Link xem & tải trực tiếp Video Hướng Dẫn & Highlight AI tiêu biểu
+
+| Phân loại | CLB / Nội dung chi tiết | Định dạng | Link xem & tải trực tiếp |
+| :--- | :--- | :---: | :--- |
+| **Hướng dẫn ĐT** | **Magic Arena Đà Nẵng** — Hướng dẫn tạo Clip Bida AI từng bước (Kokoro TTS · che URL) | `9:16` · `#457` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/-ePRe-tspHylv-Gh00RlQz_f) |
+| **Hướng dẫn ĐT** | **NTV Billiards** — Hướng dẫn tạo Clip Bida AI từng bước trên ĐT (Kokoro TTS · che URL) | `9:16` · `#469` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/Fo24Q0bYKHcD876qiK6wpKrY) |
+| **Marketing AI** | **99 Billiards × BilliardLive** — Chơi Là Có Highlight! (8 cơ sở · AI Analytics & CheckVAR) | `9:16` · `#473` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/tIgy8C1hmvSx_ODSLWDsn4V_) |
+| **Highlight AI** | **99 Billiards CS6 (Bàn 02)** — Phá bi `24.2 km/h` · tách 6 · 2 băng · vào 1 bi | `9:16` · `#474` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/lfWkBGMUd69_yvdYfihdjd5r) |
+| **Highlight AI** | **99 Billiards CS9 (Bàn 03)** — Cắt góc `48.2°` · `25.7 km/h` · 3 băng · vào 1 bi | `9:16` · `#475` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/fvJI_NicfFVkEsrLRFBYIYkY) |
+| **Highlight AI** | **99 Billiards CS11 VIP (Bàn 36)** — Cắt băng `9.1 km/h` · 2 băng · vào 1 bi | `9:16` · `#476` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/EDK-xI1uLU2_wxOSKdqsjXa4) |
+| **Highlight AI** | **Magic Arena Đà Nẵng (Bàn C1)** — Full 1 chấm `3p10s` (Phá `22.8 km/h` → dọn bàn) | `16:9` · `#439` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/XRP-kNvdBtbpxpb8NhOHNg) |
+| **Highlight AI** | **Magic Arena Đà Nẵng (Bàn C2)** — Cắt bi `22°` vào lỗ giữa (`31.8s` TikTok/Reels) | `9:16` · `#458` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/sGhvUi5j8UMEloWl-BbcqQR4) |
+| **Highlight AI** | **NTV Billiards (Bàn Lỗ 12)** — Đánh vào 2 bi `11.4 km/h` (Slow-Mo `0.35×` & Mini-Map) | `16:9` · `#471` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/ZY11ftbtP3L1OxbDKrazg4i0) |
+| **Highlight AI** | **NTV Billiards (Bàn Lỗ 2)** — Cú `18.6 km/h` vào lỗ góc trên (`TikTok/Reels`) | `9:16` · `#470` | [Xem / Tải Video](https://ksp-pdf-signer.p2p.inut.io.vn/s/crJdYVid1MnEp3IozEh2MYb1) |
+| **Bộ 5 Clip AI** | **Zone 9 Billiards** — Trọn bộ 5 clip Carom 3C (`13.5 km/h`), Libre, Pool 9/15 Bi (`24.7 km/h`) | Drive `#7` | [Mở Drive Zone 9](https://ksp-pdf-signer.p2p.inut.io.vn/d/joLTBF5cK-bk7Ryz6YhwEFXLBNo1guB1) |
+| **Facebook Ads** | **Pro Kiosk & AI VAR Bida 4.0** — Video Ads `1:1` + `9:16` + Thumbnail + Ad Copy | Drive `#15` | [Mở Drive Video Ads](https://ksp-pdf-signer.p2p.inut.io.vn/d/Hg-gAM1brsRFGFv2tYovrKITmZTRQQi-) |
+
+### 7.3. Link chia sẻ nhanh các mẫu Báo giá PDF hiện hành
+
+| ID KSP | Mẫu báo giá (quy mô chuẩn 10 bàn) | Kênh | Giá trị (chưa VAT) | Link xem & tải PDF |
+| :---: | :--- | :---: | ---: | :--- |
+| **`#209`** | `Bao_gia_Billiards_10_cam_Full_Combo_16pool.pdf` | 16Pool | **31.090.000 đ** | [Xem / Tải PDF](https://ksp-pdf-signer.p2p.inut.io.vn/s/D2g7wSFQOurqGx0dPUH-Ng) |
+| **`#210`** | `Bao_gia_Billiards_10_ban_Phan_Mem_BilliardLive_17790k_16pool.pdf` | 16Pool | **17.790.000 đ** | [Xem / Tải PDF](https://ksp-pdf-signer.p2p.inut.io.vn/s/DjltL8eHROTHOP9eZqCKfg) |
+| **`#213`** | `Bao_gia_Billiards_10_cam_Full_Phan_Mem_BilliardLive.pdf` | iNut | **31.090.000 đ** | [Xem / Tải PDF](https://ksp-pdf-signer.p2p.inut.io.vn/s/hB-IuhUZIeSdxlZIIKNMpw) |
+| **`#211`** | `Bao_gia_BG-BIDA-10BAN-CAM.pdf` (Chỉ Camera · 0 PM) | iNut | **15.075.000 đ** | [Mở trong KSP Drive (`01_Bao_Gia_Mau_PDF`)](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g) |
+
+---
+
+## 8. Sổ Theo Dõi Phiên Bản, Hạng Mục Chờ Bổ Sung & Hướng Dẫn Cập Nhật
+
+### 8.1. Lịch sử phiên bản & điều chỉnh chính sách giá (Changelog)
 
 | Phiên bản | Ngày hiệu lực | Nội dung điều chỉnh | Căn cứ / Nguồn xác nhận |
 | :---: | :---: | :--- | :--- |
+| **`v1.1`** | `01/12/2026` | Tạo cây **KSP Drive tổng hợp** (Thư mục `#24` + 6 thư mục con ánh xạ zero-copy `25` tệp mẫu) và bổ sung đầy đủ **Mục 7** gồm link xem/tải Video Hướng dẫn AI, Highlight AI, Video Ads & Báo giá mẫu | `sync_drive.py` · Kho KSP Drive |
 | **`v1.0`** | `01/12/2026` | Khởi tạo tài liệu tổng hợp duy nhất (`BG-BL-MASTER`) hợp nhất toàn bộ gói phần mềm, bảng tra cứu 4→32 bàn, hợp đồng `iNut Manager Prime v2` KCT và đối chiếu HĐĐT 2024–2026 | Kho hồ sơ KSP + XML HĐĐT + `billiard_pricing.py` |
 | *(Nền tảng `v1.1.2`)* | `11/10/2026` | Chuẩn hóa thời hạn bảo hành thẻ nhớ / bộ nhớ chuyên dụng từ 3 năm về **2 năm** | Commit `3e3ba3c` & Báo giá `#209`, `#210` |
 | *(Nền tảng `v1.1.1`)* | `11/10/2026` | Hỗ trợ xuất báo giá dưới thương hiệu đại lý **16Pool Studio**; **bỏ toàn bộ chiết khấu khi mua lẻ phần mềm** (giữ nguyên giá `17.790.000 đ`) | Commit `7f7eb94` & Báo giá `#210` |
 | *(Nền tảng `v1.1.0`)* | `11/10/2026` | Nâng đơn giá **Model C1 hệ 9–16 cam (chuẩn 10 bàn)** lên **`17.790.000 đ`** (hệ ≤ 8 cam giữ `14.790.000 đ`); bổ sung mẫu Chỉ phần mềm độc lập | Commit `e31aae5` & `d013e6c` |
 | *(Hợp đồng chuỗi)* | `05/10/2026` | Chuẩn hóa gói bản quyền phần mềm **`iNut Manager Prime v2` (KCT)**: `1.000.000 đ / gói bàn (HLS/MP4)` + `01 gói Quản trị biên / cơ sở` | Hợp đồng `05-10-2026/HĐPM-99BILLIARDS` (`#135`) |
 
-### 7.2. Danh sách hạng mục đang theo dõi — chờ chốt bổ sung
+### 8.2. Danh sách hạng mục đang theo dõi — chờ chốt bổ sung
 
 | STT | Tên gói / Chính sách dự kiến bổ sung | Nội dung cần chốt trước khi ban hành | Trạng thái |
 | :---: | :--- | :--- | :--- |
@@ -222,22 +272,23 @@ Toàn bộ số liệu dưới đây tính chính xác theo chuẩn động cơ 
 | 4 | **Bảng chiết khấu Đại lý / Đối tác khu vực** | Chốt mức chiết khấu nhập sỉ (`%`) theo sản lượng cho `16Pool Studio` và các đại lý tỉnh | **Chờ chốt giá** |
 | 5 | **Gói Gia hạn bảo trì phần cứng & hỗ trợ kỹ thuật năm thứ 2+** | Chốt biểu phí trọn gói theo năm ngoài mức lẻ `300.000 đ/lần` hiện hữu | **Chờ chốt giá** |
 
-### 7.3. Mẫu copy-paste bổ sung gói mới & quy trình xuất lại PDF
+### 8.3. Mẫu copy-paste bổ sung gói mới, xuất lại PDF & đồng bộ KSP Drive
 
 Khi có gói phần mềm hoặc mức giá mới cần bổ sung:
 
 1. **Bước 1 — Sửa file Markdown nguồn:** Mở `/home/ksp/ksp-pdfsign/docs/bao-gia-billiard-live/BANG_GIA_PHAN_MEM_BILLIARD_LIVE.md`.
-   - Tăng số **Phiên bản** (`v1.0` → `v1.1`) và **Ngày cập nhật** ở ngay khối trích dẫn đầu trang (footer của PDF sẽ tự lấy theo hai giá trị này).
-   - Thêm dòng mới vào đúng nhóm ở **Mục 1** theo mẫu chuẩn bên dưới và ghi 1 dòng mới lên đầu bảng **Mục 7.1 (Changelog)**:
+   - Tăng số **Phiên bản** (`v1.1` → `v1.2`) và **Ngày cập nhật** ở ngay khối trích dẫn đầu trang (footer của PDF sẽ tự lấy theo hai giá trị này).
+   - Thêm dòng mới vào đúng nhóm ở **Mục 1** theo mẫu chuẩn bên dưới và ghi 1 dòng mới lên đầu bảng **Mục 8.1 (Changelog)**:
 
 ```markdown
 | **Tên gói mới (Mã gói)** | Quy mô (VD: 10 bàn) | **XX.XXX.000 đ** | **XX.XXX.000 đ** | **XX.XXX.000 đ** | Mô tả ngắn điều kiện áp dụng / thuế |
 ```
 
-2. **Bước 2 — Xuất lại file PDF A4 chuẩn:**
+2. **Bước 2 — Xuất lại PDF A4 & đồng bộ lên Kho KSP Drive:**
 
 ```bash
 /home/ksp/ksp-pdfsign/backend/.venv/bin/python /home/ksp/ksp-pdfsign/docs/bao-gia-billiard-live/build_pdf.py
+/home/ksp/ksp-pdfsign/backend/.venv/bin/python /home/ksp/ksp-pdfsign/docs/bao-gia-billiard-live/sync_drive.py
 ```
 
-3. **Bước 3 — Kiểm tra & lưu vết:** Mở xem nhanh `BANG_GIA_PHAN_MEM_BILLIARD_LIVE.pdf` (hoặc đưa lên Kho hồ sơ KSP nếu cần chia sẻ link cho đội kinh doanh) và commit cùng lúc cả file `.md` lẫn `.pdf` để đồng bộ lịch sử.
+3. **Bước 3 — Kiểm tra & lưu vết Git:** Mở link KSP Drive để xác nhận bản `.pdf` và `.md` mới đã cập nhật tại đầu thư mục gốc (link `/d/...` giữ nguyên không đổi), sau đó commit và push các tệp trong `docs/bao-gia-billiard-live/` để lưu lịch sử.

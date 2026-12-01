@@ -333,7 +333,7 @@ def build_html(md_text: str) -> str:
 <style>
   @page {{
     size: A4 portrait;
-    margin: 12mm 10mm 14mm 10mm;
+    margin: 11mm 10mm 13mm 10mm;
     @bottom-left {{
       content: "{footer_left}";
       font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
@@ -368,8 +368,8 @@ def build_html(md_text: str) -> str:
   }}
   body {{
     font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
-    font-size: 8.4pt;
-    line-height: 1.42;
+    font-size: 8.2pt;
+    line-height: 1.38;
     color: #0f172a;
     margin: 0;
     padding: 0;
@@ -440,7 +440,7 @@ def build_html(md_text: str) -> str:
     color: #0369a1;
     border-bottom: 1.4pt solid #0284c7;
     padding-bottom: 2.5pt;
-    margin: 12pt 0 6pt 0;
+    margin: 10pt 0 5pt 0;
     break-after: avoid;
     page-break-after: avoid;
   }}
@@ -448,14 +448,14 @@ def build_html(md_text: str) -> str:
     font-size: 9.2pt;
     font-weight: 700;
     color: #0f172a;
-    margin: 8pt 0 4pt 0;
+    margin: 6.5pt 0 3.5pt 0;
     padding-left: 6pt;
     border-left: 2.5pt solid #0ea5e9;
     break-after: avoid;
     page-break-after: avoid;
   }}
   p {{
-    margin: 3pt 0 5pt 0;
+    margin: 2.5pt 0 4.5pt 0;
   }}
   hr {{
     border: none;
@@ -512,11 +512,11 @@ def build_html(md_text: str) -> str:
   }}
 
   ul, ol {{
-    margin: 3pt 0 6pt 0;
+    margin: 2.5pt 0 5pt 0;
     padding-left: 15pt;
   }}
   li {{
-    margin-bottom: 2.5pt;
+    margin-bottom: 2pt;
   }}
   li > ul {{
     margin-top: 2pt;
@@ -526,7 +526,7 @@ def build_html(md_text: str) -> str:
   table {{
     width: 100%;
     border-collapse: collapse;
-    margin: 4pt 0 7pt 0;
+    margin: 3.5pt 0 6pt 0;
     table-layout: auto;
   }}
   thead {{
@@ -538,7 +538,7 @@ def build_html(md_text: str) -> str:
   }}
   th, td {{
     border: 0.5pt solid #cbd5e1;
-    padding: 3.5pt 4.5pt;
+    padding: 3pt 4pt;
     vertical-align: top;
     font-size: 7.7pt;
     line-height: 1.3;
