@@ -2563,6 +2563,288 @@ export const api = {
       { method: "POST" }
     );
   },
+  async partnerDebtSummary(params?: {
+    ledger_type?: "all" | "ar_131" | "ap_331";
+    from_date?: string;
+    to_date?: string;
+    status?: string;
+    q?: string;
+    hide_bank_fees?: boolean;
+    history_from?: string;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.ledger_type) q.set("ledger_type", params.ledger_type);
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.status && params.status !== "all") q.set("status", params.status);
+    if (params?.q) q.set("q", params.q);
+    if (params?.hide_bank_fees !== undefined) q.set("hide_bank_fees", String(params.hide_bank_fees));
+    if (params?.history_from) q.set("history_from", params.history_from);
+    const qs = q.toString();
+    return req<PartnerDebtSummaryResp>(`/api/partner-debt/summary${qs ? `?${qs}` : ""}`);
+  },
+  async partnerDebtPartners(q = "", refresh = false) {
+    const p = new URLSearchParams();
+    if (q) p.set("q", q);
+    if (refresh) p.set("refresh", "true");
+    const qs = p.toString();
+    return req<{ items: PartnerListItem[]; total: number }>(`/api/partner-debt/partners${qs ? `?${qs}` : ""}`);
+  },
+  async partnerDebtDetail(
+    mst: string,
+    params?: {
+      ledger_type?: "ar_131" | "ap_331";
+      from_date?: string;
+      to_date?: string;
+      hide_bank_fees?: boolean;
+      history_from?: string;
+    },
+  ) {
+    const q = new URLSearchParams();
+    if (params?.ledger_type) q.set("ledger_type", params.ledger_type);
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.hide_bank_fees !== undefined) q.set("hide_bank_fees", String(params.hide_bank_fees));
+    if (params?.history_from) q.set("history_from", params.history_from);
+    const qs = q.toString();
+    return req<PartnerDebtDetailResp>(
+      `/api/partner-debt/partners/${encodeURIComponent(mst)}${qs ? `?${qs}` : ""}`,
+    );
+  },
+  async partnerDebtUpdateProfile(
+    mst: string,
+    body: {
+      short_name?: string;
+      payment_terms_days?: number;
+      credit_limit?: number;
+      note?: string;
+      is_customer?: boolean;
+      is_supplier?: boolean;
+    },
+  ) {
+    return req<PartnerListItem & { note: string }>(`/api/partner-debt/partners/${encodeURIComponent(mst)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  },
+  async partnerDebtCreateAlias(
+    mst: string,
+    body: { alias_type: "account" | "name" | "keyword"; alias_value: string; bank_name?: string; run_rematch?: boolean },
+  ) {
+    return req<{ alias: PartnerBankAliasItem; remap_stats: Record<string, number> | null }>(
+      `/api/partner-debt/partners/${encodeURIComponent(mst)}/aliases`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  },
+  async partnerDebtDeleteAlias(aliasId: number) {
+    return req<{ ok: boolean; remap_stats: Record<string, number> }>(`/api/partner-debt/aliases/${aliasId}`, {
+      method: "DELETE",
+    });
+  },
+  async partnerDebtUpsertOpening(
+    mst: string,
+    body: {
+      ledger_type: "ar_131" | "ap_331";
+      as_of_date: string;
+      opening_debit: number;
+      opening_credit: number;
+      source?: "manual" | "bctc" | "carryover";
+      note?: string;
+      locked?: boolean;
+    },
+  ) {
+    return req<PartnerOpeningBalanceItem>(`/api/partner-debt/partners/${encodeURIComponent(mst)}/opening-balance`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  },
+  async partnerDebtCreateManual(
+    mst: string,
+    body: {
+      ledger_type: "ar_131" | "ap_331";
+      entry_date: string;
+      entry_kind: "cash_receipt" | "cash_payment" | "offset_131_331" | "adjustment_debit" | "adjustment_credit";
+      amount: number;
+      ref_code?: string;
+      description?: string;
+      mirror_other_ledger?: boolean;
+    },
+  ) {
+    return req<DebtManualEntryItem & { mirrored_entry_id?: number | null }>(
+      `/api/partner-debt/partners/${encodeURIComponent(mst)}/manual-entries`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  },
+  async partnerDebtDeleteManual(entryId: number) {
+    return req<{ ok: boolean }>(`/api/partner-debt/manual-entries/${entryId}`, { method: "DELETE" });
+  },
+  async partnerDebtAutoReconcile(
+    mst: string,
+    body?: { ledger_type?: "ar_131" | "ap_331"; from_date?: string; to_date?: string; history_from?: string },
+  ) {
+    return req<{ created_allocations: number }>(
+      `/api/partner-debt/partners/${encodeURIComponent(mst)}/auto-reconcile`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {}),
+      },
+    );
+  },
+  async partnerDebtCreateAllocation(
+    mst: string,
+    body: {
+      ledger_type: "ar_131" | "ap_331";
+      invoice_source: "ihoadon" | "purchase";
+      invoice_id: number;
+      settlement_source: "bank_tx" | "manual_entry";
+      settlement_id: number;
+      allocated_amount: number;
+      note?: string;
+    },
+  ) {
+    return req<DebtAllocationItem>(`/api/partner-debt/partners/${encodeURIComponent(mst)}/allocations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  },
+  async partnerDebtDeleteAllocation(allocId: number) {
+    return req<{ ok: boolean }>(`/api/partner-debt/allocations/${allocId}`, { method: "DELETE" });
+  },
+  async partnerDebtBankStatements() {
+    return req<{ continuity: BankContinuityReport; items: BankStatementItem[] }>("/api/partner-debt/bank-statements");
+  },
+  async partnerDebtImportStatement(file: File) {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<{
+      status: string;
+      statement_id: number;
+      filename: string;
+      balance_verified?: boolean;
+      verify_note?: string;
+      inserted_txs: number;
+      skipped_txs: number;
+    }>("/api/partner-debt/bank-statements/import", { method: "POST", body: fd });
+  },
+  async partnerDebtSyncDrive(years?: string[]) {
+    return req<{
+      ok: boolean;
+      years: string[];
+      files_imported: number;
+      files_duplicate: number;
+      transactions_inserted: number;
+      errors: string[];
+    }>("/api/partner-debt/bank-statements/sync-drive", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(years ? { years } : {}),
+    });
+  },
+  async partnerDebtBankTransactions(params?: {
+    statement_id?: number;
+    category?: string;
+    partner_mst?: string;
+    bank_code?: string;
+    from_date?: string;
+    to_date?: string;
+    q?: string;
+    unmapped_only?: boolean;
+    limit?: number;
+    offset?: number;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.statement_id != null) q.set("statement_id", String(params.statement_id));
+    if (params?.category) q.set("category", params.category);
+    if (params?.partner_mst) q.set("partner_mst", params.partner_mst);
+    if (params?.bank_code) q.set("bank_code", params.bank_code);
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.q) q.set("q", params.q);
+    if (params?.unmapped_only) q.set("unmapped_only", "true");
+    if (params?.limit != null) q.set("limit", String(params.limit));
+    if (params?.offset != null) q.set("offset", String(params.offset));
+    const qs = q.toString();
+    return req<{
+      total: number;
+      limit: number;
+      offset: number;
+      stats_by_category: Record<string, number>;
+      items: BankTransactionItem[];
+    }>(`/api/partner-debt/bank-transactions${qs ? `?${qs}` : ""}`);
+  },
+  async partnerDebtUpdateTransaction(
+    txId: number,
+    body: {
+      category?: string;
+      partner_mst?: string;
+      note?: string;
+      remember_account?: boolean;
+      remember_name?: boolean;
+      lock_manual?: boolean;
+    },
+  ) {
+    return req<{ item: BankTransactionItem; remap_stats: Record<string, number> | null }>(
+      `/api/partner-debt/bank-transactions/${txId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  },
+  async partnerDebtRematch(force_rematch = false) {
+    return req<{ processed: number; mapped: number; non_partner: number; unmapped: number; skipped_manual: number }>(
+      "/api/partner-debt/rematch",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force_rematch }),
+      },
+    );
+  },
+  partnerDebtExportExcelUrl(params?: {
+    mst?: string;
+    ledger_type?: "all" | "ar_131" | "ap_331";
+    from_date?: string;
+    to_date?: string;
+    hide_bank_fees?: boolean;
+    history_from?: string;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.mst) q.set("mst", params.mst);
+    if (params?.ledger_type) q.set("ledger_type", params.ledger_type);
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.hide_bank_fees !== undefined) q.set("hide_bank_fees", String(params.hide_bank_fees));
+    if (params?.history_from) q.set("history_from", params.history_from);
+    const qs = q.toString();
+    return `/api/partner-debt/export-excel${qs ? `?${qs}` : ""}`;
+  },
+  async partnerDebtExportPdf(
+    mst: string,
+    body?: { ledger_type?: "ar_131" | "ap_331"; from_date?: string; to_date?: string; note?: string; history_from?: string },
+  ) {
+    return req<{ document_id: number; doc_id: string; filename: string; customer_id: number | null }>(
+      `/api/partner-debt/partners/${encodeURIComponent(mst)}/export-pdf`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {}),
+      },
+    );
+  },
   async nasSyncAll() {
     return req<{ ok: boolean; synced: number; failed: number }>("/api/nas/sync-all", {
       method: "POST",
@@ -6278,3 +6560,266 @@ export interface DriveNeacVerifyResponse {
   verified_at?: string;
   neac_portal_url?: string;
 }
+
+// =========================================================================
+// Partner Debt Tracking (Theo dõi & Đối chiếu Công nợ đối tác theo MST)
+// =========================================================================
+
+export interface BankContinuityIssue {
+  severity: "info" | "warning" | "danger";
+  code: string;
+  bank_code?: string;
+  account_number?: string;
+  filename?: string;
+  date_from?: string;
+  date_to?: string;
+  message: string;
+}
+
+export interface BankContinuityAccount {
+  bank_code: string;
+  account_number: string;
+  statement_count: number;
+  period_from: string;
+  period_to: string;
+  verified: boolean;
+}
+
+export interface BankContinuityReport {
+  ok: boolean;
+  accounts: BankContinuityAccount[];
+  issues: BankContinuityIssue[];
+}
+
+export interface PartnerDebtAlert {
+  severity: "info" | "warning" | "danger";
+  code: string;
+  title: string;
+  detail: string;
+}
+
+export interface PartnerDebtSummaryItem {
+  mst_norm: string;
+  mst_display: string;
+  name: string;
+  customer_id: number | null;
+  is_customer: boolean;
+  is_supplier: boolean;
+  ledger_type: "ar_131" | "ap_331";
+  from_date: string;
+  to_date: string;
+  anchor_date: string;
+  opening_basis: string;
+  opening_net: number;
+  invoices_total: number;
+  invoice_count: number;
+  gross_paid: number;
+  refunds_total: number;
+  net_paid: number;
+  period_debit: number;
+  period_credit: number;
+  closing_net: number;
+  status: "owing" | "credit" | "settled";
+  alert_count: number;
+  alerts: PartnerDebtAlert[];
+}
+
+export interface PartnerDebtSummaryResp {
+  from_date: string;
+  to_date: string;
+  min_statement_date: string;
+  kpi: {
+    ar_owing_total: number;
+    ar_credit_total: number;
+    ap_owing_total: number;
+    ap_credit_total: number;
+    unmapped_bank_tx_count: number;
+    partner_count: number;
+  };
+  continuity: BankContinuityReport;
+  items: PartnerDebtSummaryItem[];
+}
+
+export interface PartnerListItem {
+  id?: number;
+  mst_norm: string;
+  mst_display: string;
+  name: string;
+  short_name: string;
+  customer_id: number | null;
+  is_customer: boolean;
+  is_supplier: boolean;
+  payment_terms_days: number;
+  credit_limit: number;
+}
+
+export interface PartnerBankAliasItem {
+  id: number;
+  alias_type: "account" | "name" | "keyword";
+  alias_value_norm: string;
+  alias_display: string;
+  bank_name: string;
+  partner_mst_norm?: string;
+  source: string;
+}
+
+export interface PartnerOpeningBalanceItem {
+  id: number;
+  ledger_type: "ar_131" | "ap_331";
+  as_of_date: string;
+  opening_debit: number;
+  opening_credit: number;
+  source: string;
+  note: string;
+  locked: boolean;
+}
+
+export interface DebtManualEntryItem {
+  id: number;
+  ledger_type: "ar_131" | "ap_331";
+  entry_date: string;
+  entry_kind: string;
+  amount: number;
+  ref_code: string;
+  description: string;
+  created_by?: string;
+}
+
+export interface DebtAllocationItem {
+  id: number;
+  invoice_source: "ihoadon" | "purchase";
+  invoice_id: number;
+  settlement_source: "bank_tx" | "manual_entry";
+  settlement_id: number;
+  allocated_amount: number;
+  match_mode: string;
+  note: string;
+}
+
+export interface PartnerDebtLedgerRow {
+  date: string;
+  date_vn: string;
+  kind: string;
+  entry_type_label: string;
+  ref_code: string;
+  description: string;
+  debit: number;
+  credit: number;
+  running_balance: number;
+  source: string;
+  source_id: number;
+  counterparty_account?: string;
+}
+
+export interface PartnerDebtInvoiceReconItem {
+  source: "ihoadon" | "purchase";
+  source_id: number;
+  date: string;
+  ref_code: string;
+  description: string;
+  amount: number;
+  saved_allocated: number;
+  suggested_allocated: number;
+  paid_amount: number;
+  remaining_amount: number;
+  status: "paid" | "partial" | "unpaid";
+  match_kind: string;
+  matched_refs: string[];
+  shortfall_note: string;
+}
+
+export interface PartnerDebtDetailResp {
+  partner: {
+    mst_norm: string;
+    mst_display: string;
+    name: string;
+    short_name: string;
+    customer_id: number | null;
+    address: string;
+    contact: string;
+    email: string;
+    is_customer: boolean;
+    is_supplier: boolean;
+    payment_terms_days: number;
+    credit_limit: number;
+    note: string;
+  };
+  ledger_type: "ar_131" | "ap_331";
+  summary: {
+    from_date: string;
+    to_date: string;
+    anchor_date: string;
+    opening_basis: string;
+    opening_net: number;
+    period_debit: number;
+    period_credit: number;
+    invoices_total: number;
+    invoice_count: number;
+    gross_paid: number;
+    refunds_total: number;
+    net_paid: number;
+    closing_net: number;
+    status: "owing" | "credit" | "settled";
+  };
+  other_ledger_summary: {
+    ledger_type: "ar_131" | "ap_331";
+    closing_net: number;
+    invoices_total: number;
+  };
+  ledger_rows: PartnerDebtLedgerRow[];
+  invoices: PartnerDebtInvoiceReconItem[];
+  alerts: PartnerDebtAlert[];
+  allocations: DebtAllocationItem[];
+  aliases: PartnerBankAliasItem[];
+  seen_bank_accounts: string[];
+  opening_balances: PartnerOpeningBalanceItem[];
+  manual_entries: DebtManualEntryItem[];
+}
+
+export interface BankStatementItem {
+  id: number;
+  bank_code: string;
+  account_number: string;
+  account_name: string;
+  currency: string;
+  period_from: string;
+  period_to: string;
+  opening_balance: number;
+  closing_balance: number;
+  total_debit: number;
+  total_credit: number;
+  tx_count: number;
+  unmapped_count: number;
+  filename: string;
+  source: string;
+  drive_path: string;
+  balance_verified: boolean;
+  verify_note: string;
+  imported_by: string;
+  imported_at: string | null;
+}
+
+export interface BankTransactionItem {
+  id: number;
+  statement_id?: number;
+  bank_code?: string;
+  account_number?: string;
+  txn_date?: string;
+  reference_number?: string;
+  counterparty_bank?: string;
+  counterparty_account?: string;
+  counterparty_name?: string;
+  description?: string;
+  debit_amount?: number;
+  credit_amount?: number;
+  running_balance?: number | null;
+  category: string;
+  partner_mst_norm: string;
+  partner_name?: string;
+  partner_mst_display?: string;
+  mapping_source: string;
+  mapping_confidence: number;
+  mapping_reason: string;
+  note: string;
+}
+

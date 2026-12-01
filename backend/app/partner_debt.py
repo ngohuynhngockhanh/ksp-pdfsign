@@ -1,0 +1,1947 @@
+"""Nghiep vu theo doi va doi chieu cong no doi tac (TK 131 / TK 331) anh xa theo MST."""
+from __future__ import annotations
+
+import io
+import logging
+import re
+import shutil
+import subprocess
+import tempfile
+import unicodedata
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.orm import Session
+from weasyprint import HTML
+
+from . import bank_parser, money, storage
+from .config import Settings
+from .db import (
+    BankStatement,
+    BankTransaction,
+    Customer,
+    DebtAllocation,
+    DebtManualEntry,
+    Document,
+    IhoadonInvoice,
+    InvPurchase,
+    PartnerBankAlias,
+    PartnerOpeningBalance,
+    PartnerProfile,
+)
+
+logger = logging.getLogger(__name__)
+
+INUT_MST = "4401053694"
+TECHCOMBANK_MST = "0100230800"
+_TPL_DIR = Path(__file__).parent / "templates_bbbg"
+
+_PDF_ENV = Environment(
+    loader=FileSystemLoader(str(_TPL_DIR)),
+    autoescape=select_autoescape(["html", "xml"]),
+)
+_PDF_ENV.filters["vnd"] = money.vnd
+
+_LEGAL_STOPWORDS = (
+    "cong ty co phan thuong mai va dich vu",
+    "cong ty co phan thuong mai dich vu",
+    "cong ty co phan dau tu phat trien cong nghe",
+    "cong ty co phan dau tu va phat trien",
+    "cong ty co phan ky thuat tu dong hoa",
+    "cong ty tnhh thuong mai dich vu ky thuat",
+    "cong ty tnhh thuong mai va dich vu",
+    "cong ty tnhh thuong mai dich vu",
+    "cong ty tnhh thuong mai",
+    "cong ty tnhh mot thanh vien",
+    "cong ty tnhh mtv",
+    "cong ty co phan",
+    "cong ty tnhh",
+    "cty co phan",
+    "cty tnhh",
+    "ho kinh doanh",
+    "joint stock company",
+    "company limited",
+    "co ltd",
+    "ctcp dtptcn",
+    "ctcp kt tdh",
+    "ctcp tm dv",
+    "cty tmdv",
+    "ctcp",
+    "tnhh",
+    "tmdv",
+    "cty",
+    "hkd",
+    "jsc",
+    "ltd",
+)
+
+# Alias an toan cao da kiem chung (chi seed neu MST ton tai trong partner_profiles)
+_SAFE_SEED_ALIASES: list[tuple[str, str, str, str]] = [
+    # (alias_type, alias_value_norm, mst_norm, alias_display)
+    ("account", "14021809266869", "2800817718", "14021809266869 (TPC / Tân Thanh Phương)"),
+    ("name", "tpc join stock company", "2800817718", "TPC JOIN STOCK COMPANY ."),
+    ("keyword", "tan thanh phuong", "2800817718", "Tân Thanh Phương"),
+    ("keyword", "ctcp kt tdh iot", "5500649200", "CTCP KT TDH IOT"),
+    ("keyword", "ct iot", "5500649200", "CT IOT"),
+    ("keyword", "tu dong hoa iot", "5500649200", "Tự động hóa IOT"),
+    ("keyword", "cty bao toan", "0314360282", "Cty Bảo Toàn"),
+    ("keyword", "bao toan", "0314360282", "Bảo Toàn"),
+    ("keyword", "merap", "0101400572", "Merap Group"),
+    ("keyword", "pymid", "0313610275", "PYMID"),
+    ("keyword", "kn pickleball", "0319378237", "KN Pickleball"),
+    ("keyword", "viet hung power", "2802975029", "Việt Hùng Power"),
+    ("keyword", "khang linh elv", "4101672446", "Khang Linh ELV"),
+    ("keyword", "fuji vn", "0801211700", "Fuji VN"),
+    ("keyword", "takichi", "0107735021", "Takichi"),
+    ("keyword", "vinaphe", "0111356361", "VinaPHE"),
+    ("keyword", "pksg", "0319373768", "PKSG Sports"),
+    ("keyword", "hoa duoc vn", "0100108945", "Hóa Dược VN"),
+    ("keyword", "hoang duong", "0106457237", "Hoàng Dương"),
+    ("keyword", "xuan cuong", "1402189685", "Xuân Cường"),
+    ("keyword", "dtd", "0111353402", "ĐTĐ / DTD JSC"),
+    ("keyword", "song long", "068088006912", "HKD Song Long"),
+    ("keyword", "zenopcb", "0318774051", "ZenoPCB"),
+    ("keyword", "zeno", "0318774051", "ZenoPCB"),
+    ("keyword", "kadotech", "0109099420", "Kadotech"),
+    ("keyword", "kado", "0109099420", "Kadotech"),
+    ("keyword", "nextstep", "0319148473", "Nextstep"),
+    ("keyword", "giao lo", "0311641951", "Giao Lộ"),
+    ("keyword", "nolulu", "0317735028", "Nolulu"),
+    ("keyword", "tomko", "0108570238", "Tomko"),
+]
+
+_REFUND_KEYWORDS = (
+    "hoan lai so tien",
+    "hoan lai tien thua",
+    "chuyen khoan thua",
+    "tra lai tien thua",
+    "hoan tra tien thua",
+)
+
+
+def normalize_mst(value: str | None) -> str:
+    return "".join(re.findall(r"\d", str(value or "")))
+
+
+def normalize_text(value: str | None) -> str:
+    if not value:
+        return ""
+    s = unicodedata.normalize("NFD", str(value).strip().lower())
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    s = s.replace("đ", "d")
+    s = re.sub(r"[^a-z0-9\s]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def strip_legal_prefix(name_norm: str) -> str:
+    s = normalize_text(name_norm)
+    for prefix in _LEGAL_STOPWORDS:
+        s = re.sub(rf"(?<![a-z0-9]){re.escape(prefix)}(?![a-z0-9])", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _format_date_vn(iso_date: str) -> str:
+    if len(iso_date) >= 10 and iso_date[4] == "-" and iso_date[7] == "-":
+        return f"{iso_date[8:10]}/{iso_date[5:7]}/{iso_date[0:4]}"
+    return iso_date
+
+
+def _word_match(haystack: str, needle: str) -> bool:
+    if not haystack or not needle:
+        return False
+    return re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", haystack) is not None
+
+
+def _is_valid_sale_invoice(row: IhoadonInvoice) -> bool:
+    if not row.buyer_tax_code_norm:
+        return False
+    if row.status != "DA_XUAT":
+        return False
+    if (row.adjustment_type or "").strip() in {"2", "7"}:
+        return False
+    if (row.invoice_date or "").startswith("2024") and str(row.invoice_number) == "15" and row.invoice_series == "C24TPK":
+        return False
+    return True
+
+
+def _is_valid_purchase_invoice(row: InvPurchase) -> bool:
+    if not normalize_mst(row.mst_ban):
+        return False
+    if (row.status or "").lower() == "void":
+        return False
+    if row.dup_of is not None:
+        return False
+    return True
+
+
+def sync_partner_profiles(db: Session) -> dict[str, int]:
+    """Dong bo danh muc PartnerProfile theo MST tu customers, ihoadon_invoices, inv_purchase_invoices."""
+    existing = {p.mst_norm: p for p in db.scalars(select(PartnerProfile))}
+    customers_by_mst: dict[str, Customer] = {}
+    for c in db.scalars(select(Customer).order_by(Customer.id.asc())):
+        m = normalize_mst(c.tax_code)
+        if m and m != INUT_MST and m not in customers_by_mst:
+            customers_by_mst[m] = c
+
+    aggregated: dict[str, dict[str, Any]] = {}
+
+    def _touch(mst_raw: str, name: str, is_cust: bool = False, is_supp: bool = False) -> None:
+        m = normalize_mst(mst_raw)
+        if not m or m == INUT_MST:
+            return
+        entry = aggregated.setdefault(
+            m,
+            {
+                "mst_display": (mst_raw or m).strip(),
+                "name": "",
+                "customer_id": None,
+                "is_customer": False,
+                "is_supplier": False,
+            },
+        )
+        if "-" in str(mst_raw or "") and "-" not in entry["mst_display"]:
+            entry["mst_display"] = str(mst_raw).strip()
+        if is_cust:
+            entry["is_customer"] = True
+        if is_supp:
+            entry["is_supplier"] = True
+        nm = (name or "").strip()
+        if nm and (not entry["name"] or len(nm) > len(entry["name"])):
+            entry["name"] = nm
+
+    for m, c in customers_by_mst.items():
+        _touch(c.tax_code or m, c.name, is_cust=True)
+        aggregated[m]["customer_id"] = c.id
+        aggregated[m]["name"] = c.name.strip() or aggregated[m]["name"]
+
+    for inv in db.scalars(select(IhoadonInvoice)):
+        if _is_valid_sale_invoice(inv):
+            _touch(inv.buyer_tax_code or inv.buyer_tax_code_norm, inv.buyer_name, is_cust=True)
+
+    for pinv in db.scalars(select(InvPurchase)):
+        if _is_valid_purchase_invoice(pinv):
+            _touch(pinv.mst_ban, pinv.ten_ban, is_supp=True)
+
+    created = 0
+    updated = 0
+    for m, info in aggregated.items():
+        prof = existing.get(m)
+        if prof is None:
+            prof = PartnerProfile(
+                mst_norm=m,
+                mst_display=info["mst_display"],
+                name=info["name"] or m,
+                short_name=strip_legal_prefix(info["name"]).upper()[:140],
+                customer_id=info["customer_id"],
+                is_customer=bool(info["is_customer"]),
+                is_supplier=bool(info["is_supplier"]),
+            )
+            db.add(prof)
+            existing[m] = prof
+            created += 1
+        else:
+            changed = False
+            if info["customer_id"] and prof.customer_id != info["customer_id"]:
+                prof.customer_id = info["customer_id"]
+                changed = True
+            if info["is_customer"] and not prof.is_customer:
+                prof.is_customer = True
+                changed = True
+            if info["is_supplier"] and not prof.is_supplier:
+                prof.is_supplier = True
+                changed = True
+            if info["name"] and not prof.name:
+                prof.name = info["name"]
+                changed = True
+            if changed:
+                updated += 1
+
+    db.flush()
+    ensure_seed_aliases(db, set(existing.keys()))
+    db.commit()
+    return {"total": len(existing), "created": created, "updated": updated}
+
+
+def ensure_seed_aliases(db: Session, existing_msts: set[str] | None = None) -> int:
+    if existing_msts is None:
+        existing_msts = set(db.scalars(select(PartnerProfile.mst_norm)))
+    existing_keys = {
+        (a.alias_type, a.alias_value_norm) for a in db.scalars(select(PartnerBankAlias))
+    }
+    added = 0
+    for atype, aval, mst, display in _SAFE_SEED_ALIASES:
+        if mst not in existing_msts:
+            continue
+        key = (atype, aval)
+        if key in existing_keys:
+            continue
+        db.add(
+            PartnerBankAlias(
+                alias_type=atype,
+                alias_value_norm=aval,
+                alias_display=display,
+                partner_mst_norm=mst,
+                source="seed",
+            )
+        )
+        existing_keys.add(key)
+        added += 1
+    if added:
+        db.flush()
+    return added
+
+
+def _classify_non_partner(tx: BankTransaction) -> tuple[str, str] | None:
+    """Tra ve (category, reason) neu la giao dich noi bo/ngan hang/luong/thue phi doi tac."""
+    ref = (tx.reference_number or "").upper()
+    name_norm = normalize_text(tx.counterparty_name)
+    desc_norm = normalize_text(tx.description)
+    combined = f"{name_norm} {desc_norm}".strip()
+
+    if tx.credit_amount == 0 and tx.debit_amount == 0 and (tx.fee_amount > 0 or tx.vat_amount > 0):
+        return "bank_fee", "Phí / VAT ngân hàng"
+    if "thu phi qltk" in combined or "thu phi duy tri dich vu" in combined:
+        return "bank_fee", "Phí quản lý tài khoản ngân hàng"
+    if "tra lai so du" in combined or "interest payment" in combined:
+        return "bank_interest", "Lãi tiền gửi ngân hàng"
+    if (
+        ref.startswith("AZ-")
+        or "tat toan tien gui" in combined
+        or "mo moi tien gui" in combined
+        or "gui tiet kiem" in combined
+        or "tiet kiem online" in combined
+        or "lap du phong" in combined
+        or "lap quy du phong" in combined
+        or "save an toan" in combined
+        or desc_norm.startswith("ok 149011")
+    ):
+        return "term_deposit", "Tiền gửi có kỳ hạn / Quỹ dự phòng"
+    if (
+        "nttq+" in (tx.description or "").lower()
+        or "ntdt+" in (tx.description or "").lower()
+        or "hqdt+" in (tx.description or "").lower()
+        or "kho bac nha nuoc" in combined
+        or "thue co so" in combined
+        or "bao hiem xa hoi" in combined
+        or "bhxh" in combined
+        or "lien doan lao dong" in combined
+    ):
+        return "tax_customs", "Nộp thuế / Hải quan / BHXH / Công đoàn"
+    if "gd credit rev" in combined or "hoan tra lcc" in combined or "hoan tra lenh goc" in combined:
+        return "card_refund", "Hoàn tiền giao dịch thẻ / lệnh gốc"
+    if (
+        ("chuyen khoan luong" in combined or "chuyen khoan tien luong" in combined or "luong thuong" in combined)
+        and "chuyen khoan nham" not in combined
+    ):
+        return "payroll", "Chi lương / Thưởng nhân viên"
+    if (
+        "giam doc nop tien" in combined
+        or "chuyen khoan noi bo" in combined
+        or "tam ung kinh phi" in combined
+        or "hoan tra lai tam ung" in combined
+        or "rut tien tu tai khoan" in combined
+        or "chuyen lai tien luong vi chuyen khoan nham" in combined
+        or "hoan tra giao dich chuyen khoan nham" in combined
+        or ("inut technology development" in name_norm and "payment" not in desc_norm)
+    ):
+        return "internal_transfer", "Giao dịch nội bộ / Giám đốc nộp / Chuyển nhầm"
+    return None
+
+
+def _match_invoice_ref_mst(
+    db: Session, tx: BankTransaction, sale_by_num: dict[str, list[IhoadonInvoice]], purch_by_num: dict[str, list[InvPurchase]]
+) -> tuple[str, str] | None:
+    m = re.search(r"(?:hd|hoa don)\s*(?:so\s*)?0*(\d{1,6})", normalize_text(tx.description))
+    if not m:
+        return None
+    inv_no = str(int(m.group(1)))
+    if tx.credit_amount > 0:
+        cands = sale_by_num.get(inv_no, [])
+        exact_amt = [c for c in cands if int(round(c.total_payment or 0)) == tx.credit_amount and c.buyer_tax_code_norm]
+        if len({c.buyer_tax_code_norm for c in exact_amt}) == 1:
+            return exact_amt[0].buyer_tax_code_norm, f"Khớp số HĐ #{inv_no} & số tiền"
+        # Near date within 60 days and single candidate
+        near = [
+            c for c in cands
+            if c.buyer_tax_code_norm and c.invoice_date and abs((date.fromisoformat(tx.txn_date) - date.fromisoformat(c.invoice_date)).days) <= 60
+        ]
+        if len({c.buyer_tax_code_norm for c in near}) == 1:
+            return near[0].buyer_tax_code_norm, f"Khớp số HĐ #{inv_no} trong 60 ngày"
+    elif tx.debit_amount > 0:
+        cands = purch_by_num.get(inv_no, [])
+        exact_amt = [c for c in cands if int(round(c.tong_tien or 0)) == tx.debit_amount]
+        msts = {normalize_mst(c.mst_ban) for c in exact_amt if normalize_mst(c.mst_ban)}
+        if len(msts) == 1:
+            return next(iter(msts)), f"Khớp số HĐ mua #{inv_no} & số tiền"
+    return None
+
+
+def _resolve_partner_category(tx: BankTransaction, profile: PartnerProfile | None) -> str:
+    desc_norm = normalize_text(tx.description)
+    is_cust = profile.is_customer if profile else False
+    is_supp = profile.is_supplier if profile else False
+    if tx.credit_amount > 0:
+        if is_cust:
+            return "partner_ar"
+        if is_supp:
+            return "partner_refund_in"
+        return "partner_ar"
+    if tx.debit_amount > 0:
+        if is_cust and any(k in desc_norm for k in _REFUND_KEYWORDS):
+            return "partner_refund_out"
+        if is_cust and not is_supp and "hoan" in desc_norm:
+            return "partner_refund_out"
+        return "partner_ap"
+    return "bank_fee"
+
+
+def classify_and_map_transactions(db: Session, force_rematch: bool = False) -> dict[str, int]:
+    """Phan loai va anh xa giao dich ngan hang vao MST doi tac (khong ghi de manual)."""
+    sync_partner_profiles(db)
+    profiles = {p.mst_norm: p for p in db.scalars(select(PartnerProfile))}
+    aliases = list(db.scalars(select(PartnerBankAlias)))
+    acct_aliases = {a.alias_value_norm: a.partner_mst_norm for a in aliases if a.alias_type == "account"}
+    name_aliases = {a.alias_value_norm: a.partner_mst_norm for a in aliases if a.alias_type == "name"}
+    kw_aliases = sorted(
+        [(a.alias_value_norm, a.partner_mst_norm) for a in aliases if a.alias_type == "keyword"],
+        key=lambda x: len(x[0]),
+        reverse=True,
+    )
+
+    # Precompute full normalized name and core name for prefix/fuzzy matching (handles 30-char TCB truncation)
+    profile_norms: list[tuple[str, str, str]] = []
+    for mst, p in profiles.items():
+        full_n = normalize_text(p.name)
+        core_n = strip_legal_prefix(p.name)
+        profile_norms.append((mst, full_n, core_n))
+    profile_norms.sort(key=lambda x: len(x[2]), reverse=True)
+
+    sale_by_num: dict[str, list[IhoadonInvoice]] = {}
+    for s in db.scalars(select(IhoadonInvoice)):
+        if _is_valid_sale_invoice(s) and s.invoice_number:
+            sale_by_num.setdefault(str(int(s.invoice_number)) if s.invoice_number.isdigit() else s.invoice_number.strip(), []).append(s)
+
+    purch_by_num: dict[str, list[InvPurchase]] = {}
+    for p in db.scalars(select(InvPurchase)):
+        if _is_valid_purchase_invoice(p) and p.so_hd:
+            key = str(int(p.so_hd)) if p.so_hd.isdigit() else p.so_hd.strip()
+            purch_by_num.setdefault(key, []).append(p)
+
+    stats = {"processed": 0, "mapped": 0, "non_partner": 0, "unmapped": 0, "skipped_manual": 0}
+    for tx in db.scalars(select(BankTransaction)):
+        if tx.mapping_source == "manual" and not force_rematch:
+            stats["skipped_manual"] += 1
+            continue
+        stats["processed"] += 1
+
+        non_p = _classify_non_partner(tx)
+        if non_p is not None:
+            tx.category, tx.mapping_reason = non_p
+            tx.partner_mst_norm = ""
+            tx.mapping_source = "system_rule"
+            tx.mapping_confidence = 1.0
+            stats["non_partner"] += 1
+            continue
+
+        acct_norm = re.sub(r"\s+", "", tx.counterparty_account or "")
+        cp_name_norm = normalize_text(tx.counterparty_name)
+        desc_norm = normalize_text(tx.description)
+
+        matched_mst = ""
+        src = "unmapped"
+        conf = 0.0
+        reason = ""
+
+        # 1. Exact bank account alias
+        if acct_norm and acct_norm in acct_aliases:
+            matched_mst = acct_aliases[acct_norm]
+            src, conf, reason = "account_alias", 1.0, f"Khớp STK {acct_norm}"
+
+        # 2. Exact counterparty name alias
+        if not matched_mst and cp_name_norm and cp_name_norm in name_aliases:
+            matched_mst = name_aliases[cp_name_norm]
+            src, conf, reason = "name_alias", 0.98, f"Khớp tên TK '{tx.counterparty_name}'"
+
+        # 3. Keyword alias on counterparty_name first (prevents description cross-mention hijack like Zenopcb)
+        if not matched_mst and cp_name_norm:
+            for kw, mst in kw_aliases:
+                if _word_match(cp_name_norm, kw):
+                    matched_mst = mst
+                    src, conf, reason = "name_alias", 0.95, f"Khớp từ khóa tên TK '{kw}'"
+                    break
+
+        # 4. Prefix / core match on counterparty_name (handles 30-char bank truncation)
+        if not matched_mst and len(cp_name_norm) >= 10:
+            prefix_hits = [mst for mst, full_n, _ in profile_norms if full_n.startswith(cp_name_norm)]
+            if len(prefix_hits) == 1:
+                matched_mst = prefix_hits[0]
+                src, conf, reason = "fuzzy", 0.92, "Khớp tiền tố tên đầy đủ đối ứng"
+            elif not prefix_hits:
+                cp_core = strip_legal_prefix(cp_name_norm)
+                if len(cp_core) >= 5:
+                    core_hits = [
+                        mst for mst, _, core_n in profile_norms
+                        if core_n and (_word_match(core_n, cp_core) or _word_match(cp_core, core_n))
+                    ]
+                    if len(core_hits) == 1:
+                        matched_mst = core_hits[0]
+                        src, conf, reason = "fuzzy", 0.88, f"Khớp tên lõi '{cp_core}'"
+
+        # 5. Invoice reference inside description
+        if not matched_mst:
+            inv_hit = _match_invoice_ref_mst(db, tx, sale_by_num, purch_by_num)
+            if inv_hit:
+                matched_mst, reason = inv_hit
+                src, conf = "invoice_ref", 0.94
+
+        # 6. Keyword alias or unique core partner name inside description
+        # Only run when counterparty_name didn't already look like another named company
+        if not matched_mst:
+            for kw, mst in kw_aliases:
+                if _word_match(desc_norm, kw):
+                    matched_mst = mst
+                    src, conf, reason = "name_alias", 0.9, f"Khớp từ khóa diễn giải '{kw}'"
+                    break
+        if not matched_mst and desc_norm:
+            desc_hits = [
+                (mst, core_n)
+                for mst, _, core_n in profile_norms
+                if len(core_n) >= 6 and _word_match(desc_norm, core_n)
+            ]
+            if len({m for m, _ in desc_hits}) == 1:
+                matched_mst, matched_core = desc_hits[0]
+                src, conf, reason = "fuzzy", 0.85, f"Khớp tên '{matched_core}' trong diễn giải"
+
+        if matched_mst:
+            tx.partner_mst_norm = matched_mst
+            tx.category = _resolve_partner_category(tx, profiles.get(matched_mst))
+            tx.mapping_source = src
+            tx.mapping_confidence = conf
+            tx.mapping_reason = reason[:290]
+            stats["mapped"] += 1
+        else:
+            tx.partner_mst_norm = ""
+            tx.category = "unclassified"
+            tx.mapping_source = "unmapped"
+            tx.mapping_confidence = 0.0
+            tx.mapping_reason = ""
+            stats["unmapped"] += 1
+
+    db.commit()
+    return stats
+
+
+def import_statement_bytes(
+    db: Session,
+    content: bytes,
+    filename: str,
+    *,
+    source: str = "upload",
+    drive_path: str = "",
+    imported_by: str = "",
+    run_remap: bool = True,
+) -> dict[str, Any]:
+    parsed = bank_parser.parse_bank_statement(content, filename)
+    existing = db.scalar(select(BankStatement).where(BankStatement.file_sha256 == parsed.file_sha256))
+    if existing is not None:
+        return {
+            "status": "duplicate_file",
+            "statement_id": existing.id,
+            "filename": filename,
+            "inserted_txs": 0,
+            "skipped_txs": len(parsed.transactions),
+        }
+
+    stmt = BankStatement(
+        bank_code=parsed.bank_code,
+        account_number=parsed.account_number,
+        account_name=parsed.account_name,
+        currency=parsed.currency,
+        period_from=parsed.period_from,
+        period_to=parsed.period_to,
+        opening_balance=parsed.opening_balance,
+        closing_balance=parsed.closing_balance,
+        total_debit=parsed.total_debit,
+        total_credit=parsed.total_credit,
+        tx_count=len(parsed.transactions),
+        filename=filename,
+        file_sha256=parsed.file_sha256,
+        source=source,
+        drive_path=drive_path,
+        balance_verified=parsed.balance_verified,
+        verify_note=parsed.verify_note,
+        imported_by=imported_by,
+    )
+    db.add(stmt)
+    db.flush()
+
+    fps = [t.fingerprint_sha256 for t in parsed.transactions]
+    existing_fps: set[str] = set()
+    if fps:
+        for i in range(0, len(fps), 400):
+            chunk = fps[i : i + 400]
+            existing_fps.update(
+                db.scalars(select(BankTransaction.fingerprint_sha256).where(BankTransaction.fingerprint_sha256.in_(chunk)))
+            )
+
+    inserted = 0
+    skipped = 0
+    for t in parsed.transactions:
+        if t.fingerprint_sha256 in existing_fps:
+            skipped += 1
+            continue
+        existing_fps.add(t.fingerprint_sha256)
+        db.add(
+            BankTransaction(
+                statement_id=stmt.id,
+                bank_code=parsed.bank_code,
+                account_number=parsed.account_number,
+                txn_date=t.txn_date,
+                requesting_at=t.requesting_at,
+                reference_number=t.reference_number,
+                counterparty_bank=t.counterparty_bank,
+                counterparty_account=t.counterparty_account,
+                counterparty_name=t.counterparty_name,
+                description=t.description,
+                debit_amount=t.debit_amount,
+                credit_amount=t.credit_amount,
+                fee_amount=t.fee_amount,
+                vat_amount=t.vat_amount,
+                running_balance=t.running_balance,
+                fingerprint_sha256=t.fingerprint_sha256,
+            )
+        )
+        inserted += 1
+
+    db.commit()
+    remap_stats = classify_and_map_transactions(db) if run_remap and inserted > 0 else None
+    return {
+        "status": "imported",
+        "statement_id": stmt.id,
+        "filename": filename,
+        "bank_code": stmt.bank_code,
+        "account_number": stmt.account_number,
+        "period_from": stmt.period_from,
+        "period_to": stmt.period_to,
+        "balance_verified": stmt.balance_verified,
+        "verify_note": stmt.verify_note,
+        "inserted_txs": inserted,
+        "skipped_txs": skipped,
+        "remap_stats": remap_stats,
+    }
+
+
+def _rclone_binary() -> str:
+    local = Path.home() / ".local" / "bin" / "rclone"
+    binary = shutil.which("rclone") or (str(local) if local.is_file() else "")
+    if not binary:
+        raise RuntimeError("Không tìm thấy công cụ rclone trên máy chủ")
+    return binary
+
+
+def _rclone_config_args() -> list[str]:
+    user_cfg = Path.home() / ".config" / "rclone" / "rclone.conf"
+    if user_cfg.is_file():
+        return []
+    ksp_cfg = Path("/home/ksp/.config/rclone/rclone.conf")
+    if ksp_cfg.is_file():
+        return ["--config", str(ksp_cfg)]
+    return []
+
+
+def sync_bank_statements_from_drive(
+    db: Session,
+    settings: Settings,
+    *,
+    years: list[str] | None = None,
+    imported_by: str = "",
+) -> dict[str, Any]:
+    """Dong bo toan bo sao ke Excel/CSV tu Google Drive Ke toan ('Sao Ke Ngan hang/{year}')."""
+    target_years = years or ["2025", "2026"]
+    rclone = _rclone_binary()
+    cfg_args = _rclone_config_args()
+    remote = settings.accountant_drive_remote.rstrip(":") + ":"
+    root_id = settings.accountant_drive_root_folder_id
+    bind_ip = settings.accountant_drive_bind or "0.0.0.0"
+
+    results: list[dict[str, Any]] = []
+    errors: list[str] = []
+    imported_count = 0
+    duplicate_count = 0
+    inserted_txs_total = 0
+
+    with tempfile.TemporaryDirectory(prefix="ksp_sao_ke_") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        for yr in target_years:
+            yr_clean = yr.strip()
+            if not re.fullmatch(r"\d{4}", yr_clean):
+                continue
+            remote_dir = f"{remote}Sao Kê Ngân hàng/{yr_clean}"
+            local_yr = tmp_path / yr_clean
+            local_yr.mkdir(parents=True, exist_ok=True)
+            cmd = [
+                rclone,
+                *cfg_args,
+                "copy",
+                remote_dir,
+                str(local_yr),
+                "--drive-root-folder-id",
+                root_id,
+                "--bind",
+                bind_ip,
+                "--include",
+                "*.xlsx",
+                "--include",
+                "*.xls",
+                "--include",
+                "*.csv",
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            if proc.returncode != 0:
+                errors.append(f"Năm {yr_clean}: {(proc.stderr or proc.stdout).strip()[:300]}")
+                continue
+
+            for file_path in sorted(local_yr.rglob("*")):
+                if not file_path.is_file():
+                    continue
+                if file_path.suffix.lower() not in {".xlsx", ".xls", ".csv"}:
+                    continue
+                rel = str(file_path.relative_to(local_yr))
+                try:
+                    res = import_statement_bytes(
+                        db,
+                        file_path.read_bytes(),
+                        file_path.name,
+                        source="drive",
+                        drive_path=f"Sao Kê Ngân hàng/{yr_clean}/{rel}",
+                        imported_by=imported_by,
+                        run_remap=False,
+                    )
+                    results.append(res)
+                    if res["status"] == "imported":
+                        imported_count += 1
+                        inserted_txs_total += res["inserted_txs"]
+                    else:
+                        duplicate_count += 1
+                except Exception as exc:
+                    errors.append(f"{yr_clean}/{rel}: {exc}")
+
+    remap_stats = classify_and_map_transactions(db)
+    return {
+        "ok": len(errors) == 0,
+        "years": target_years,
+        "files_imported": imported_count,
+        "files_duplicate": duplicate_count,
+        "transactions_inserted": inserted_txs_total,
+        "remap_stats": remap_stats,
+        "files": results,
+        "errors": errors,
+    }
+
+
+def _collect_ledger_events_for_partner(
+    mst_norm: str,
+    ledger_type: str,
+    sale_invs: list[IhoadonInvoice],
+    purchase_invs: list[InvPurchase],
+    bank_txs: list[BankTransaction],
+    manual_entries: list[DebtManualEntry],
+) -> list[dict[str, Any]]:
+    """Chuan hoa moi chung tu cua 1 MST + 1 loai so ve tap su kien (date, debit, credit)."""
+    events: list[dict[str, Any]] = []
+    if ledger_type == "ar_131":
+        for inv in sale_invs:
+            amt = int(round(inv.total_payment or 0))
+            events.append({
+                "date": inv.invoice_date or "",
+                "kind": "invoice_sale",
+                "entry_type_label": "HĐ bán ra",
+                "ref_code": f"{inv.invoice_number}/{inv.invoice_series}",
+                "description": f"Hóa đơn bán ra số {inv.invoice_number} ({inv.invoice_series})",
+                "debit": amt,
+                "credit": 0,
+                "source": "ihoadon",
+                "source_id": inv.id,
+            })
+        for tx in bank_txs:
+            if tx.category == "partner_ar" and tx.credit_amount > 0:
+                events.append({
+                    "date": tx.txn_date,
+                    "kind": "bank_receipt",
+                    "entry_type_label": "CK thu tiền",
+                    "ref_code": tx.reference_number,
+                    "description": tx.description or tx.counterparty_name,
+                    "debit": 0,
+                    "credit": int(tx.credit_amount),
+                    "source": "bank_tx",
+                    "source_id": tx.id,
+                    "counterparty_account": tx.counterparty_account,
+                })
+            elif tx.category == "partner_refund_out" and tx.debit_amount > 0:
+                events.append({
+                    "date": tx.txn_date,
+                    "kind": "bank_refund_out",
+                    "entry_type_label": "Hoàn tiền thừa",
+                    "ref_code": tx.reference_number,
+                    "description": tx.description or "Hoàn trả tiền chuyển thừa",
+                    "debit": int(tx.debit_amount),
+                    "credit": 0,
+                    "source": "bank_tx",
+                    "source_id": tx.id,
+                    "counterparty_account": tx.counterparty_account,
+                })
+        for me in manual_entries:
+            amt = int(me.amount or 0)
+            if me.entry_kind in {"adjustment_debit"}:
+                dr, cr = amt, 0
+            else:
+                dr, cr = 0, amt
+            events.append({
+                "date": me.entry_date,
+                "kind": me.entry_kind,
+                "entry_type_label": _manual_kind_label(me.entry_kind),
+                "ref_code": me.ref_code or f"BT-{me.id}",
+                "description": me.description,
+                "debit": dr,
+                "credit": cr,
+                "source": "manual_entry",
+                "source_id": me.id,
+            })
+    else:  # ap_331
+        for pinv in purchase_invs:
+            amt = int(round(pinv.tong_tien or 0))
+            events.append({
+                "date": pinv.ngay or "",
+                "kind": "invoice_purchase",
+                "entry_type_label": "HĐ mua vào",
+                "ref_code": f"{pinv.so_hd}/{pinv.ky_hieu}",
+                "description": f"Hóa đơn mua vào số {pinv.so_hd} ({pinv.ky_hieu})",
+                "debit": 0,
+                "credit": amt,
+                "source": "purchase",
+                "source_id": pinv.id,
+            })
+        for tx in bank_txs:
+            if tx.category == "partner_ap" and tx.debit_amount > 0:
+                events.append({
+                    "date": tx.txn_date,
+                    "kind": "bank_payment",
+                    "entry_type_label": "CK trả NCC",
+                    "ref_code": tx.reference_number,
+                    "description": tx.description or tx.counterparty_name,
+                    "debit": int(tx.debit_amount),
+                    "credit": 0,
+                    "source": "bank_tx",
+                    "source_id": tx.id,
+                    "counterparty_account": tx.counterparty_account,
+                })
+            elif tx.category == "partner_refund_in" and tx.credit_amount > 0:
+                events.append({
+                    "date": tx.txn_date,
+                    "kind": "bank_refund_in",
+                    "entry_type_label": "NCC hoàn tiền",
+                    "ref_code": tx.reference_number,
+                    "description": tx.description or tx.counterparty_name,
+                    "debit": 0,
+                    "credit": int(tx.credit_amount),
+                    "source": "bank_tx",
+                    "source_id": tx.id,
+                    "counterparty_account": tx.counterparty_account,
+                })
+        for me in manual_entries:
+            amt = int(me.amount or 0)
+            if me.entry_kind in {"adjustment_credit"}:
+                dr, cr = 0, amt
+            else:
+                dr, cr = amt, 0
+            events.append({
+                "date": me.entry_date,
+                "kind": me.entry_kind,
+                "entry_type_label": _manual_kind_label(me.entry_kind),
+                "ref_code": me.ref_code or f"BT-{me.id}",
+                "description": me.description,
+                "debit": dr,
+                "credit": cr,
+                "source": "manual_entry",
+                "source_id": me.id,
+            })
+
+    events.sort(key=lambda e: (e["date"], 0 if "invoice" in e["kind"] else 1, e["source_id"]))
+    return events
+
+
+def _manual_kind_label(kind: str) -> str:
+    return {
+        "cash_receipt": "Thu tiền mặt",
+        "cash_payment": "Chi tiền mặt",
+        "offset_131_331": "Bù trừ 131↔331",
+        "adjustment_debit": "Điều chỉnh Nợ",
+        "adjustment_credit": "Điều chỉnh Có",
+    }.get(kind, kind)
+
+
+def _compute_single_partner_state(
+    mst_norm: str,
+    ledger_type: str,
+    from_date: str,
+    to_date: str,
+    min_stmt_date: str,
+    history_from: str,
+    sale_invs: list[IhoadonInvoice],
+    purchase_invs: list[InvPurchase],
+    bank_txs: list[BankTransaction],
+    manual_entries: list[DebtManualEntry],
+    opening_anchors: list[PartnerOpeningBalance],
+) -> dict[str, Any]:
+    """Tinh toan dong nhat So du dau ky, Phat sinh, So du cuoi ky va Dong thoi gian cho 1 MST."""
+    events = _collect_ledger_events_for_partner(
+        mst_norm, ledger_type, sale_invs, purchase_invs, bank_txs, manual_entries
+    )
+
+    # Determine anchor date & anchor balance
+    effective_from = from_date or (min_stmt_date if history_from != "all" else "")
+    effective_to = to_date or "9999-12-31"
+
+    eligible_anchors = [
+        a for a in opening_anchors
+        if not effective_from or a.as_of_date < effective_from
+    ]
+    anchor = max(eligible_anchors, key=lambda a: a.as_of_date) if eligible_anchors else None
+
+    if anchor is not None:
+        anchor_date = anchor.as_of_date
+        anchor_strict = True
+        anchor_net = (
+            (int(anchor.opening_debit) - int(anchor.opening_credit))
+            if ledger_type == "ar_131"
+            else (int(anchor.opening_credit) - int(anchor.opening_debit))
+        )
+        opening_basis = "locked_anchor"
+    elif history_from == "all":
+        anchor_date = ""
+        anchor_strict = False
+        anchor_net = 0
+        opening_basis = "all_history"
+    elif history_from:
+        anchor_date = history_from
+        anchor_strict = False
+        anchor_net = 0
+        opening_basis = "custom_history_from"
+    elif min_stmt_date:
+        anchor_date = min_stmt_date
+        anchor_strict = False
+        anchor_net = 0
+        opening_basis = "auto_from_statements_start"
+    else:
+        anchor_date = effective_from
+        anchor_strict = False
+        anchor_net = 0
+        opening_basis = "no_statements_yet"
+
+    opening_net = anchor_net
+    in_period_events: list[dict[str, Any]] = []
+    pre_period_invoices = 0
+
+    for ev in events:
+        d = ev["date"]
+        if not d:
+            continue
+        if anchor_date:
+            if anchor_strict and d <= anchor_date:
+                continue
+            if not anchor_strict and d < anchor_date:
+                continue
+        if effective_from and d < effective_from:
+            delta = (ev["debit"] - ev["credit"]) if ledger_type == "ar_131" else (ev["credit"] - ev["debit"])
+            opening_net += delta
+            if "invoice" in ev["kind"]:
+                pre_period_invoices += 1
+        elif d <= effective_to:
+            in_period_events.append(ev)
+
+    running = opening_net
+    ledger_rows: list[dict[str, Any]] = []
+    period_debit = 0
+    period_credit = 0
+    invoices_total = 0
+    invoice_count = 0
+    gross_paid = 0
+    refunds_total = 0
+
+    for ev in in_period_events:
+        period_debit += ev["debit"]
+        period_credit += ev["credit"]
+        if "invoice" in ev["kind"]:
+            invoices_total += ev["debit"] if ledger_type == "ar_131" else ev["credit"]
+            invoice_count += 1
+        elif ev["kind"] in {"bank_receipt", "bank_payment", "cash_receipt", "cash_payment", "offset_131_331"}:
+            gross_paid += ev["credit"] if ledger_type == "ar_131" else ev["debit"]
+        elif ev["kind"] in {"bank_refund_out", "bank_refund_in"}:
+            refunds_total += ev["debit"] if ledger_type == "ar_131" else ev["credit"]
+
+        delta = (ev["debit"] - ev["credit"]) if ledger_type == "ar_131" else (ev["credit"] - ev["debit"])
+        running += delta
+        ledger_rows.append({
+            **ev,
+            "date_vn": _format_date_vn(ev["date"]),
+            "running_balance": running,
+        })
+
+    closing_net = running
+    net_paid = gross_paid - refunds_total
+    if closing_net > 0:
+        debt_status = "owing"
+    elif closing_net < 0:
+        debt_status = "credit"
+    else:
+        debt_status = "settled"
+
+    return {
+        "ledger_type": ledger_type,
+        "from_date": effective_from or min((e["date"] for e in events), default=""),
+        "to_date": to_date or max((e["date"] for e in events), default=""),
+        "anchor_date": anchor_date,
+        "opening_basis": opening_basis,
+        "opening_net": opening_net,
+        "period_debit": period_debit,
+        "period_credit": period_credit,
+        "invoices_total": invoices_total,
+        "invoice_count": invoice_count,
+        "gross_paid": gross_paid,
+        "refunds_total": refunds_total,
+        "net_paid": net_paid,
+        "closing_net": closing_net,
+        "status": debt_status,
+        "pre_period_invoices_count": pre_period_invoices,
+        "ledger_rows": ledger_rows,
+        "all_post_anchor_events": [
+            ev for ev in events
+            if (not anchor_date or (ev["date"] > anchor_date if anchor_strict else ev["date"] >= anchor_date))
+            and ev["date"] <= effective_to
+        ],
+    }
+
+
+def _build_invoice_reconciliation_and_alerts(
+    mst_norm: str,
+    ledger_type: str,
+    state: dict[str, Any],
+    saved_allocs: list[DebtAllocation],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Doi chieu tung hoa don (da luu + tu dong goi y) va sinh canh bao thong minh."""
+    all_events = state["all_post_anchor_events"]
+    inv_events = [e for e in all_events if "invoice" in e["kind"]]
+    pay_events = [
+        e for e in all_events
+        if e["kind"] in {"bank_receipt", "bank_payment", "cash_receipt", "cash_payment", "offset_131_331"}
+    ]
+
+    # Map saved allocations
+    inv_alloc_map: dict[tuple[str, int], int] = {}
+    pay_alloc_map: dict[tuple[str, int], int] = {}
+    for al in saved_allocs:
+        ik = (al.invoice_source, al.invoice_id)
+        sk = (al.settlement_source, al.settlement_id)
+        inv_alloc_map[ik] = inv_alloc_map.get(ik, 0) + int(al.allocated_amount)
+        pay_alloc_map[sk] = pay_alloc_map.get(sk, 0) + int(al.allocated_amount)
+
+    inv_items = [
+        {
+            "source": e["source"],
+            "source_id": e["source_id"],
+            "date": e["date"],
+            "ref_code": e["ref_code"],
+            "description": e["description"],
+            "amount": e["debit"] if ledger_type == "ar_131" else e["credit"],
+            "saved_allocated": inv_alloc_map.get((e["source"], e["source_id"]), 0),
+            "suggested_allocated": 0,
+            "matched_refs": [],
+            "match_kind": "manual" if inv_alloc_map.get((e["source"], e["source_id"]), 0) > 0 else "unmatched",
+            "shortfall_note": "",
+        }
+        for e in inv_events
+    ]
+    pay_items = [
+        {
+            "source": e["source"],
+            "source_id": e["source_id"],
+            "date": e["date"],
+            "ref_code": e["ref_code"],
+            "description": e["description"],
+            "amount": e["credit"] if ledger_type == "ar_131" else e["debit"],
+            "saved_allocated": pay_alloc_map.get((e["source"], e["source_id"]), 0),
+            "suggested_allocated": 0,
+        }
+        for e in pay_events
+    ]
+
+    alerts: list[dict[str, Any]] = []
+    suggested_pairs: list[dict[str, Any]] = []
+
+    def _inv_rem(it: dict[str, Any]) -> int:
+        return max(0, it["amount"] - it["saved_allocated"] - it["suggested_allocated"])
+
+    def _pay_rem(pt: dict[str, Any]) -> int:
+        return max(0, pt["amount"] - pt["saved_allocated"] - pt["suggested_allocated"])
+
+    # Pass 1: exact 1:1 amount match (closest in date within 90 days)
+    for it in inv_items:
+        rem_i = _inv_rem(it)
+        if rem_i <= 0:
+            continue
+        exact_cands = [
+            pt for pt in pay_items
+            if _pay_rem(pt) == rem_i
+        ]
+        if exact_cands:
+            best = min(
+                exact_cands,
+                key=lambda pt: abs((date.fromisoformat(pt["date"]) - date.fromisoformat(it["date"])).days),
+            )
+            it["suggested_allocated"] += rem_i
+            best["suggested_allocated"] += rem_i
+            it["matched_refs"].append(f"{best['ref_code']} ({_format_date_vn(best['date'])})")
+            it["match_kind"] = "exact_1_1"
+            suggested_pairs.append({"inv": it, "pay": best, "amount": rem_i, "mode": "auto_exact"})
+            if best["date"][:7] != it["date"][:7] and best["date"] < it["date"]:
+                alerts.append({
+                    "severity": "info",
+                    "code": "cross_month_prepayment",
+                    "title": f"Đặt cọc / trả trước khác tháng tại HĐ {it['ref_code']}",
+                    "detail": (
+                        f"Thanh toán {money.vnd(rem_i)}đ ngày {_format_date_vn(best['date'])} trước ngày xuất HĐ "
+                        f"{_format_date_vn(it['date'])}. Cần lưu kèm ĐĐH/Hợp đồng ghi rõ điều khoản tạm ứng."
+                    ),
+                })
+
+    # Pass 2: detect near-match / transposed digits (e.g. 29,651,400 vs 29,615,400 = 36,000)
+    for it in inv_items:
+        rem_i = _inv_rem(it)
+        if rem_i <= 0:
+            continue
+        tol = max(100_000, int(rem_i * 0.005))
+        near_cands = [
+            pt for pt in pay_items
+            if _pay_rem(pt) > 0 and 0 < abs(rem_i - _pay_rem(pt)) <= tol
+        ]
+        if near_cands:
+            best = min(near_cands, key=lambda pt: abs(rem_i - _pay_rem(pt)))
+            prem = _pay_rem(best)
+            diff = rem_i - prem
+            is_transposed = sorted(str(rem_i)) == sorted(str(prem))
+            it["suggested_allocated"] += min(rem_i, prem)
+            best["suggested_allocated"] += min(rem_i, prem)
+            it["matched_refs"].append(f"{best['ref_code']} ({_format_date_vn(best['date'])})")
+            it["match_kind"] = "near_mismatch"
+            it["shortfall_note"] = f"Lệch {money.vnd(diff)}đ so với CK {money.vnd(prem)}đ"
+            suggested_pairs.append({"inv": it, "pay": best, "amount": min(rem_i, prem), "mode": "auto_fifo"})
+            alerts.append({
+                "severity": "warning",
+                "code": "transposed_digits" if is_transposed else "near_match_shortfall",
+                "title": (
+                    f"Phát hiện khả năng gõ nhầm đảo số ở HĐ {it['ref_code']}"
+                    if is_transposed
+                    else f"Lệch nhỏ ở HĐ {it['ref_code']}"
+                ),
+                "detail": (
+                    f"HĐ {it['ref_code']} ({_format_date_vn(it['date'])}) giá trị {money.vnd(rem_i)}đ, "
+                    f"giao dịch {best['ref_code']} ({_format_date_vn(best['date'])}) chuyển {money.vnd(prem)}đ "
+                    f"→ chênh lệch {money.vnd(diff)}đ."
+                ),
+            })
+
+    # Pass 3: FIFO allocation for remaining balances (minus refunds out if ar_131)
+    all_refunds_total = sum(
+        (e["debit"] if ledger_type == "ar_131" else e["credit"])
+        for e in all_events
+        if e["kind"] in {"bank_refund_out", "bank_refund_in"}
+    )
+    avail_pay_pool = sum(_pay_rem(pt) for pt in pay_items) - all_refunds_total
+    for it in inv_items:
+        if avail_pay_pool <= 0:
+            break
+        rem_i = _inv_rem(it)
+        if rem_i <= 0:
+            continue
+        take = min(rem_i, avail_pay_pool)
+        it["suggested_allocated"] += take
+        avail_pay_pool -= take
+        if it["match_kind"] == "unmatched":
+            it["match_kind"] = "fifo_full" if _inv_rem(it) == 0 else "fifo_partial"
+
+    # Compute final status per invoice
+    for it in inv_items:
+        total_covered = min(it["amount"], it["saved_allocated"] + it["suggested_allocated"])
+        it["paid_amount"] = total_covered
+        it["remaining_amount"] = max(0, it["amount"] - total_covered)
+        if it["remaining_amount"] == 0:
+            it["status"] = "paid"
+        elif total_covered > 0:
+            it["status"] = "partial"
+        else:
+            it["status"] = "unpaid"
+
+    # High-level alerts
+    if state["pre_period_invoices_count"] > 0 and state["opening_net"] != 0:
+        alerts.append({
+            "severity": "info",
+            "code": "cross_year_carryover",
+            "title": f"Có công nợ đầu kỳ chuyển từ trước { _format_date_vn(state['from_date']) }",
+            "detail": (
+                f"Số dư đầu kỳ là {money.vnd(state['opening_net'])}đ "
+                f"(gồm {state['pre_period_invoices_count']} hóa đơn từ kỳ trước chuyển sang)."
+            ),
+        })
+
+    if ledger_type == "ar_131" and state["closing_net"] <= -10_000_000:
+        alerts.append({
+            "severity": "warning",
+            "code": "unbilled_advance",
+            "title": f"Khách hàng đang trả dư / ứng trước {money.vnd(-state['closing_net'])}đ",
+            "detail": (
+                "Cần rà soát xem khoản dư Có TK 131 là tiền hàng đã giao nhưng chưa xuất hóa đơn "
+                "(phải xuất HĐ kịp kỳ) hay tiền đặt cọc / chuyển thừa cần hoàn trả hoặc cấn trừ."
+            ),
+        })
+    elif ledger_type == "ap_331" and state["closing_net"] <= -10_000_000:
+        alerts.append({
+            "severity": "info",
+            "code": "supplier_prepayment",
+            "title": f"INUT đang đặt cọc / trả trước NCC {money.vnd(-state['closing_net'])}đ",
+            "detail": "Kiểm tra hóa đơn đầu vào từ nhà cung cấp tương ứng với khoản đã chuyển.",
+        })
+
+    return inv_items, alerts, suggested_pairs
+
+
+def _load_ledger_inputs(
+    db: Session,
+    mst_norm: str | None = None,
+    *,
+    hide_bank_fees: bool = True,
+) -> dict[str, Any]:
+    stmts = list(db.scalars(select(BankStatement)))
+    min_stmt_date = min((s.period_from for s in stmts if s.period_from), default="")
+
+    sale_q = select(IhoadonInvoice)
+    purch_q = select(InvPurchase)
+    tx_q = select(BankTransaction).where(BankTransaction.partner_mst_norm != "")
+    manual_q = select(DebtManualEntry)
+    open_q = select(PartnerOpeningBalance)
+    if mst_norm:
+        sale_q = sale_q.where(IhoadonInvoice.buyer_tax_code_norm == mst_norm)
+        purch_q = purch_q.where(
+            func.replace(func.replace(InvPurchase.mst_ban, "-", ""), " ", "") == mst_norm
+        )
+        tx_q = tx_q.where(BankTransaction.partner_mst_norm == mst_norm)
+        manual_q = manual_q.where(DebtManualEntry.partner_mst_norm == mst_norm)
+        open_q = open_q.where(PartnerOpeningBalance.partner_mst_norm == mst_norm)
+
+    sales_by_mst: dict[str, list[IhoadonInvoice]] = {}
+    for inv in db.scalars(sale_q):
+        if _is_valid_sale_invoice(inv):
+            sales_by_mst.setdefault(inv.buyer_tax_code_norm, []).append(inv)
+
+    purch_by_mst: dict[str, list[InvPurchase]] = {}
+    for pinv in db.scalars(purch_q):
+        if not _is_valid_purchase_invoice(pinv):
+            continue
+        pmst = normalize_mst(pinv.mst_ban)
+        if hide_bank_fees and pmst == TECHCOMBANK_MST:
+            continue
+        purch_by_mst.setdefault(pmst, []).append(pinv)
+
+    txs_by_mst_ledger: dict[tuple[str, str], list[BankTransaction]] = {}
+    for tx in db.scalars(tx_q):
+        ltype = "ar_131" if tx.category in {"partner_ar", "partner_refund_out"} else "ap_331"
+        txs_by_mst_ledger.setdefault((tx.partner_mst_norm, ltype), []).append(tx)
+
+    manual_by_mst_ledger: dict[tuple[str, str], list[DebtManualEntry]] = {}
+    for me in db.scalars(manual_q):
+        manual_by_mst_ledger.setdefault((me.partner_mst_norm, me.ledger_type), []).append(me)
+
+    open_by_mst_ledger: dict[tuple[str, str], list[PartnerOpeningBalance]] = {}
+    for ob in db.scalars(open_q):
+        open_by_mst_ledger.setdefault((ob.partner_mst_norm, ob.ledger_type), []).append(ob)
+
+    return {
+        "statements": stmts,
+        "min_stmt_date": min_stmt_date,
+        "sales_by_mst": sales_by_mst,
+        "purch_by_mst": purch_by_mst,
+        "txs_by_mst_ledger": txs_by_mst_ledger,
+        "manual_by_mst_ledger": manual_by_mst_ledger,
+        "open_by_mst_ledger": open_by_mst_ledger,
+    }
+
+
+def compute_partner_summary(
+    db: Session,
+    *,
+    ledger_type: str = "all",
+    from_date: str = "",
+    to_date: str = "",
+    status_filter: str = "all",
+    q: str = "",
+    hide_bank_fees: bool = True,
+    history_from: str = "",
+) -> dict[str, Any]:
+    """Tong hop cong no toan bo doi tac theo MST."""
+    profiles = {p.mst_norm: p for p in db.scalars(select(PartnerProfile))}
+    if not profiles:
+        sync_partner_profiles(db)
+        profiles = {p.mst_norm: p for p in db.scalars(select(PartnerProfile))}
+
+    data = _load_ledger_inputs(db, hide_bank_fees=hide_bank_fees)
+    min_stmt_date = data["min_stmt_date"]
+    if not from_date:
+        from_date = f"{date.today().year}-01-01"
+
+    unmapped_tx_count = db.scalar(
+        select(func.count(BankTransaction.id)).where(
+            BankTransaction.mapping_source == "unmapped",
+            BankTransaction.category == "unclassified",
+        )
+    ) or 0
+
+    all_txs = list(db.scalars(select(BankTransaction)))
+    txs_by_acct: dict[tuple[str, str], list[BankTransaction]] = {}
+    for t in all_txs:
+        txs_by_acct.setdefault((t.bank_code, t.account_number), []).append(t)
+    continuity = bank_parser.check_statements_continuity(data["statements"], txs_by_acct)
+
+    # Collect allocs for quick alert check
+    allocs_by_mst_ledger: dict[tuple[str, str], list[DebtAllocation]] = {}
+    for al in db.scalars(select(DebtAllocation)):
+        allocs_by_mst_ledger.setdefault((al.partner_mst_norm, al.ledger_type), []).append(al)
+
+    target_ledgers = ["ar_131", "ap_331"] if ledger_type == "all" else [ledger_type]
+    items: list[dict[str, Any]] = []
+    q_norm = normalize_text(q)
+
+    kpi = {
+        "ar_owing_total": 0,
+        "ar_credit_total": 0,
+        "ap_owing_total": 0,
+        "ap_credit_total": 0,
+        "unmapped_bank_tx_count": int(unmapped_tx_count),
+        "partner_count": 0,
+    }
+
+    for mst, prof in profiles.items():
+        if hide_bank_fees and mst == TECHCOMBANK_MST and ledger_type != "ar_131":
+            if not data["sales_by_mst"].get(mst):
+                continue
+        if q_norm:
+            hay = f"{mst} {normalize_text(prof.mst_display)} {normalize_text(prof.name)} {normalize_text(prof.short_name)}"
+            if q_norm not in hay:
+                continue
+
+        for lt in target_ledgers:
+            if lt == "ar_131" and not prof.is_customer and not data["txs_by_mst_ledger"].get((mst, "ar_131")) and not data["open_by_mst_ledger"].get((mst, "ar_131")) and not data["manual_by_mst_ledger"].get((mst, "ar_131")):
+                continue
+            if lt == "ap_331" and not prof.is_supplier and not data["txs_by_mst_ledger"].get((mst, "ap_331")) and not data["open_by_mst_ledger"].get((mst, "ap_331")) and not data["manual_by_mst_ledger"].get((mst, "ap_331")):
+                continue
+
+            state = _compute_single_partner_state(
+                mst,
+                lt,
+                from_date,
+                to_date,
+                min_stmt_date,
+                history_from,
+                data["sales_by_mst"].get(mst, []),
+                data["purch_by_mst"].get(mst, []),
+                data["txs_by_mst_ledger"].get((mst, lt), []),
+                data["manual_by_mst_ledger"].get((mst, lt), []),
+                data["open_by_mst_ledger"].get((mst, lt), []),
+            )
+
+            # Skip completely inactive partners across all metrics
+            if (
+                state["opening_net"] == 0
+                and state["period_debit"] == 0
+                and state["period_credit"] == 0
+                and state["closing_net"] == 0
+            ):
+                continue
+
+            _, alerts, _ = _build_invoice_reconciliation_and_alerts(
+                mst, lt, state, allocs_by_mst_ledger.get((mst, lt), [])
+            )
+
+            # Update KPIs across all matching period rows before status_filter
+            if lt == "ar_131":
+                if state["closing_net"] > 0:
+                    kpi["ar_owing_total"] += state["closing_net"]
+                elif state["closing_net"] < 0:
+                    kpi["ar_credit_total"] += -state["closing_net"]
+            else:
+                if state["closing_net"] > 0:
+                    kpi["ap_owing_total"] += state["closing_net"]
+                elif state["closing_net"] < 0:
+                    kpi["ap_credit_total"] += -state["closing_net"]
+
+            if status_filter == "owing" and state["status"] != "owing":
+                continue
+            if status_filter == "credit" and state["status"] != "credit":
+                continue
+            if status_filter == "settled" and state["status"] != "settled":
+                continue
+            if status_filter == "alert" and not any(a["severity"] in {"warning", "danger"} for a in alerts):
+                continue
+
+            items.append({
+                "mst_norm": mst,
+                "mst_display": prof.mst_display or mst,
+                "name": prof.name,
+                "customer_id": prof.customer_id,
+                "is_customer": prof.is_customer,
+                "is_supplier": prof.is_supplier,
+                "ledger_type": lt,
+                "from_date": state["from_date"],
+                "to_date": state["to_date"],
+                "anchor_date": state["anchor_date"],
+                "opening_basis": state["opening_basis"],
+                "opening_net": state["opening_net"],
+                "invoices_total": state["invoices_total"],
+                "invoice_count": state["invoice_count"],
+                "gross_paid": state["gross_paid"],
+                "refunds_total": state["refunds_total"],
+                "net_paid": state["net_paid"],
+                "period_debit": state["period_debit"],
+                "period_credit": state["period_credit"],
+                "closing_net": state["closing_net"],
+                "status": state["status"],
+                "alert_count": len([a for a in alerts if a["severity"] in {"warning", "danger"}]),
+                "alerts": alerts,
+            })
+
+    items.sort(key=lambda x: (abs(x["closing_net"]), x["invoices_total"], x["net_paid"]), reverse=True)
+    kpi["partner_count"] = len({it["mst_norm"] for it in items})
+    return {
+        "from_date": from_date,
+        "to_date": to_date,
+        "min_statement_date": min_stmt_date,
+        "kpi": kpi,
+        "continuity": continuity,
+        "items": items,
+    }
+
+
+def get_partner_detail(
+    db: Session,
+    mst: str,
+    *,
+    ledger_type: str = "ar_131",
+    from_date: str = "",
+    to_date: str = "",
+    hide_bank_fees: bool = False,
+    history_from: str = "",
+) -> dict[str, Any]:
+    mst_norm = normalize_mst(mst)
+    if not mst_norm:
+        raise ValueError("Mã số thuế không hợp lệ")
+    prof = db.scalar(select(PartnerProfile).where(PartnerProfile.mst_norm == mst_norm))
+    if prof is None:
+        sync_partner_profiles(db)
+        prof = db.scalar(select(PartnerProfile).where(PartnerProfile.mst_norm == mst_norm))
+    if prof is None:
+        raise KeyError(f"Không tìm thấy đối tác MST {mst_norm}")
+
+    if not from_date:
+        from_date = f"{date.today().year}-01-01"
+
+    data = _load_ledger_inputs(db, mst_norm=mst_norm, hide_bank_fees=hide_bank_fees)
+    state = _compute_single_partner_state(
+        mst_norm,
+        ledger_type,
+        from_date,
+        to_date,
+        data["min_stmt_date"],
+        history_from,
+        data["sales_by_mst"].get(mst_norm, []),
+        data["purch_by_mst"].get(mst_norm, []),
+        data["txs_by_mst_ledger"].get((mst_norm, ledger_type), []),
+        data["manual_by_mst_ledger"].get((mst_norm, ledger_type), []),
+        data["open_by_mst_ledger"].get((mst_norm, ledger_type), []),
+    )
+    saved_allocs = list(
+        db.scalars(
+            select(DebtAllocation).where(
+                DebtAllocation.partner_mst_norm == mst_norm,
+                DebtAllocation.ledger_type == ledger_type,
+            )
+        )
+    )
+    invoices_recon, alerts, _ = _build_invoice_reconciliation_and_alerts(
+        mst_norm, ledger_type, state, saved_allocs
+    )
+
+    aliases = list(
+        db.scalars(
+            select(PartnerBankAlias)
+            .where(PartnerBankAlias.partner_mst_norm == mst_norm)
+            .order_by(PartnerBankAlias.alias_type.asc(), PartnerBankAlias.id.asc())
+        )
+    )
+    # Also surface distinct bank accounts actually seen in bank_transactions for this MST
+    seen_accounts = sorted(
+        {
+            tx.counterparty_account
+            for tx in db.scalars(
+                select(BankTransaction).where(
+                    BankTransaction.partner_mst_norm == mst_norm,
+                    BankTransaction.counterparty_account != "",
+                )
+            )
+        }
+    )
+
+    cust = db.get(Customer, prof.customer_id) if prof.customer_id else None
+    other_ledger = "ap_331" if ledger_type == "ar_131" else "ar_131"
+    other_state = _compute_single_partner_state(
+        mst_norm,
+        other_ledger,
+        from_date,
+        to_date,
+        data["min_stmt_date"],
+        history_from,
+        data["sales_by_mst"].get(mst_norm, []),
+        data["purch_by_mst"].get(mst_norm, []),
+        data["txs_by_mst_ledger"].get((mst_norm, other_ledger), []),
+        data["manual_by_mst_ledger"].get((mst_norm, other_ledger), []),
+        data["open_by_mst_ledger"].get((mst_norm, other_ledger), []),
+    )
+
+    return {
+        "partner": {
+            "mst_norm": prof.mst_norm,
+            "mst_display": prof.mst_display or prof.mst_norm,
+            "name": prof.name,
+            "short_name": prof.short_name,
+            "customer_id": prof.customer_id,
+            "address": cust.address if cust else "",
+            "contact": cust.contact if cust else "",
+            "email": cust.email if cust else "",
+            "is_customer": prof.is_customer,
+            "is_supplier": prof.is_supplier,
+            "payment_terms_days": prof.payment_terms_days,
+            "credit_limit": prof.credit_limit,
+            "note": prof.note,
+        },
+        "ledger_type": ledger_type,
+        "summary": {
+            "from_date": state["from_date"],
+            "to_date": state["to_date"],
+            "anchor_date": state["anchor_date"],
+            "opening_basis": state["opening_basis"],
+            "opening_net": state["opening_net"],
+            "period_debit": state["period_debit"],
+            "period_credit": state["period_credit"],
+            "invoices_total": state["invoices_total"],
+            "invoice_count": state["invoice_count"],
+            "gross_paid": state["gross_paid"],
+            "refunds_total": state["refunds_total"],
+            "net_paid": state["net_paid"],
+            "closing_net": state["closing_net"],
+            "status": state["status"],
+        },
+        "other_ledger_summary": {
+            "ledger_type": other_ledger,
+            "closing_net": other_state["closing_net"],
+            "invoices_total": other_state["invoices_total"],
+        },
+        "ledger_rows": state["ledger_rows"],
+        "invoices": invoices_recon,
+        "alerts": alerts,
+        "allocations": [
+            {
+                "id": al.id,
+                "invoice_source": al.invoice_source,
+                "invoice_id": al.invoice_id,
+                "settlement_source": al.settlement_source,
+                "settlement_id": al.settlement_id,
+                "allocated_amount": al.allocated_amount,
+                "match_mode": al.match_mode,
+                "note": al.note,
+            }
+            for al in saved_allocs
+        ],
+        "aliases": [
+            {
+                "id": a.id,
+                "alias_type": a.alias_type,
+                "alias_value_norm": a.alias_value_norm,
+                "alias_display": a.alias_display,
+                "bank_name": a.bank_name,
+                "source": a.source,
+            }
+            for a in aliases
+        ],
+        "seen_bank_accounts": seen_accounts,
+        "opening_balances": [
+            {
+                "id": ob.id,
+                "ledger_type": ob.ledger_type,
+                "as_of_date": ob.as_of_date,
+                "opening_debit": ob.opening_debit,
+                "opening_credit": ob.opening_credit,
+                "source": ob.source,
+                "note": ob.note,
+                "locked": ob.locked,
+            }
+            for ob in data["open_by_mst_ledger"].get((mst_norm, ledger_type), [])
+        ],
+        "manual_entries": [
+            {
+                "id": me.id,
+                "ledger_type": me.ledger_type,
+                "entry_date": me.entry_date,
+                "entry_kind": me.entry_kind,
+                "amount": me.amount,
+                "ref_code": me.ref_code,
+                "description": me.description,
+                "created_by": me.created_by,
+            }
+            for me in sorted(
+                data["manual_by_mst_ledger"].get((mst_norm, ledger_type), []),
+                key=lambda x: x.entry_date,
+                reverse=True,
+            )
+        ],
+    }
+
+
+def auto_reconcile_partner(
+    db: Session,
+    mst: str,
+    *,
+    ledger_type: str = "ar_131",
+    from_date: str = "",
+    to_date: str = "",
+    history_from: str = "",
+) -> dict[str, Any]:
+    """Luu cac cap ghep 1:1 va FIFO hop le vao debt_allocations."""
+    mst_norm = normalize_mst(mst)
+    if not from_date:
+        from_date = f"{date.today().year}-01-01"
+    data = _load_ledger_inputs(db, mst_norm=mst_norm, hide_bank_fees=False)
+    state = _compute_single_partner_state(
+        mst_norm,
+        ledger_type,
+        from_date,
+        to_date,
+        data["min_stmt_date"],
+        history_from,
+        data["sales_by_mst"].get(mst_norm, []),
+        data["purch_by_mst"].get(mst_norm, []),
+        data["txs_by_mst_ledger"].get((mst_norm, ledger_type), []),
+        data["manual_by_mst_ledger"].get((mst_norm, ledger_type), []),
+        data["open_by_mst_ledger"].get((mst_norm, ledger_type), []),
+    )
+    saved_allocs = list(
+        db.scalars(
+            select(DebtAllocation).where(
+                DebtAllocation.partner_mst_norm == mst_norm,
+                DebtAllocation.ledger_type == ledger_type,
+            )
+        )
+    )
+    _, _, pairs = _build_invoice_reconciliation_and_alerts(mst_norm, ledger_type, state, saved_allocs)
+    created = 0
+    for p in pairs:
+        if p["amount"] <= 0:
+            continue
+        db.add(
+            DebtAllocation(
+                partner_mst_norm=mst_norm,
+                ledger_type=ledger_type,
+                invoice_source=p["inv"]["source"],
+                invoice_id=p["inv"]["source_id"],
+                settlement_source=p["pay"]["source"],
+                settlement_id=p["pay"]["source_id"],
+                allocated_amount=int(p["amount"]),
+                match_mode=p["mode"],
+                note="Tự động đối chiếu",
+            )
+        )
+        created += 1
+    db.commit()
+    return {"created_allocations": created}
+
+
+def export_debt_excel(
+    db: Session,
+    *,
+    mst: str = "",
+    ledger_type: str = "all",
+    from_date: str = "",
+    to_date: str = "",
+    hide_bank_fees: bool = True,
+    history_from: str = "",
+) -> io.BytesIO:
+    wb = Workbook()
+    ws_sum = wb.active
+    ws_sum.title = "Tong hop Cong no"
+
+    font_title = Font(name="Times New Roman", size=13, bold=True)
+    font_hdr = Font(name="Times New Roman", size=11, bold=True, color="FFFFFF")
+    font_body = Font(name="Times New Roman", size=11)
+    font_bold = Font(name="Times New Roman", size=11, bold=True)
+    fill_hdr = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
+    thin = Side(border_style="thin", color="94A3B8")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    summary = compute_partner_summary(
+        db,
+        ledger_type=ledger_type,
+        from_date=from_date,
+        to_date=to_date,
+        q=mst,
+        hide_bank_fees=hide_bank_fees,
+        history_from=history_from,
+    )
+
+    ws_sum["A1"] = "BẢNG TỔNG HỢP CÔNG NỢ ĐỐI TÁC THEO MÃ SỐ THUẾ — INUT JSC"
+    ws_sum["A1"].font = font_title
+    ws_sum["A2"] = f"Kỳ đối chiếu: {_format_date_vn(summary['from_date'])} đến {_format_date_vn(summary['to_date'] or date.today().isoformat())}"
+    ws_sum["A2"].font = font_body
+
+    headers = [
+        "STT",
+        "Mã số thuế",
+        "Tên đối tác",
+        "Loại sổ",
+        "Dư đầu kỳ (VNĐ)",
+        "Hóa đơn phát sinh (VNĐ)",
+        "Thanh toán ròng (VNĐ)",
+        "Dư cuối kỳ (VNĐ)",
+        "Trạng thái",
+    ]
+    for col_i, h in enumerate(headers, 1):
+        cell = ws_sum.cell(4, col_i, h)
+        cell.font = font_hdr
+        cell.fill = fill_hdr
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = border
+
+    status_labels = {
+        ("ar_131", "owing"): "Khách còn nợ INUT",
+        ("ar_131", "credit"): "Khách trả dư / Ứng trước",
+        ("ar_131", "settled"): "Đã tất toán",
+        ("ap_331", "owing"): "INUT còn nợ NCC",
+        ("ap_331", "credit"): "INUT trả trước NCC",
+        ("ap_331", "settled"): "Đã tất toán",
+    }
+
+    for idx, it in enumerate(summary["items"], 1):
+        r = 4 + idx
+        vals = [
+            idx,
+            it["mst_display"],
+            it["name"],
+            "TK 131 (Phải thu)" if it["ledger_type"] == "ar_131" else "TK 331 (Phải trả)",
+            it["opening_net"],
+            it["invoices_total"],
+            it["net_paid"],
+            it["closing_net"],
+            status_labels.get((it["ledger_type"], it["status"]), it["status"]),
+        ]
+        for ci, v in enumerate(vals, 1):
+            c = ws_sum.cell(r, ci, v)
+            c.font = font_body
+            c.border = border
+            if ci in {5, 6, 7, 8}:
+                c.number_format = "#,##0"
+                c.alignment = Alignment(horizontal="right")
+            elif ci == 1:
+                c.alignment = Alignment(horizontal="center")
+
+    widths = [6, 16, 44, 18, 18, 20, 20, 20, 24]
+    for ci, w in enumerate(widths, 1):
+        ws_sum.column_dimensions[get_column_letter(ci)].width = w
+
+    if mst:
+        lt = "ar_131" if ledger_type == "all" else ledger_type
+        detail = get_partner_detail(
+            db, mst, ledger_type=lt, from_date=from_date, to_date=to_date, history_from=history_from
+        )
+        ws_det = wb.create_sheet("So chi tiet")
+        ws_det["A1"] = f"SỔ CHI TIẾT CÔNG NỢ: {detail['partner']['name']} (MST: {detail['partner']['mst_display']})"
+        ws_det["A1"].font = font_title
+        ws_det["A2"] = f"Dư đầu kỳ: {detail['summary']['opening_net']:,}đ | Dư cuối kỳ: {detail['summary']['closing_net']:,}đ"
+        ws_det["A2"].font = font_bold
+
+        d_headers = ["Ngày", "Loại", "Số CT / Bút toán", "Diễn giải", "Phát sinh Nợ", "Phát sinh Có", "Lũy kế"]
+        for ci, h in enumerate(d_headers, 1):
+            c = ws_det.cell(4, ci, h)
+            c.font = font_hdr
+            c.fill = fill_hdr
+            c.alignment = Alignment(horizontal="center")
+            c.border = border
+
+        for idx, row in enumerate(detail["ledger_rows"], 1):
+            rr = 4 + idx
+            vals = [
+                row["date_vn"],
+                row["entry_type_label"],
+                row["ref_code"],
+                row["description"],
+                row["debit"],
+                row["credit"],
+                row["running_balance"],
+            ]
+            for ci, v in enumerate(vals, 1):
+                c = ws_det.cell(rr, ci, v)
+                c.font = font_body
+                c.border = border
+                if ci in {5, 6, 7}:
+                    c.number_format = "#,##0"
+                    c.alignment = Alignment(horizontal="right")
+
+        for ci, w in enumerate([13, 16, 20, 50, 18, 18, 18], 1):
+            ws_det.column_dimensions[get_column_letter(ci)].width = w
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return buf
+
+
+def export_debt_pdf(
+    db: Session,
+    settings: Settings,
+    mst: str,
+    *,
+    ledger_type: str = "ar_131",
+    from_date: str = "",
+    to_date: str = "",
+    note: str = "",
+    history_from: str = "",
+) -> dict[str, Any]:
+    """Ket xuat Bien ban Doi chieu Cong no PDF, luu vao kho Document de ky so ngay."""
+    from .bbbg import _logo_data_uri, default_ben_a
+
+    detail = get_partner_detail(
+        db,
+        mst,
+        ledger_type=ledger_type,
+        from_date=from_date,
+        to_date=to_date,
+        history_from=history_from,
+    )
+    s = detail["summary"]
+    partner = detail["partner"]
+    closing_net = int(s["closing_net"])
+    closing_abs = abs(closing_net)
+
+    if ledger_type == "ar_131":
+        account_code = "131"
+        account_label = "Phải thu của khách hàng"
+        debit_label = "Phát sinh tăng phải thu (HĐ bán ra & hoàn tiền thừa)"
+        credit_label = "Phát sinh giảm phải thu (Thanh toán / Thu tiền)"
+        if s["opening_net"] > 0:
+            opening_label = "Bên B còn nợ Bên A"
+        elif s["opening_net"] < 0:
+            opening_label = "Bên B ứng trước / trả dư Bên A"
+        else:
+            opening_label = "Số dư bằng 0"
+        if closing_net > 0:
+            closing_label = "Bên B còn phải thanh toán cho Bên A"
+            conclusion = "Bên B còn nợ Bên A"
+        elif closing_net < 0:
+            closing_label = "Bên A đang nhận dư / Bên B ứng trước"
+            conclusion = "Bên A đang thu dư / Bên B ứng trước Bên A"
+        else:
+            closing_label = "Hai bên đã tất toán hết công nợ"
+            conclusion = "hai bên không còn dư nợ, số dư bằng"
+    else:
+        account_code = "331"
+        account_label = "Phải trả người bán"
+        debit_label = "Phát sinh giảm phải trả (Bên A đã thanh toán)"
+        credit_label = "Phát sinh tăng phải trả (HĐ mua hàng hóa / dịch vụ)"
+        opening_label = "Bên A còn nợ Bên B" if s["opening_net"] > 0 else ("Bên A trả trước Bên B" if s["opening_net"] < 0 else "Số dư bằng 0")
+        if closing_net > 0:
+            closing_label = "Bên A còn phải trả cho Bên B"
+            conclusion = "Bên A còn nợ Bên B"
+        elif closing_net < 0:
+            closing_label = "Bên A đang trả trước / đặt cọc cho Bên B"
+            conclusion = "Bên A đang trả trước / đặt cọc cho Bên B"
+        else:
+            closing_label = "Hai bên đã tất toán hết công nợ"
+            conclusion = "hai bên không còn dư nợ, số dư bằng"
+
+    basis_labels = {
+        "locked_anchor": f"chốt sổ tại {_format_date_vn(s['anchor_date'])}",
+        "auto_from_statements_start": f"lũy kế từ sao kê {_format_date_vn(s['anchor_date'])}",
+        "all_history": "toàn bộ lịch sử",
+        "custom_history_from": f"từ {_format_date_vn(s['anchor_date'])}",
+        "no_statements_yet": "chưa nạp sao kê",
+    }
+
+    today = date.today()
+    eff_to = to_date or today.isoformat()
+    ctx = {
+        "ben_a": default_ben_a(settings),
+        "partner": partner,
+        "noi_lap": settings.default_location or "Đắk Lắk",
+        "ngay": {"day": today.day, "month": today.month, "year": today.year},
+        "account_code": account_code,
+        "account_label": account_label,
+        "from_date_vn": _format_date_vn(s["from_date"]),
+        "to_date_vn": _format_date_vn(eff_to),
+        "note": note.strip(),
+        "logo_data_uri": _logo_data_uri(settings),
+        "ledger_rows": detail["ledger_rows"],
+        "summary": {
+            "opening_net": s["opening_net"],
+            "opening_label": opening_label,
+            "opening_basis_label": basis_labels.get(s["opening_basis"], s["opening_basis"]),
+            "period_debit": s["period_debit"],
+            "period_credit": s["period_credit"],
+            "debit_label": debit_label,
+            "credit_label": credit_label,
+            "debit_sub": f"Gồm {s['invoice_count']} HĐ" if ledger_type == "ar_131" else "Chuyển khoản & bù trừ",
+            "credit_sub": "Chuyển khoản ngân hàng & bù trừ" if ledger_type == "ar_131" else f"Gồm {s['invoice_count']} HĐ",
+            "closing_net": closing_net,
+            "closing_abs": closing_abs,
+            "closing_label": closing_label,
+            "conclusion_sentence": conclusion,
+            "closing_words": money.so_tien_bang_chu(closing_abs),
+        },
+    }
+
+    html = _PDF_ENV.get_template("doi_chieu_cong_no.html").render(**ctx)
+    pdf_bytes = HTML(string=html).write_pdf()
+    doc_id = storage.save_upload(pdf_bytes, ".pdf")
+    slug = re.sub(r"[^a-z0-9]+", "-", normalize_text(partner["name"]))[:48].strip("-") or partner["mst_norm"]
+    filename = f"bien-ban-doi-chieu-cong-no-{slug}-{eff_to}.pdf"
+
+    doc = Document(
+        doc_id=doc_id,
+        filename=filename,
+        doc_type="doi_chieu_cong_no",
+        customer_id=partner["customer_id"],
+        signed=False,
+        note=f"Biên bản đối chiếu công nợ TK {account_code} · MST {partner['mst_display']} · Kỳ {ctx['from_date_vn']}–{ctx['to_date_vn']} · Dư cuối: {money.vnd(closing_net)}đ",
+        source_system="partner_debt",
+        source_external_id=f"{partner['mst_norm']}:{ledger_type}:{s['from_date']}:{eff_to}",
+        source_synced_at=datetime.now(timezone.utc),
+    )
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+
+    return {
+        "document_id": doc.id,
+        "doc_id": doc.doc_id,
+        "filename": doc.filename,
+        "customer_id": doc.customer_id,
+    }

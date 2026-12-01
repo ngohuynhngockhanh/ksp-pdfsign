@@ -84,6 +84,7 @@ from . import (
 )
 from .customs_drive_api import router as customs_drive_router
 from .pymid_api import router as pymid_router
+from .partner_debt_api import router as partner_debt_router
 from .auth import (
     COOKIE_NAME,
     CurrentUser,
@@ -203,6 +204,7 @@ app.include_router(web_ads_router)
 app.include_router(drive_router)
 app.include_router(ci_preview_router)
 app.include_router(brother_print_router)
+app.include_router(partner_debt_router)
 
 
 

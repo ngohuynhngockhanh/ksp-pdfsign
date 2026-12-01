@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -1991,6 +1992,175 @@ class FolderAccessLog(Base):
     fingerprint_hash: Mapped[str] = mapped_column(String(64), default="")
     notified: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+
+
+class PartnerProfile(Base):
+    """Ho so doi tac hop nhat theo Ma so thue chuan hoa (131 + 331)."""
+
+    __tablename__ = "partner_profiles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mst_norm: Mapped[str] = mapped_column(String(30), unique=True, index=True)
+    mst_display: Mapped[str] = mapped_column(String(30), default="")
+    name: Mapped[str] = mapped_column(String(300), default="")
+    short_name: Mapped[str] = mapped_column(String(150), default="")
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    is_customer: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_supplier: Mapped[bool] = mapped_column(Boolean, default=False)
+    payment_terms_days: Mapped[int] = mapped_column(Integer, default=0)
+    credit_limit: Mapped[int] = mapped_column(BigInteger, default=0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+    customer: Mapped["Customer | None"] = relationship()
+
+
+class PartnerBankAlias(Base):
+    """Anh xa tu hoc STK / ten ngan hang / tu khoa -> Ma so thue doi tac."""
+
+    __tablename__ = "partner_bank_aliases"
+    __table_args__ = (
+        UniqueConstraint("alias_type", "alias_value_norm", name="uq_partner_bank_alias"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    alias_type: Mapped[str] = mapped_column(String(20), index=True)  # account|name|keyword
+    alias_value_norm: Mapped[str] = mapped_column(String(300), index=True)
+    alias_display: Mapped[str] = mapped_column(String(300), default="")
+    bank_name: Mapped[str] = mapped_column(String(120), default="")
+    partner_mst_norm: Mapped[str] = mapped_column(String(30), index=True)
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # manual|auto|seed
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class BankStatement(Base):
+    """Tep sao ke ngan hang da nap va ket qua kiem tra mach so du."""
+
+    __tablename__ = "bank_statements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bank_code: Mapped[str] = mapped_column(String(20), default="TCB", index=True)  # TCB|VCB|OTHER
+    account_number: Mapped[str] = mapped_column(String(50), default="", index=True)
+    account_name: Mapped[str] = mapped_column(String(200), default="")
+    currency: Mapped[str] = mapped_column(String(10), default="VND")
+    period_from: Mapped[str] = mapped_column(String(10), default="", index=True)
+    period_to: Mapped[str] = mapped_column(String(10), default="", index=True)
+    opening_balance: Mapped[int] = mapped_column(BigInteger, default=0)
+    closing_balance: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_debit: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_credit: Mapped[int] = mapped_column(BigInteger, default=0)
+    tx_count: Mapped[int] = mapped_column(Integer, default=0)
+    filename: Mapped[str] = mapped_column(String(300), default="")
+    file_sha256: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    source: Mapped[str] = mapped_column(String(20), default="upload")  # upload|drive
+    drive_path: Mapped[str] = mapped_column(String(500), default="")
+    balance_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    verify_note: Mapped[str] = mapped_column(String(500), default="")
+    imported_by: Mapped[str] = mapped_column(String(100), default="")
+    imported_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+    transactions: Mapped[list["BankTransaction"]] = relationship(
+        back_populates="statement", cascade="all, delete-orphan"
+    )
+
+
+class BankTransaction(Base):
+    """So giao dich ngan hang bat bien + anh xa phan loai & MST doi tac."""
+
+    __tablename__ = "bank_transactions"
+    __table_args__ = (
+        Index("ix_bank_tx_mst_date", "partner_mst_norm", "txn_date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    statement_id: Mapped[int] = mapped_column(
+        ForeignKey("bank_statements.id", ondelete="CASCADE"), index=True
+    )
+    bank_code: Mapped[str] = mapped_column(String(20), default="TCB")
+    account_number: Mapped[str] = mapped_column(String(50), default="", index=True)
+    txn_date: Mapped[str] = mapped_column(String(10), default="", index=True)
+    requesting_at: Mapped[str] = mapped_column(String(40), default="")
+    reference_number: Mapped[str] = mapped_column(String(100), default="", index=True)
+    counterparty_bank: Mapped[str] = mapped_column(String(150), default="")
+    counterparty_account: Mapped[str] = mapped_column(String(80), default="", index=True)
+    counterparty_name: Mapped[str] = mapped_column(String(300), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    debit_amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    credit_amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    fee_amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    vat_amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    running_balance: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    fingerprint_sha256: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    category: Mapped[str] = mapped_column(String(30), default="unclassified", index=True)
+    partner_mst_norm: Mapped[str] = mapped_column(String(30), default="", index=True)
+    mapping_source: Mapped[str] = mapped_column(String(30), default="unmapped")
+    mapping_confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    mapping_reason: Mapped[str] = mapped_column(String(300), default="")
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+    statement: Mapped["BankStatement"] = relationship(back_populates="transactions")
+
+
+class PartnerOpeningBalance(Base):
+    """Chot so du dau ky cong no theo MST + loai so (131/331) tai moc ngay."""
+
+    __tablename__ = "partner_opening_balances"
+    __table_args__ = (
+        UniqueConstraint("partner_mst_norm", "ledger_type", "as_of_date", name="uq_partner_opening"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    partner_mst_norm: Mapped[str] = mapped_column(String(30), index=True)
+    ledger_type: Mapped[str] = mapped_column(String(16), index=True)  # ar_131|ap_331
+    as_of_date: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD
+    opening_debit: Mapped[int] = mapped_column(BigInteger, default=0)
+    opening_credit: Mapped[int] = mapped_column(BigInteger, default=0)
+    source: Mapped[str] = mapped_column(String(20), default="manual")  # manual|bctc|carryover
+    note: Mapped[str] = mapped_column(String(500), default="")
+    locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_by: Mapped[str] = mapped_column(String(100), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class DebtManualEntry(Base):
+    """But toan ngoai sao ke: thu/chi tien mat, bu tru 131<->331, dieu chinh."""
+
+    __tablename__ = "debt_manual_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    partner_mst_norm: Mapped[str] = mapped_column(String(30), index=True)
+    ledger_type: Mapped[str] = mapped_column(String(16), index=True)  # ar_131|ap_331
+    entry_date: Mapped[str] = mapped_column(String(10), index=True)
+    entry_kind: Mapped[str] = mapped_column(String(30), index=True)
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    ref_code: Mapped[str] = mapped_column(String(100), default="")
+    description: Mapped[str] = mapped_column(String(500), default="")
+    doc_id: Mapped[str] = mapped_column(String(64), default="")
+    created_by: Mapped[str] = mapped_column(String(100), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class DebtAllocation(Base):
+    """Ghep chi tiet hoa don <-> giao dich thanh toan theo MST."""
+
+    __tablename__ = "debt_allocations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    partner_mst_norm: Mapped[str] = mapped_column(String(30), index=True)
+    ledger_type: Mapped[str] = mapped_column(String(16), index=True)
+    invoice_source: Mapped[str] = mapped_column(String(20))  # ihoadon|purchase
+    invoice_id: Mapped[int] = mapped_column(Integer, index=True)
+    settlement_source: Mapped[str] = mapped_column(String(20))  # bank_tx|manual_entry
+    settlement_id: Mapped[int] = mapped_column(Integer, index=True)
+    allocated_amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    match_mode: Mapped[str] = mapped_column(String(20), default="manual")  # auto_exact|auto_fifo|manual
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 _engine = None

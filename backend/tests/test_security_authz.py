@@ -263,6 +263,8 @@ ADMIN_ONLY_ENDPOINTS = [
     ("GET", "/api/payroll/employees", None),
     ("GET", "/api/tax/session", None),
     ("GET", "/api/tax-defense/overview", None),
+    ("GET", "/api/partner-debt/summary", None),
+    ("GET", "/api/partner-debt/bank-statements", None),
     ("GET", "/api/nas/status", None),
     ("GET", "/api/settings", None),
     ("GET", "/api/audit", None),

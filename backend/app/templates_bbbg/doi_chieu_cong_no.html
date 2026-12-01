@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 12mm 15mm 14mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "DejaVu Serif", "Times New Roman", serif;
+    font-size: 11px; color: #111; line-height: 1.45;
+    position: relative;
+  }
+  .watermark {
+    position: fixed; top: 45%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 55%; opacity: 0.06; z-index: -1;
+  }
+  .top-header {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    border-bottom: 2px solid #1e6fd9; padding-bottom: 8px; margin-bottom: 10px;
+  }
+  .brand-col { display: flex; align-items: center; gap: 10px; width: 60%; }
+  .brand-col img.logo { width: 54px; height: 54px; object-fit: contain; }
+  .brand-col .info { font-size: 10px; line-height: 1.4; }
+  .brand-col .info .name { font-weight: bold; font-size: 11px; text-transform: uppercase; color: #0f172a; }
+  .motto-col { width: 40%; text-align: center; font-size: 10.5px; line-height: 1.4; }
+  .motto-col .chxh { font-weight: bold; text-transform: uppercase; }
+  .motto-col .dl { font-weight: bold; border-bottom: 1px solid #111; display: inline-block; padding-bottom: 2px; margin-bottom: 3px; }
+  .place { text-align: right; font-style: italic; font-size: 10.5px; margin: 4px 0 6px; }
+  h1 { text-align: center; font-size: 16px; letter-spacing: 0.4px; margin: 4px 0 2px; text-transform: uppercase; }
+  .subtitle { text-align: center; font-size: 11px; font-weight: bold; margin-bottom: 8px; color: #1e293b; }
+  .parties { display: flex; gap: 14px; margin-bottom: 8px; }
+  .party-box {
+    flex: 1; border: 1px solid #cbd5e1; border-radius: 4px;
+    padding: 6px 9px; font-size: 10.5px; background: #f8fafc;
+  }
+  .party-box .ptitle { font-weight: bold; text-transform: uppercase; color: #0f172a; border-bottom: 1px solid #e2e8f0; padding-bottom: 2px; margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 7px 0; }
+  th, td { border: 1px solid #334155; padding: 4px 6px; font-size: 10px; vertical-align: top; }
+  th { background: #e2e8f0; font-weight: bold; text-align: center; }
+  td.c { text-align: center; }
+  td.r { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.summary-hi td { font-weight: bold; background: #f1f5f9; font-size: 10.5px; }
+  .note-box {
+    border: 1px solid #0f172a; padding: 7px 10px; margin: 8px 0;
+    font-size: 10.5px; background: #fff;
+  }
+  .section-title { font-weight: bold; font-size: 11.5px; margin: 9px 0 4px; color: #0f172a; }
+  .signs { display: flex; justify-content: space-between; margin-top: 14px; text-align: center; page-break-inside: avoid; }
+  .signs .col { width: 46%; }
+  .signs .role { font-weight: bold; text-transform: uppercase; font-size: 11px; }
+  .signs .hint { font-style: italic; font-size: 10px; color: #475569; }
+  .signs .space { height: 68px; }
+  .signs .name { font-weight: bold; font-size: 11px; }
+</style>
+</head>
+<body>
+  {% if logo_data_uri %}<img class="watermark" src="{{ logo_data_uri }}">{% endif %}
+
+  <div class="top-header">
+    <div class="brand-col">
+      {% if logo_data_uri %}<img class="logo" src="{{ logo_data_uri }}">{% endif %}
+      <div class="info">
+        <div class="name">{{ ben_a.company }}</div>
+        <div>Địa chỉ: {{ ben_a.address }}</div>
+        <div>MST: <b>{{ ben_a.mst }}</b> · ĐT: {{ ben_a.phone }}</div>
+      </div>
+    </div>
+    <div class="motto-col">
+      <div class="chxh">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+      <div class="dl">Độc lập - Tự do - Hạnh phúc</div>
+      <div class="place">{{ noi_lap }}, ngày {{ "%02d"|format(ngay.day) }} tháng {{ "%02d"|format(ngay.month) }} năm {{ ngay.year }}</div>
+    </div>
+  </div>
+
+  <h1>BIÊN BẢN ĐỐI CHIẾU CÔNG NỢ</h1>
+  <div class="subtitle">
+    Tài khoản {{ account_code }} ({{ account_label }}) · Kỳ đối chiếu: {{ from_date_vn }} đến {{ to_date_vn }}
+  </div>
+
+  <div class="parties">
+    <div class="party-box">
+      <div class="ptitle">BÊN A (Đơn vị lập đối chiếu)</div>
+      <div><b>{{ ben_a.company }}</b></div>
+      <div>Mã số thuế: <b>{{ ben_a.mst }}</b></div>
+      <div>Địa chỉ: {{ ben_a.address }}</div>
+      <div>Đại diện: {{ ben_a.rep }} ({{ ben_a.title }})</div>
+    </div>
+    <div class="party-box">
+      <div class="ptitle">BÊN B (Đối tác đối chiếu)</div>
+      <div><b>{{ partner.name }}</b></div>
+      <div>Mã số thuế: <b>{{ partner.mst_display }}</b></div>
+      {% if partner.address %}<div>Địa chỉ: {{ partner.address }}</div>{% endif %}
+      {% if partner.contact %}<div>Liên hệ: {{ partner.contact }}</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="section-title">I. Bảng tổng hợp số liệu công nợ trong kỳ ({{ from_date_vn }} – {{ to_date_vn }})</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:6%">STT</th>
+        <th>Chỉ tiêu đối chiếu</th>
+        <th style="width:24%">Số tiền (VNĐ)</th>
+        <th style="width:28%">Diễn giải</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="c">1</td>
+        <td>Số dư đầu kỳ (tại ngày {{ from_date_vn }})</td>
+        <td class="r">{{ summary.opening_net|vnd }} đ</td>
+        <td>{{ summary.opening_label }}</td>
+      </tr>
+      <tr>
+        <td class="c">2</td>
+        <td>{{ summary.debit_label }}</td>
+        <td class="r">{{ summary.period_debit|vnd }} đ</td>
+        <td>{{ summary.debit_sub }}</td>
+      </tr>
+      <tr>
+        <td class="c">3</td>
+        <td>{{ summary.credit_label }}</td>
+        <td class="r">{{ summary.period_credit|vnd }} đ</td>
+        <td>{{ summary.credit_sub }}</td>
+      </tr>
+      <tr class="summary-hi">
+        <td class="c">4</td>
+        <td>Số dư cuối kỳ (tại ngày {{ to_date_vn }})</td>
+        <td class="r">{{ summary.closing_abs|vnd }} đ</td>
+        <td><b>{{ summary.closing_label }}</b></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="note-box">
+    <b>Kết luận đối chiếu:</b> Tính đến hết ngày <b>{{ to_date_vn }}</b>, {{ summary.conclusion_sentence }} số tiền là <b>{{ summary.closing_abs|vnd }} đồng</b>
+    (<i>Bằng chữ: {{ summary.closing_words }}</i>).
+    {% if note %}<br><b>Ghi chú bổ sung:</b> {{ note }}{% endif %}
+  </div>
+
+  <div class="section-title">II. Chi tiết phát sinh hóa đơn &amp; thanh toán trong kỳ ({{ ledger_rows|length }} bút toán)</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:11%">Ngày</th>
+        <th style="width:12%">Loại</th>
+        <th style="width:16%">Số CT / Bút toán</th>
+        <th>Nội dung diễn giải</th>
+        <th style="width:14%">Phát sinh Nợ</th>
+        <th style="width:14%">Phát sinh Có</th>
+        <th style="width:15%">Lũy kế</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr class="summary-hi">
+        <td class="c">{{ from_date_vn }}</td>
+        <td class="c">ĐẦU KỲ</td>
+        <td class="c">—</td>
+        <td>Số dư đầu kỳ chuyển sang ({{ summary.opening_basis_label }})</td>
+        <td class="r">—</td>
+        <td class="r">—</td>
+        <td class="r">{{ summary.opening_net|vnd }} đ</td>
+      </tr>
+      {% for row in ledger_rows %}
+      <tr>
+        <td class="c">{{ row.date_vn }}</td>
+        <td class="c">{{ row.entry_type_label }}</td>
+        <td>{{ row.ref_code }}</td>
+        <td>{{ row.description }}</td>
+        <td class="r">{% if row.debit %}{{ row.debit|vnd }}{% else %}—{% endif %}</td>
+        <td class="r">{% if row.credit %}{{ row.credit|vnd }}{% else %}—{% endif %}</td>
+        <td class="r">{{ row.running_balance|vnd }} đ</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="signs">
+    <div class="col">
+      <div class="role">ĐẠI DIỆN BÊN A</div>
+      <div class="hint">(Ký số hoặc ký, ghi rõ họ tên và đóng dấu)</div>
+      <div class="space"></div>
+      <div class="name">{{ ben_a.rep }}</div>
+    </div>
+    <div class="col">
+      <div class="role">ĐẠI DIỆN BÊN B</div>
+      <div class="hint">(Xác nhận số liệu, ký và đóng dấu)</div>
+      <div class="space"></div>
+      <div class="name">{{ partner.name }}</div>
+    </div>
+  </div>
+</body>
+</html>

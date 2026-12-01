@@ -129,6 +129,8 @@ const definitions = [
   ['tax_review', 'Read or prepare/execute tax-review upload, inspect, and delete operations.', 'write', 'prepare_execute', 'tax'],
   ['tax_reports', 'Read or prepare/execute tax report generation, lock, export, and comparison.', 'high_risk', 'prepare_execute', 'tax'],
   ['ihoadon', 'Read iHOADON dashboards/drafts or prepare/execute sync and delivery operations.', 'high_risk', 'prepare_execute', 'finance'],
+  ['partner_debt_summary', 'Read partner debt summary across customers and suppliers mapped by tax code (TK 131 / TK 331).', 'read', 'read', 'finance'],
+  ['partner_debt_ledger', 'Read detailed debt ledger, invoice reconciliation, alerts, and bank aliases for a partner by tax code (MST).', 'read', 'read', 'finance'],
   ['payroll', 'Read or prepare/execute payroll employee, period, import, review, lock, payment, and Drive operations.', 'high_risk', 'prepare_execute', 'payroll'],
   ['email_sync', 'Read email-sync settings/runs or prepare/execute test and sync operations.', 'write', 'prepare_execute', 'integrations'],
 
@@ -180,7 +182,7 @@ export const routeCoverage = {
   signing: ['upload', 'certs', 'sign', 'verify', 'share'],
   bidding: ['search', 'tenders', 'bookmarks', 'watchlist', 'contractors', 'won-packages', 'playbook', 'attachments', 'competitors'],
   inventory: ['warehouses', 'items', 'stock', 'purchase', 'sale', 'issues', 'productions', 'recipes', 'customs'],
-  tax_finance: ['tax', 'tax-review', 'tax-reports', 'ihoadon', 'payroll', 'email-sync'],
+  tax_finance: ['tax', 'tax-review', 'tax-reports', 'ihoadon', 'partner-debt', 'payroll', 'email-sync'],
   integrations: ['telegram', 'facebook', 'customs-drive', 'nas', 'spx', 'spx_print_by_label', 'clabel_ble_print', 'pymid'],
   knowledge: ['training', 'ai', 'standards', 'standards-tqc', 'operations'],
 }

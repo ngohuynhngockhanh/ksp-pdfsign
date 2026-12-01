@@ -127,6 +127,8 @@ const READ_ROUTES = {
   tax_review: ({ args }) => ['/api/tax/review', args.filters || {}],
   tax_reports: ({ args }) => ['/api/tax/reports', args.filters || {}],
   ihoadon: ({ args }) => [args.filters?.resource === 'drafts' ? '/api/inv/ihoadon/drafts' : '/api/inv/ihoadon/dashboard', args.filters || {}],
+  partner_debt_summary: ({ args }) => ['/api/partner-debt/summary', args.filters || {}],
+  partner_debt_ledger: ({ args }) => [`/api/partner-debt/partners/${segment(args.id || args.query)}`, args.filters || {}],
   payroll: ({ args }) => [resolveAllowlisted(PAYROLL_READ_ROUTES, args.filters?.resource, 'employees', 'payroll'), args.filters || {}],
   email_sync: () => ['/api/inv/email-sync/runs'],
   telegram: () => ['/api/telegram/status'],

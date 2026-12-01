@@ -11,6 +11,8 @@ test('catalog exposes the complete typed KSP surface without duplicate names', (
   assert.ok(toolNames.includes('bidding_search'))
   assert.ok(toolNames.includes('inventory_stock'))
   assert.ok(toolNames.includes('tax_sync'))
+  assert.ok(toolNames.includes('partner_debt_summary'))
+  assert.ok(toolNames.includes('partner_debt_ledger'))
   assert.ok(toolNames.includes('spx'))
   assert.ok(toolNames.includes('standards_tqc_status'))
   assert.ok(toolNames.includes('standards_tqc_search'))

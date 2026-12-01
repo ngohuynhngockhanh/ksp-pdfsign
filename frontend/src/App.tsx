@@ -76,6 +76,7 @@ const StandardsConformity = lazyPage(
   "StandardsConformity",
 );
 const TaxDefense = lazyPage(() => import("./pages/TaxDefense"), "TaxDefense");
+const PartnerDebt = lazyPage(() => import("./pages/PartnerDebt"), "PartnerDebt");
 const Trademarks = lazyPage(() => import("./pages/Trademarks"), "Trademarks");
 const PieceworkContracts = lazyPage(
   () => import("./pages/PieceworkContracts"),
@@ -117,6 +118,7 @@ type Tab =
   | "thuesync"
   | "thuebct"
   | "taxdefense"
+  | "congno"
   | "documents"
   | "drive"
   | "customers"
@@ -156,6 +158,7 @@ const ROUTES: Record<Tab, string> = {
   thuesync: "/dong-bo-thue",
   thuebct: "/review-to-khai",
   taxdefense: "/giai-trinh-thue",
+  congno: "/cong-no-doi-tac",
   documents: "/ho-so",
   drive: "/drive",
   customers: "/khach-hang",
@@ -187,6 +190,7 @@ const PATH_TO_TAB: Record<string, Tab> = {
   "/shipping-spx": "shippingspx",
   "/spx": "shippingspx",
   "/giai-trinh-thue": "taxdefense",
+  "/cong-no-doi-tac": "congno",
   "/trademarks": "trademarks",
   "/nhan-hieu": "trademarks",
   "/ads-leads": "webads",
@@ -201,6 +205,7 @@ function resolveTab(pathname: string): Tab | null {
   if (pathname.startsWith("/training")) return "training";
   if (pathname.startsWith("/pymid-coop")) return "pymidcoop";
   if (pathname.startsWith("/giai-trinh-thue")) return "taxdefense";
+  if (pathname.startsWith("/cong-no-doi-tac")) return "congno";
   if (pathname.startsWith("/ads-leads") || pathname.startsWith("/web-ads") || pathname.startsWith("/lead-website")) return "webads";
   if (pathname.startsWith("/drive")) return "drive";
   return PATH_TO_TAB[pathname] || null;
@@ -249,6 +254,7 @@ const TAB_ICONS: Record<Tab, IconName> = {
   thuesync: "refresh",
   thuebct: "file-spreadsheet",
   taxdefense: "scale",
+  congno: "banknote",
   govradar: "radio",
   nhaphang: "download",
   banra: "upload",
@@ -295,6 +301,7 @@ const ROUTE_KEYWORDS: Partial<Record<Tab, string[]>> = {
   thuesync: ["dong bo hoa don thue", "gdt", "thue", "tax sync"],
   thuebct: ["review to khai", "bao cao thue", "tax review"],
   taxdefense: ["giai trinh thue", "quyet toan", "tax defense"],
+  congno: ["cong no", "doi tac", "mst", "131", "331", "sao ke", "partner debt", "tan thanh phuong"],
   documents: ["kho ho so", "tai lieu", "pdf", "documents"],
   drive: ["drive", "thu muc", "chia se", "ho so du an", "nghiem thu"],
   customers: ["khach hang", "doi tac", "customers"],
@@ -349,6 +356,7 @@ function AppShell() {
   const [highlightDocPk, setHighlightDocPk] = useState<number | null>(null);
   const [quotePrefill, setQuotePrefill] = useState<WebAdsDraftQuote | null>(null);
   const [fromLeadId, setFromLeadId] = useState<number | null>(null);
+  const [openDebtMst, setOpenDebtMst] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [navFilter, setNavFilter] = useState("");
@@ -450,7 +458,7 @@ function AppShell() {
           ? ([
               "home", "sign", "bbbg", "quote", "contract", "tonkho", "nhaphang", "thuesync", "thuebct", "tokhai", "banra", "hoadonnhap", "xuatkho", "sanxuat", "congthuc",
               "documents", "drive", "customers", "nas", "audit", "settings", "payroll", "khoan", "verify", "training", "messenger", "telegram",
-              "pymidcoop", "shippingspx", "bidding", "standards", "taxdefense", "trademarks", "doctracking", "govradar", "webads",
+              "pymidcoop", "shippingspx", "bidding", "standards", "taxdefense", "congno", "trademarks", "doctracking", "govradar", "webads",
             ] as Tab[])
           : isPymidStaff
             ? (["pymidcoop"] as Tab[])
@@ -488,6 +496,8 @@ function AppShell() {
           if (hdPk > 0) setOpenPurchaseId(hdPk);
           const leadPk = initial === "quote" ? Number(routeParams.get("fromLead")) : 0;
           if (leadPk > 0) setFromLeadId(leadPk);
+          const debtMst = initial === "congno" ? (routeParams.get("mst") || "").trim() : "";
+          if (debtMst) setOpenDebtMst(debtMst);
           const initialSearch =
             verifyPk > 0
               ? `?doc=${verifyPk}`
@@ -495,6 +505,8 @@ function AppShell() {
                 ? `?hd=${hdPk}`
                 : initial === "quote" && leadPk > 0
                   ? `?fromLead=${leadPk}`
+                  : initial === "congno" && debtMst
+                    ? `?mst=${encodeURIComponent(debtMst)}`
                   : initial === "nas" && routeParams.get("path")
                     ? `?path=${encodeURIComponent(routeParams.get("path") || "")}`
                     : "";
@@ -517,6 +529,9 @@ function AppShell() {
         } else if (t === "quote") {
           const leadPk = Number(sp.get("fromLead"));
           setFromLeadId(leadPk > 0 ? leadPk : null);
+        } else if (t === "congno") {
+          const m = (sp.get("mst") || "").trim();
+          setOpenDebtMst(m || null);
         }
       }
     };
@@ -551,6 +566,7 @@ function AppShell() {
           ["thuesync", "Đồng bộ thuế"],
           ["thuebct", "Review tờ khai"],
           ["taxdefense", "Giải trình thuế (2022-2025)"],
+          ["congno", "Công nợ đối tác (MST)"],
           ["govradar", "Radar Công văn & Thuế CS7"],
           ["nhaphang", "Hóa đơn mua"],
           ["banra", "Hóa đơn bán"],
@@ -1027,6 +1043,22 @@ function AppShell() {
             {tab === "thuesync" && isAdmin && <TaxSync />}
             {tab === "thuebct" && isAdmin && <TaxReview />}
             {tab === "taxdefense" && isAdmin && <TaxDefense />}
+            {tab === "congno" && isAdmin && (
+              <PartnerDebt
+                initialMst={openDebtMst}
+                onClearInitialMst={() => setOpenDebtMst(null)}
+                onSignDocument={(doc) => {
+                  setPreSign({
+                    docId: doc.doc_id,
+                    filename: doc.filename,
+                    docType: "doi_chieu_cong_no",
+                    customerId: doc.customer_id,
+                    existingDocumentId: doc.document_id,
+                  });
+                  navigate("sign");
+                }}
+              />
+            )}
             {tab === "documents" && isAdmin && (
               <Documents
                 onVerify={goVerify}
@@ -1046,7 +1078,14 @@ function AppShell() {
               />
             )}
             {tab === "drive" && isAdmin && <DriveWorkspace />}
-            {tab === "customers" && isAdmin && <Customers />}
+            {tab === "customers" && isAdmin && (
+              <Customers
+                onOpenDebt={(mst) => {
+                  setOpenDebtMst(mst);
+                  navigate("congno", false, `?mst=${encodeURIComponent(mst)}`);
+                }}
+              />
+            )}
             {tab === "nas" && isAdmin && <NasBrowser />}
             {tab === "audit" && isAdmin && <AuditLog />}
             {tab === "settings" && isAdmin && (

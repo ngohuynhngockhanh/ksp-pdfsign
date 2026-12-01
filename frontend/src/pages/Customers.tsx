@@ -24,7 +24,7 @@ import {
 } from "../components/ui";
 import { copyText, defaultPassword, slugUsername } from "../util";
 
-export function Customers() {
+export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void } = {}) {
   const toast = useToast();
   const askConfirm = useConfirm();
 
@@ -324,6 +324,16 @@ export function Customers() {
                         </td>
                         <td className="col-act">
                           <div className="ui-row-end">
+                            {onOpenDebt && c.tax_code && (
+                              <AppButton
+                                variant="secondary"
+                                size="sm"
+                                leftIcon="banknote"
+                                onClick={() => onOpenDebt(c.tax_code)}
+                              >
+                                Công nợ
+                              </AppButton>
+                            )}
                             <AppButton
                               variant="primary"
                               size="sm"
@@ -403,6 +413,16 @@ export function Customers() {
                       </div>
                     )}
                     <MobileCardActions>
+                      {onOpenDebt && c.tax_code && (
+                        <AppButton
+                          variant="secondary"
+                          size="sm"
+                          leftIcon="banknote"
+                          onClick={() => onOpenDebt(c.tax_code)}
+                        >
+                          Công nợ
+                        </AppButton>
+                      )}
                       <AppButton
                         variant="primary"
                         size="sm"
