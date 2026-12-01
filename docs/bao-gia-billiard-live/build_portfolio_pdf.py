@@ -92,7 +92,6 @@ def build_portfolio_html(portfolio_url: str) -> str:
 
     esc_url = html.escape(portfolio_url)
     zip_url = esc_url.replace("/d/", "/api/public/drive/") + "/download.zip"
-    report_url = esc_url + "/report"
 
     return f"""<!DOCTYPE html>
 <html lang="vi">
@@ -845,7 +844,7 @@ def build_portfolio_html(portfolio_url: str) -> str:
         </td>
         <td>
           <div class="demo-links-title">Trải nghiệm thực tế chất lượng quay &amp; hiệu ứng AI trước khi quyết định:</div>
-          <div class="demo-subline">Kho Drive chính thức: <a href="{esc_url}">{esc_url}</a> · <a href="{report_url}">Xem bản web nhanh</a></div>
+          <div class="demo-subline">Kho Drive chính thức: <a href="{esc_url}">{esc_url}</a></div>
           <table class="demo-mini-table">
             <tr>
               <td style="width: 26%;"><strong>Hướng dẫn trên ĐT</strong></td>

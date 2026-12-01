@@ -5,7 +5,7 @@
 > **Trụ sở:** `161 Trường Chinh, Phường Tuy Hòa, Tỉnh Đắk Lắk, Việt Nam` · **Hotline:** `0972 768 491` · **Website:** https://inut.vn/solutions/billiard-live  
 > **Đại lý phân phối ủy quyền (trên hệ thống báo giá):** `16POOL STUDIO` (`https://16pool.vn/`) · Địa chỉ: `TDP 6 An Dương, TP. Hải Phòng` · Hotline: `0888.221.087` · Email: `contact@16pool.vn`  
 > **Mô hình bản quyền:** **Mua đứt trọn đời — KHÔNG thu phí thuê bao hằng tháng.**  
-> **Kho KSP Drive gửi khách (Portfolio + 6 thư mục Báo giá & Video Demo):** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g ([Bản web `/report`](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report))  
+> **Kho KSP Drive gửi khách (Portfolio PDF + 6 thư mục Video Demo):** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g ([Tải ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/download.zip))  
 > **Phạm vi lưu trữ:** File tổng hợp `BG-BL-MASTER` này **chỉ lưu nội bộ trong Git repo** (`docs/bao-gia-billiard-live/`), **KHÔNG tải lên KSP Drive công khai**.
 
 ---
@@ -208,15 +208,14 @@ Toàn bộ báo giá mẫu, video hướng dẫn trên điện thoại, clip Hig
 
 ### 7.1. Cây thư mục KSP Drive tổng hợp (`BILLIARD-LIVE-MASTER-HUB`)
 
-- **Link mở toàn bộ Kho KSP Drive gửi khách (có nút tải ZIP & duyệt 6 thư mục con):** [Mở Kho KSP Drive (#24)](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g)
-- **Link đọc nhanh Portfolio Markdown gửi khách:** [Mở Shortlink Report](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report) · **Tải ZIP:** [Tải ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/download.zip) *(File nội bộ `BG-BL-MASTER` chỉ lưu Git repo, không đẩy lên Drive)*.
+- **Link mở Kho KSP Drive gửi khách (Portfolio PDF + 6 thư mục con):** [Mở Kho KSP Drive (#24)](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g) · **Tải ZIP:** [Tải ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/download.zip) *(File nội bộ `BG-BL-MASTER` chỉ lưu Git repo, không đẩy lên Drive)*.
 
 | Thư mục trên KSP Drive | Số tệp | Nội dung ánh xạ bên trong | Link Drive lẻ đã cấp trước đây |
 | :--- | :---: | :--- | :--- |
-| **Gốc thư mục (`Folder #24`)** | 2 ghim | `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf` & `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.md` | [Mở Thư mục gốc](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g) |
-| **`01_Bao_Gia_Mau_PDF`** | 6 | Ghim đầu `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.{pdf,md}` + 4 mẫu Báo giá PDF (`#209`, `#210`, `#211`, `#213`) | Nằm trong Kho tổng hợp |
+| **Gốc thư mục (`Folder #24`)** | 1 ghim | Duy nhất `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf` (không kèm `.md` hay báo giá mẫu) | [Mở Thư mục gốc](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g) |
+| **`01_Bao_Gia_Mau_PDF`** | 1 | Chỉ giữ duy nhất `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf` (đã gỡ báo giá mẫu cũ `#209–#213`) | Nằm trong Kho tổng hợp |
 | **`02_Video_Huong_Dan_AI_Tren_Dien_Thoai`** | 2 | Video hướng dẫn từng bước trên ĐT (`9:16` · Kokoro TTS · che URL): Magic Arena & NTV | Nằm trong Kho tổng hợp |
-| **`03_Highlight_AI_99_Billiards`** | 6 | Video Marketing 9:16 (`55s`) + 3 clip Highlight (`CS6 Bàn 02`, `CS9 Bàn 03`, `CS11 Bàn 36`) + Ảnh bìa + Caption | [Drive 99 Billiards (#19)](https://ksp-pdf-signer.p2p.inut.io.vn/d/rIiK4ywwkggAO7PWLINaIiipuUeWKamn) |
+| **`03_Highlight_AI_99_Billiards`** | 5 | Video Marketing 9:16 (`55s`) + 3 clip Highlight (`CS6 Bàn 02`, `CS9 Bàn 03`, `CS11 Bàn 36`) + Ảnh bìa (đã gỡ caption `.md`) | [Drive 99 Billiards (#19)](https://ksp-pdf-signer.p2p.inut.io.vn/d/rIiK4ywwkggAO7PWLINaIiipuUeWKamn) |
 | **`04_Highlight_AI_Zone_9_Billiards`** | 5 | 5 clip Highlight AI thực tế đủ bộ Carom 3 Băng (`L4`), Libre (`L6`), Pool 9-Ball (`A1`), Pool 15 Bi (`D1`) | [Drive Zone 9 (#7)](https://ksp-pdf-signer.p2p.inut.io.vn/d/joLTBF5cK-bk7Ryz6YhwEFXLBNo1guB1) |
 | **`05_Highlight_AI_Magic_Arena_Va_NTV`** | 4 | Clip Highlight AI thực tế `16:9` Ngang & `9:16` Dọc tại Magic Arena Đà Nẵng & NTV Billiards | Nằm trong Kho tổng hợp |
 | **`06_Video_Ads_Pro_Kiosk_Va_AI_VAR`** | 3 | Video Facebook Ads (`1:1` & `9:16`) + Thumbnail Bảng điểm Pro Kiosk & AI VAR 4.0 (không chứa ad-copy nội bộ) | [Drive Video Ads (#15)](https://ksp-pdf-signer.p2p.inut.io.vn/d/Hg-gAM1brsRFGFv2tYovrKITmZTRQQi-) |
@@ -245,7 +244,7 @@ Toàn bộ báo giá mẫu, video hướng dẫn trên điện thoại, clip Hig
 | **`#209`** | `Bao_gia_Billiards_10_cam_Full_Combo_16pool.pdf` | 16Pool | **31.090.000 đ** | [Xem / Tải PDF](https://ksp-pdf-signer.p2p.inut.io.vn/s/D2g7wSFQOurqGx0dPUH-Ng) |
 | **`#210`** | `Bao_gia_Billiards_10_ban_Phan_Mem_BilliardLive_17790k_16pool.pdf` | 16Pool | **17.790.000 đ** | [Xem / Tải PDF](https://ksp-pdf-signer.p2p.inut.io.vn/s/DjltL8eHROTHOP9eZqCKfg) |
 | **`#213`** | `Bao_gia_Billiards_10_cam_Full_Phan_Mem_BilliardLive.pdf` | iNut | **31.090.000 đ** | [Xem / Tải PDF](https://ksp-pdf-signer.p2p.inut.io.vn/s/hB-IuhUZIeSdxlZIIKNMpw) |
-| **`#211`** | `Bao_gia_BG-BIDA-10BAN-CAM.pdf` (Chỉ Camera · 0 PM) | iNut | **15.075.000 đ** | [Mở trong KSP Drive (`01_Bao_Gia_Mau_PDF`)](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g) |
+| **`#211`** | `Bao_gia_BG-BIDA-10BAN-CAM.pdf` (Chỉ Camera · 0 PM) | iNut | **15.075.000 đ** | Lưu nội bộ KSP (`#211` — không gắn Drive khách) |
 
 ---
 

@@ -27,16 +27,18 @@ PROJECT_CODE = "BILLIARD-LIVE-MASTER-HUB"
 LEGACY_PORTFOLIO_PROJECT_CODE = "BILLIARD-LIVE-PORTFOLIO"
 ROOT_NAME = "Billiard Live — Portfolio, Báo Giá, Hướng Dẫn & Thư Viện Highlight AI"
 ROOT_DESC = (
-    "Kho tài liệu & demo chính thức giải pháp Billiard Live (iNut JSC): "
+    "Kho Portfolio & video demo chính thức giải pháp Billiard Live (iNut JSC): "
     "Portfolio Bảng giá lẻ (4 / 8 / 10 / 16 camera · VAT 8% · tặng 01 license AI VIP 300k), "
-    "các mẫu báo giá tham chiếu, video hướng dẫn trên điện thoại và thư viện Highlight AI / AI VAR thực tế tại các CLB."
+    "video hướng dẫn trên điện thoại và thư viện Highlight AI / AI VAR thực tế tại các CLB."
 )
 
 INTERNAL_FILENAMES_TO_PURGE = {
     "BANG_GIA_PHAN_MEM_BILLIARD_LIVE.pdf",
     "BANG_GIA_PHAN_MEM_BILLIARD_LIVE.md",
+    "PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.md",
 }
 SUBFOLDER_PURGE_MAP: dict[str, set[str]] = {
+    "03_Highlight_AI_99_Billiards": {"99-billiards-caption-dang-bai.md"},
     "06_Video_Ads_Pro_Kiosk_Va_AI_VAR": {"bida-facebook-ad-copy.md"},
 }
 
@@ -44,9 +46,9 @@ SUBFOLDER_SPECS: list[dict] = [
     {
         "name": "01_Bao_Gia_Mau_PDF",
         "sort_order": 10,
-        "description": "Các mẫu Báo giá PDF hiện hành (10 bàn Full Combo, Chỉ Phần mềm & Chỉ Camera — iNut và Đại lý 16Pool)",
+        "description": "Portfolio & Bảng giá lẻ chính thức giải pháp Billiard Live (PDF A4 — INUT JSC)",
         "section_tag": "bao-gia-mau",
-        "doc_ids": [209, 210, 211, 213],
+        "doc_ids": [],
         "asset_item_ids": [],
     },
     {
@@ -60,10 +62,10 @@ SUBFOLDER_SPECS: list[dict] = [
     {
         "name": "03_Highlight_AI_99_Billiards",
         "sort_order": 30,
-        "description": "Bộ Video Marketing dọc 9:16 & 3 clip Highlight AI thực tế tại chuỗi 99 Billiards (CS6 · CS9 · CS11 VIP), ảnh bìa Thumbnail & mẫu Caption",
+        "description": "Bộ Video Marketing dọc 9:16 & 3 clip Highlight AI thực tế tại chuỗi 99 Billiards (CS6 · CS9 · CS11 VIP) kèm ảnh bìa Thumbnail",
         "section_tag": "99-billiards",
         "doc_ids": [],
-        "asset_item_ids": [234, 235, 236, 237, 238, 239],
+        "asset_item_ids": [234, 235, 236, 237, 238],
     },
     {
         "name": "04_Highlight_AI_Zone_9_Billiards",
@@ -99,14 +101,6 @@ ROOT_PINNED_FILES = [
         "sort_order": 10,
         "section_tag": "portfolio",
         "quote_sort_order": 1,
-    },
-    {
-        "path": HERE / "PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.md",
-        "display_name": "PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.md",
-        "note": "Portfolio & Bảng giá lẻ giải pháp Billiard Live — bản đọc nhanh trực tuyến (Markdown)",
-        "sort_order": 20,
-        "section_tag": "portfolio",
-        "quote_sort_order": 2,
     },
 ]
 
@@ -278,6 +272,30 @@ def _clone_zero_copy_assets(
     return added, skipped
 
 
+def _delete_folder_item_rows(
+    sess,
+    rows: list[db.FolderItem],
+    gc_sids: set[str],
+    gc_tids: set[str],
+) -> int:
+    """Xóa danh sách FolderItem khỏi DB (chỉ xóa liên kết thư mục, không xóa Document gốc)."""
+    if not rows:
+        return 0
+    removed_ids = []
+    for row in rows:
+        removed_ids.append(row.id)
+        if row.storage_doc_id:
+            gc_sids.add(row.storage_doc_id)
+        if row.thumb_doc_id:
+            gc_tids.add(row.thumb_doc_id)
+    sess.execute(
+        delete(db.FolderAccessLog).where(db.FolderAccessLog.item_id.in_(removed_ids))
+    )
+    sess.execute(delete(db.FolderItem).where(db.FolderItem.id.in_(removed_ids)))
+    sess.commit()
+    return len(removed_ids)
+
+
 def _purge_items_by_filename(
     sess,
     folder_id: int,
@@ -294,21 +312,25 @@ def _purge_items_by_filename(
             db.FolderItem.original_filename.in_(filenames),
         )
     ).all()
-    if not rows:
-        return 0
-    removed_ids = []
-    for row in rows:
-        removed_ids.append(row.id)
-        if row.storage_doc_id:
-            gc_sids.add(row.storage_doc_id)
-        if row.thumb_doc_id:
-            gc_tids.add(row.thumb_doc_id)
-    sess.execute(
-        delete(db.FolderAccessLog).where(db.FolderAccessLog.item_id.in_(removed_ids))
+    return _delete_folder_item_rows(sess, rows, gc_sids, gc_tids)
+
+
+def _purge_unlisted_document_items(
+    sess,
+    folder_id: int,
+    allowed_doc_ids: list[int],
+    gc_sids: set[str],
+    gc_tids: set[str],
+) -> int:
+    """Gỡ các FolderItem dạng document không nằm trong allowed_doc_ids (giữ nguyên Document gốc)."""
+    stmt = select(db.FolderItem).where(
+        db.FolderItem.folder_id == folder_id,
+        db.FolderItem.item_kind == "document",
     )
-    sess.execute(delete(db.FolderItem).where(db.FolderItem.id.in_(removed_ids)))
-    sess.commit()
-    return len(removed_ids)
+    if allowed_doc_ids:
+        stmt = stmt.where(db.FolderItem.document_id.not_in(allowed_doc_ids))
+    rows = sess.scalars(stmt).all()
+    return _delete_folder_item_rows(sess, rows, gc_sids, gc_tids)
 
 
 def _sync_zero_copy_pinned_into_subfolder(
@@ -540,6 +562,9 @@ def sync() -> dict:
             )
             purged_sub_internal += _purge_items_by_filename(
                 sess, sub.id, purge_names, gc_sids, gc_tids
+            )
+            purged_sub_internal += _purge_unlisted_document_items(
+                sess, sub.id, spec["doc_ids"], gc_sids, gc_tids
             )
 
             doc_attached, doc_skipped = drive.attach_documents_to_folder(
