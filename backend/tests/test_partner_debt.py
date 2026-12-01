@@ -12,6 +12,10 @@ from app.db import (
     Customer,
     Document,
     IhoadonInvoice,
+    InvCustomsDecl,
+    InvCustomsDriveDocument,
+    InvCustomsDriveFolder,
+    InvCustomsDriveSource,
     InvPurchase,
     PayrollEmployee,
     PayrollImport,
@@ -549,6 +553,20 @@ def test_individuals_piecework_and_payroll_reconciliation(debt_client):
                 status="pending_docs",
                 portal_token="tok-le-1",
             ),
+            PieceworkContract(
+                contract_code="15112026-MB-TEST",
+                contract_type="mua_ban_ca_nhan",
+                contract_date="2026-11-15",
+                project_name="Sân Test Cá Nhân",
+                worker_name="Nguyễn Văn Bán",
+                worker_id_card="079090000111",
+                worker_bank_account="8888777766",
+                payment_method="bank_transfer",
+                total_amount=3_000_000,
+                net_amount=3_000_000,
+                status="completed",
+                portal_token="tok-ban-1",
+            ),
         ])
         db.commit()
     finally:
@@ -559,7 +577,7 @@ def test_individuals_piecework_and_payroll_reconciliation(debt_client):
         opening_balance=300_000_000,
         closing_balance=300_000_000 - (
             5_680_000 + 12_322_500 + 23_212_500 + 17_072_500 + 21_742_500 + 19_982_500 - 21_742_500
-            + 4_900_000 + 4_999_999
+            + 4_900_000 + 4_999_999 - 3_000_000
         ),
         tx_rows_oldest_first=[
             ("11/11/2025", "FT253150001", "VCB", "0972768491", "NGO HUYNH NGOC KHANH", "Tra luong thang 11 nam 2025", 5_680_000, 0),
@@ -571,6 +589,7 @@ def test_individuals_piecework_and_payroll_reconciliation(debt_client):
             ("27/05/2026", "FT261470003", "VCB", "0972768491", "", "NGO HUYNH NGOC KHANH chuyen lai tie n luong vi chuyen khoan nham so tie n cho cty inut", 0, 21_742_500),
             ("14/10/2026", "FT262870001", "CTG", "0343323746", "HUYNH DUC LOC 109882264689", "INUT tt HDGK 0110202604 ky 0110 HUYNH DUC LOC", 4_900_000, 0),
             ("07/11/2026", "FT263110001", "CTG", "0343323746", "HUYNH DUC LOC 109882264689", "INUT tt HDGK 3110202606 ky 3110 HUYNH DUC LOC", 4_999_999, 0),
+            ("16/11/2026", "FT263200001", "VCB", "8888777766", "NGUYEN VAN BAN", "Thu tien 15112026MBTEST NGUYEN VAN BAN", 0, 3_000_000),
         ],
     )
     imp = debt_client.post(
@@ -587,6 +606,7 @@ def test_individuals_piecework_and_payroll_reconciliation(debt_client):
     assert by_ref["FT261470003"]["category"] == "payroll_refund"
     assert by_ref["FT262870001"]["category"] == "piecework"
     assert by_ref["FT263110001"]["category"] == "piecework"
+    assert by_ref["FT263200001"]["category"] == "personal_sale_ar"
 
     # Verify corporate MST summary is unaffected (0 unmapped, no individuals mixed into MST ledger)
     summ = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31").json()
@@ -596,23 +616,32 @@ def test_individuals_piecework_and_payroll_reconciliation(debt_client):
     # Verify /api/partner-debt/individuals
     ind = debt_client.get("/api/partner-debt/individuals?from_date=2026-01-01&to_date=2026-12-31")
     assert ind.status_code == 200, ind.text
-    data = ind.json()
-    kpi = data["kpi"]
-    assert kpi["piecework_owing_total"] == 10_000_000
-    assert kpi["payroll_prior_period_paid"] == 12_322_500
-    assert kpi["payroll_owing_total"] == 0
+    kpi = ind.json()["kpi"]
+    assert kpi["piecework_owing_total"] == 1_000_000
+    assert kpi["piecework_worker_count"] == 2
+    assert kpi["personal_sales_total"] == 12_000_000
+    assert kpi["personal_sales_collected"] == 3_000_000
+    assert kpi["personal_sales_receivable"] == 9_000_000
+    assert kpi["personal_sales_buyer_count"] == 2
+    assert kpi["total_individual_owing"] == 1_000_000
 
+    data = ind.json()
     loc = next(w for w in data["piecework_workers"] if w["name"] == "Huỳnh Đức Lộc")
     assert loc["total_net"] == 10_899_999
     assert loc["paid_bank"] == 9_899_999
     assert loc["closing_net"] == 1_000_000
 
+    assert not any(w["name"] == "Lê Thị Bích Lệ" for w in data["piecework_workers"])
+
     nam = next(w for w in data["piecework_workers"] if w["name"] == "Phạm Đức Nam")
     assert nam["paid_cash"] == 4_999_999
     assert nam["closing_net"] == 0
 
-    le = next(w for w in data["piecework_workers"] if w["name"] == "Lê Thị Bích Lệ")
+    le = next(b for b in data["personal_sales_buyers"] if b["name"] == "Lê Thị Bích Lệ")
+    assert le["total_value"] == 9_000_000
+    assert le["collected_total"] == 0
     assert le["closing_net"] == 9_000_000
+    assert le["status"] == "owing"
 
     khanh = next(e for e in data["payroll_employees"] if e["name"] == "Ngô Huỳnh Ngọc Khánh")
     assert khanh["total_net_payable"] == 43_195_000
@@ -705,3 +734,148 @@ def test_card_pos_shopee_and_refund_reconciliation(debt_client):
     m_alibaba = next(m for m in rc["merchants"] if m["merchant_key"] == "alibaba")
     assert m_alibaba["status"] == "net_spend"
     assert m_alibaba["net_spend"] == 4_877_660
+
+
+def test_customs_import_usd_and_alibaba_reconciliation(debt_client):
+    gen = get_session()
+    db = next(gen)
+    try:
+        d1 = InvCustomsDecl(
+            so_to_khai="108286660050",
+            ngay_dang_ky="2026-05-28",
+            nguoi_xk="SHENZHEN HAOYU TECHNOLOGY CO., LTD",
+            nuoc_xk="CN",
+            so_hoa_don="A - VN01/230426/26NNH001",
+            ngay_hoa_don="2026-04-26",
+            nguyen_te="USD",
+            tri_gia_nt=1530.0,
+            phi_ship_nt=50.0,
+            ti_gia=26161.0,
+            tri_gia_tinh_thue=41_334_380.0,
+            tong_thue_nk=0.0,
+            tong_thue_vat=3_306_750.0,
+            status="posted",
+        )
+        d2 = InvCustomsDecl(
+            so_to_khai="108441630360",
+            ngay_dang_ky="2026-07-16",
+            nguoi_xk="XIAMEN HAICHUAN RUNZE IOT CO., LTD",
+            nuoc_xk="CN",
+            so_hoa_don="A - PI-INUT-26003",
+            ngay_hoa_don="2026-07-08",
+            nguyen_te="USD",
+            tri_gia_nt=145.0,
+            phi_ship_nt=30.0,
+            ti_gia=26111.0,
+            tri_gia_tinh_thue=4_569_425.0,
+            tong_thue_nk=0.0,
+            tong_thue_vat=365_554.0,
+            status="posted",
+        )
+        db.add_all([d1, d2])
+        db.flush()
+
+        src = db.query(InvCustomsDriveSource).filter_by(year=2026).first()
+        if src is None:
+            src = InvCustomsDriveSource(year=2026, folder_id="drv-src-2026", enabled=True)
+            db.add(src)
+            db.flush()
+
+        f_linked = InvCustomsDriveFolder(
+            source_id=src.id,
+            drive_folder_id="drv-f-26003",
+            name="Cảm biến mực nước - Không tiếp xúc",
+            path="Cảm biến mực nước - Không tiếp xúc",
+            customs_id=d2.id,
+            link_status="linked",
+            dossier_status="complete",
+        )
+        f_wait = InvCustomsDriveFolder(
+            source_id=src.id,
+            drive_folder_id="drv-f-rain",
+            name="Cảm biến lượng mưa - nhiễu 0.2mm",
+            path="Cảm biến lượng mưa - nhiễu 0.2mm",
+            customs_id=None,
+            link_status="waiting_declaration",
+            dossier_status="missing_documents",
+        )
+        db.add_all([f_linked, f_wait])
+        db.flush()
+
+        db.add_all([
+            InvCustomsDriveDocument(
+                folder_id=f_linked.id,
+                drive_file_id="doc-debit-1",
+                name="DebitNote08.07.2026.pdf",
+                kind="payment",
+                extracted_text="So giao dich FT26189750336387 VND 4,877,660",
+            ),
+            InvCustomsDriveDocument(
+                folder_id=f_wait.id,
+                drive_file_id="doc-debit-2",
+                name="DebitNote22.07.2026.pdf",
+                kind="payment",
+                extracted_text="So giao dich FT26203464088120 VND 3,820,690",
+            ),
+        ])
+        db.commit()
+    finally:
+        gen.close()
+
+    stmt_bytes = _make_tcb_workbook_bytes(
+        period_label="Từ ngày 01/04/2026 đến 30/11/2026",
+        opening_balance=500_000_000,
+        closing_balance=500_000_000 - (
+            41_661_440 + 3_306_750 + 20_000 + 4_877_660 + 365_554 + 20_000 + 3_820_690 + 35_335_440
+        ),
+        tx_rows_oldest_first=[
+            ("29/04/2026", "FT26119802245754", "TCB", "19040068677011", "INUT TECHNOLOGY DEVELOPMENT AND INVESTMENT JOINT STOCK COMPANY", "OT1777429455XCFR ty gia 26368 so tien mua 1580 USD noi dung thanh toan: INUTJSC PAYMENT FOR COMMERCIAL INVOICE 26NNH001", 41_661_440, 0),
+            ("01/06/2026", "FT261529990001", "KB", "711102995431", "KBNN", "HQDT+ID0+MST4401053694+TK10828666 005+TM1702+T3306750", 3_306_750, 0),
+            ("01/06/2026", "FT261529990002", "KB", "351102995431", "KBNN", "HQDT+ID0+MST4401053694+TK10828666 005+TM2663+T20000", 20_000, 0),
+            ("08/07/2026", "FT26189750336387", "TCB", "VND1500200270001", "", "GD THE TREN INTERNET SO THE 402156...7668 NGAY 08/07/2026 TAI Alibaba.com Luxembourg LU APPCODE 573689", 4_877_660, 0),
+            ("17/07/2026", "FT261989990001", "KB", "711102995431", "KBNN", "HQDT+ID0+MST4401053694+TK10844163 036+TM1702+T365554", 365_554, 0),
+            ("17/07/2026", "FT261989990002", "KB", "351102995431", "KBNN", "HQDT+ID0+MST4401053694+TK10844163 036+TM2663+T20000", 20_000, 0),
+            ("22/07/2026", "FT26203464088120", "TCB", "VND1500200270001", "", "GD THE TREN INTERNET SO THE 402156...7668 NGAY 22/07/2026 TAI Alibaba.com Luxembourg LU APPCODE 981619", 3_820_690, 0),
+            ("12/11/2026", "FT26316493356450", "TCB", "19040068677011", "INUT TECHNOLOGY DEVELOPMENT AND INVESTMENT JOINT STOCK COMPANY", "OT1794448777FKEX ty gia 25830 so tien mua 1368 USD noi dung thanh toan: INUTJSC PAYMENT FOR COMMERCIAL INVOICE 26NNH004", 35_335_440, 0),
+        ],
+    )
+    imp = debt_client.post(
+        "/api/partner-debt/bank-statements/import",
+        files={"file": ("customs_fx.xlsx", stmt_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert imp.status_code == 200, imp.text
+
+    txs_resp = debt_client.get("/api/partner-debt/bank-transactions?limit=200").json()["items"]
+    by_ref = {t["reference_number"]: t for t in txs_resp}
+    assert by_ref["FT26119802245754"]["category"] == "import_payment"
+    assert by_ref["FT26316493356450"]["category"] == "import_payment"
+    assert by_ref["FT26189750336387"]["category"] == "card_payment"
+
+    summ = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31").json()
+    assert summ["kpi"]["unmapped_bank_tx_count"] == 0
+
+    res = debt_client.get("/api/partner-debt/customs-reconciliation?from_date=2026-01-01&to_date=2026-12-31")
+    assert res.status_code == 200, res.text
+    rc = res.json()
+    kpi = rc["kpi"]
+    assert kpi["decl_count"] == 2
+    assert kpi["matched_decl_count"] == 2
+    assert kpi["tt_matched_count"] == 1
+    assert kpi["card_matched_count"] == 1
+    assert kpi["unpaid_decl_count"] == 0
+    assert kpi["tax_paid_decl_count"] == 2
+    assert kpi["in_transit_count"] == 2
+    assert kpi["in_transit_paid_vnd"] == 39_156_130
+
+    d_haoyu = next(d for d in rc["declarations"] if d["so_to_khai"] == "108286660050")
+    assert d_haoyu["payment_channel"] == "tt_usd"
+    assert d_haoyu["paid_fx_amount"] == 1580.0
+    assert d_haoyu["paid_bank_vnd"] == 41_661_440
+    assert d_haoyu["customs_tax_paid"] == 3_306_750
+
+    d_xiamen = next(d for d in rc["declarations"] if d["so_to_khai"] == "108441630360")
+    assert d_xiamen["payment_channel"] == "card_alibaba"
+    assert d_xiamen["paid_bank_vnd"] == 4_877_660
+
+    tr_rain = next(t for t in rc["in_transit_payments"] if t["reference_number"] == "FT26203464088120")
+    assert tr_rain["folder_name"] == "Cảm biến lượng mưa - nhiễu 0.2mm"

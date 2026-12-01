@@ -436,17 +436,22 @@ async function mockPartnerDebt(page: Page, opts?: { extraPartners?: number }) {
           from_date: "2026-01-01",
           to_date: "2026-12-31",
           kpi: {
-            piecework_total_net: 37_367_498,
-            piecework_paid_total: 27_367_498,
-            piecework_owing_total: 10_000_000,
-            piecework_worker_count: 2,
-            piecework_contract_count: 4,
+            piecework_total_net: 28_467_498,
+            piecework_paid_total: 27_467_498,
+            piecework_owing_total: 1_000_000,
+            piecework_worker_count: 1,
+            piecework_contract_count: 3,
+            personal_sales_total: 9_000_000,
+            personal_sales_collected: 0,
+            personal_sales_receivable: 9_000_000,
+            personal_sales_buyer_count: 1,
+            personal_sales_contract_count: 1,
             payroll_total_net_payable: 473_364_665,
             payroll_paid_for_period: 473_364_665,
             payroll_prior_period_paid: 12_322_500,
             payroll_owing_total: 0,
             payroll_employee_count: 2,
-            total_individual_owing: 10_000_000,
+            total_individual_owing: 1_000_000,
           },
           piecework_workers: [
             {
@@ -516,27 +521,49 @@ async function mockPartnerDebt(page: Page, opts?: { extraPartners?: number }) {
                 },
               ],
             },
+          ],
+          unmatched_piecework_txs: [],
+          personal_sales_buyers: [
             {
-              worker_key: "046170009832",
+              buyer_key: "046170009832",
               name: "Lê Thị Bích Lệ",
+              project_name: "Sân Pickleball Nguyễn Huệ",
               id_card: "046170009832",
               tax_code: "",
               bank_account: "046170009832",
               bank_name: "Techcombank",
               contract_count: 1,
-              total_gross: 9_000_000,
-              total_tax: 0,
-              total_net: 9_000_000,
-              paid_bank: 0,
-              paid_cash: 0,
-              paid_total: 0,
+              total_value: 9_000_000,
+              collected_bank: 0,
+              collected_cash: 0,
+              collected_total: 0,
               closing_net: 9_000_000,
               pending_docs_count: 1,
               status: "owing",
-              contracts: [],
+              contracts: [
+                {
+                  contract_id: 8,
+                  contract_code: "10112026-INUT-30NGUYENHUE",
+                  contract_type: "mua_ban_ca_nhan",
+                  contract_date: "2026-11-10",
+                  date_vn: "10/11/2026",
+                  project_name: "Sân Pickleball Nguyễn Huệ",
+                  title: "License iNut Manager Prime v2 Trọn đời",
+                  payment_method: "bank_transfer",
+                  doc_status: "pending_docs",
+                  gross_amount: 9_000_000,
+                  tax_amount: 0,
+                  net_amount: 9_000_000,
+                  paid_bank: 0,
+                  paid_cash: 0,
+                  paid_total: 0,
+                  remaining_amount: 9_000_000,
+                  status: "unpaid",
+                  matched_txs: [],
+                },
+              ],
             },
           ],
-          unmatched_piecework_txs: [],
           payroll_employees: [
             {
               employee_id: 1,
@@ -727,6 +754,137 @@ async function mockPartnerDebt(page: Page, opts?: { extraPartners?: number }) {
       });
     }
 
+    if (url.pathname === "/api/partner-debt/customs-reconciliation") {
+      return route.fulfill({
+        json: {
+          from_date: "2026-01-01",
+          to_date: "2026-12-31",
+          kpi: {
+            decl_count: 2,
+            matched_decl_count: 2,
+            tt_matched_count: 1,
+            card_matched_count: 1,
+            unpaid_decl_count: 0,
+            tax_paid_decl_count: 2,
+            total_decl_fx_usd: 1755.0,
+            total_decl_customs_vnd: 45_903_805,
+            matched_bank_paid_vnd: 46_539_100,
+            total_wire_fee_vnd: 2_002_639,
+            total_customs_tax_paid_vnd: 3_672_304,
+            total_customs_fee_paid_vnd: 40_000,
+            in_transit_count: 1,
+            in_transit_paid_vnd: 35_335_440,
+          },
+          declarations: [
+            {
+              decl_id: 1,
+              so_to_khai: "108286660050",
+              ngay_dang_ky: "2026-05-28",
+              date_vn: "28/05/2026",
+              so_hoa_don: "A - VN01/230426/26NNH001",
+              ngay_hoa_don: "2026-04-26",
+              nguoi_xk: "SHENZHEN HAOYU TECHNOLOGY CO., LTD",
+              nuoc_xk: "CN",
+              folder_name: "Rk3518 emcp",
+              nguyen_te: "USD",
+              tri_gia_nt: 1530.0,
+              phi_ship_nt: 50.0,
+              decl_fx_total: 1580.0,
+              ti_gia: 26161.0,
+              decl_customs_vnd: 41_334_380,
+              paid_fx_amount: 1580.0,
+              paid_bank_vnd: 41_661_440,
+              wire_fee_vnd: 1_155_859,
+              fx_diff_vnd: 327_060,
+              customs_tax_expected: 3_306_750,
+              customs_tax_paid: 3_306_750,
+              customs_fee_paid: 20_000,
+              payment_channel: "tt_usd",
+              payment_status: "matched_fx",
+              tax_status: "paid",
+              match_reason: "Khớp mã Invoice/PI (A - VN01/230426/26NNH001)",
+              payment_txs: [
+                {
+                  id: 262,
+                  txn_date: "2026-04-29",
+                  date_vn: "29/04/2026",
+                  reference_number: "FT26119802245754",
+                  channel: "tt_usd",
+                  amount_vnd: 41_661_440,
+                  fx_amount: 1580.0,
+                  fx_rate: 26368.0,
+                  currency: "USD",
+                  description: "INUTJSC PAYMENT FOR COMMERCIAL INVOICE 26NNH001",
+                },
+              ],
+              tax_txs: [],
+            },
+            {
+              decl_id: 3,
+              so_to_khai: "108441630360",
+              ngay_dang_ky: "2026-07-16",
+              date_vn: "16/07/2026",
+              so_hoa_don: "A - PI-INUT-26003",
+              ngay_hoa_don: "2026-07-08",
+              nguoi_xk: "XIAMEN HAICHUAN RUNZE IOT",
+              nuoc_xk: "CN",
+              folder_name: "Cảm biến mực nước - Không tiếp xúc",
+              nguyen_te: "USD",
+              tri_gia_nt: 145.0,
+              phi_ship_nt: 30.0,
+              decl_fx_total: 175.0,
+              ti_gia: 26111.0,
+              decl_customs_vnd: 4_569_425,
+              paid_fx_amount: 0,
+              paid_bank_vnd: 4_877_660,
+              wire_fee_vnd: 0,
+              fx_diff_vnd: 308_235,
+              customs_tax_expected: 365_554,
+              customs_tax_paid: 365_554,
+              customs_fee_paid: 20_000,
+              payment_channel: "card_alibaba",
+              payment_status: "matched_card",
+              tax_status: "paid",
+              match_reason: "Khớp số chứng từ Debit Note trên Drive Hải quan",
+              payment_txs: [
+                {
+                  id: 363,
+                  txn_date: "2026-07-08",
+                  date_vn: "08/07/2026",
+                  reference_number: "FT26189750336387",
+                  channel: "card_alibaba",
+                  amount_vnd: 4_877_660,
+                  fx_amount: 0,
+                  fx_rate: 0,
+                  currency: "VND",
+                  description: "GD THE TREN INTERNET TAI Alibaba.com",
+                },
+              ],
+              tax_txs: [],
+            },
+          ],
+          in_transit_payments: [
+            {
+              id: 466,
+              txn_date: "2026-11-12",
+              date_vn: "12/11/2026",
+              reference_number: "FT26316493356450",
+              channel: "tt_usd",
+              amount_vnd: 35_335_440,
+              fx_amount: 1368.0,
+              fx_rate: 25830.0,
+              currency: "USD",
+              invoice_ref: "26NNH004",
+              wire_fee_vnd: 846_780,
+              folder_name: "",
+              folder_status: "",
+              description: "INUTJSC PAYMENT FOR COMMERCIAL INVOICE 26NNH004",
+            },
+          ],
+        },
+      });
+    }
+
     return route.fulfill({ json: {} });
   });
 
@@ -858,6 +1016,10 @@ test("renders PartnerDebt reconciliation flow, alerts, bank mapping, without ove
   await expect(page.getByText("Shopee").first()).toBeVisible();
   await expect(page.getByText(/Đã hoàn 100%/i).first()).toBeVisible();
   await expect(page.getByText(/11\.531\.000/).first()).toBeVisible();
+  await expect(page.getByText(/Đối chiếu Tờ khai Nhập khẩu/i)).toBeVisible();
+  await expect(page.getByText("108286660050").first()).toBeVisible();
+  await page.getByRole("button", { name: /Đã TT chờ tờ khai/i }).click();
+  await expect(page.getByText("26NNH004").first()).toBeVisible();
 
   if (isDesktop) {
     const stmtOverflow = await page.evaluate(() => {
@@ -878,11 +1040,13 @@ test("renders PartnerDebt reconciliation flow, alerts, bank mapping, without ove
   await expect.poll(() => getPatchedBody()?.partner_mst).toBe(TTP_MST);
   expect(getPatchedBody()?.remember_account).toBe(true);
 
-  // Switch to Individuals (Khoan & Luong) tab and verify HDGK + TK 334 sections
+  // Switch to Individuals (Khoan & Luong) tab and verify HDGK AP, Personal Sales AR, and TK 334 sections
   await page.getByRole("tab", { name: /Khoán & Lương/i }).click();
-  await expect(page.getByText(/Hợp đồng Giao khoán & Cá nhân/i)).toBeVisible();
+  await expect(page.getByText(/Hợp đồng Giao khoán — Phải trả CTV/i)).toBeVisible();
+  await expect(page.getByText(/Hợp đồng Mua bán Cá nhân — Phải thu/i)).toBeVisible();
   await expect(page.getByText(/Lương Hợp đồng Lao động \(TK 334\)/i)).toBeVisible();
   await expect(page.getByText("Huỳnh Đức Lộc").first()).toBeVisible();
+  await expect(page.getByText("Lê Thị Bích Lệ").first()).toBeVisible();
   await expect(page.getByText("Ngô Huỳnh Ngọc Khánh").first()).toBeVisible();
   await expect(page.getByText(/288\.205\.578/).first()).toBeVisible();
 

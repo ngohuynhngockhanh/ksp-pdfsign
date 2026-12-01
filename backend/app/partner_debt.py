@@ -30,6 +30,9 @@ from .db import (
     DebtManualEntry,
     Document,
     IhoadonInvoice,
+    InvCustomsDecl,
+    InvCustomsDriveDocument,
+    InvCustomsDriveFolder,
     InvPurchase,
     PartnerBankAlias,
     PartnerOpeningBalance,
@@ -370,6 +373,74 @@ def _parse_card_tx_meta(tx: BankTransaction) -> dict[str, Any]:
     }
 
 
+def _parse_fx_num(token: str) -> float:
+    clean = (token or "").strip().replace(" ", "")
+    if not clean:
+        return 0.0
+    if "," in clean and "." in clean:
+        clean = clean.replace(",", "")
+    elif "," in clean:
+        parts = clean.split(",")
+        clean = "".join(parts) if len(parts[-1]) == 3 else clean.replace(",", ".")
+    try:
+        return float(clean)
+    except ValueError:
+        return 0.0
+
+
+def _parse_fx_wire_meta(tx: BankTransaction) -> dict[str, Any]:
+    """Nhan dien va trich xuat lenh chuyen tien ngoai te (TT / USD) thanh toan to khai nhap khau."""
+    raw = (tx.description or "").strip()
+    desc_norm = normalize_text(raw)
+    acct_norm = re.sub(r"\s+", "", tx.counterparty_account or "")
+
+    is_fx_wire = tx.debit_amount > 0 and (
+        bool(re.search(r"\bso\s+tien\s+mua\s+[\d.,]+\s*(usd|eur|cny|jpy|sgd)\b", desc_norm))
+        or (acct_norm == "19040068677011" and "payment" in desc_norm)
+        or ("commercial invoice" in desc_norm and "ty gia" in desc_norm)
+    )
+    if not is_fx_wire:
+        return {
+            "is_fx_wire": False,
+            "fx_ref": "",
+            "fx_rate": 0.0,
+            "fx_amount": 0.0,
+            "currency": "",
+            "invoice_ref": "",
+        }
+
+    m_fx_ref = re.search(r"\b(OT[A-Z0-9]{10,})\b", raw, re.IGNORECASE)
+    fx_ref = m_fx_ref.group(1).upper() if m_fx_ref else ""
+
+    m_rate = re.search(r"\bty\s+gia\s+([\d.,]+)", desc_norm)
+    fx_rate = _parse_fx_num(m_rate.group(1)) if m_rate else 0.0
+
+    m_amt = re.search(r"\bso\s+tien\s+mua\s+([\d.,]+)\s*(usd|eur|cny|jpy|sgd)\b", desc_norm)
+    fx_amount = _parse_fx_num(m_amt.group(1)) if m_amt else 0.0
+    currency = m_amt.group(2).upper() if m_amt else "USD"
+
+    invoice_ref = ""
+    for pat in (
+        r"\bCOMMERCIAL\s+INVOICE\s*(?:NO\.?\s*)?(?:[A-Z0-9]+/[A-Z0-9]+/)?([A-Z0-9][A-Z0-9_-]{4,})\b",
+        r"\b(PI-[A-Z0-9-]{4,})\b",
+        r"\bPI\s+(?:NO\.?\s*)?([A-Z0-9][A-Z0-9/_-]{4,})\b",
+        r"\b(26NNH\d+|[A-Z]{2,4}\d{6,}[A-Z0-9]*)\b",
+    ):
+        m_inv = re.search(pat, raw, re.IGNORECASE)
+        if m_inv:
+            invoice_ref = m_inv.group(1).strip().upper()
+            break
+
+    return {
+        "is_fx_wire": True,
+        "fx_ref": fx_ref,
+        "fx_rate": fx_rate,
+        "fx_amount": fx_amount,
+        "currency": currency,
+        "invoice_ref": invoice_ref,
+    }
+
+
 def _classify_non_partner(
     tx: BankTransaction,
     piecework_contracts: list[PieceworkContract] | None = None,
@@ -455,6 +526,16 @@ def _classify_non_partner(
         suffix = f" ({meta['card_mask']})" if meta["card_mask"] else ""
         return "card_payment", f"Chi tiêu thẻ qua {ch_lbl} tại {meta['merchant_name']}{suffix}"
 
+    # Foreign currency import TT wires (USD/EUR -> Overseas suppliers for Customs declarations)
+    fx_meta = _parse_fx_wire_meta(tx)
+    if fx_meta["is_fx_wire"]:
+        parts = ["Thanh toán NK"]
+        if fx_meta["fx_amount"] > 0:
+            parts.append(f"{fx_meta['fx_amount']:g} {fx_meta['currency']}")
+        if fx_meta["invoice_ref"]:
+            parts.append(f"· {fx_meta['invoice_ref']}")
+        return "import_payment", " ".join(parts) if len(parts) > 1 else "Thanh toán nhập khẩu ngoại tệ (TT)"
+
     # Check salary refund / payout FIRST so seed piecework contractors sharing staff bank accounts never hijack payroll
     if (
         tx.credit_amount > 0
@@ -479,10 +560,12 @@ def _classify_non_partner(
     ):
         return "payroll", "Chi lương / Thưởng HĐLĐ (TK 334)"
 
-    # Piecework / individual contract payouts (Hop dong giao khoan / mua ban ca nhan)
+    # Piecework AP (exclude mua_ban_ca_nhan customer sales) and Personal Sales AR credits
     if tx.debit_amount > 0:
         for c in piecework_contracts or ():
             if (c.status or "").lower() == "cancelled":
+                continue
+            if (c.contract_type or "").lower() == "mua_ban_ca_nhan":
                 continue
             w_norm = normalize_text(c.worker_name)
             if not w_norm or w_norm == "test":
@@ -509,6 +592,26 @@ def _classify_non_partner(
             )
         ):
             return "piecework", "Thanh toán Hợp đồng giao khoán / cá nhân"
+
+    if tx.credit_amount > 0:
+        for c in piecework_contracts or ():
+            if (c.status or "").lower() == "cancelled":
+                continue
+            if (c.contract_type or "").lower() != "mua_ban_ca_nhan":
+                continue
+            w_norm = normalize_text(c.worker_name)
+            if not w_norm or w_norm == "test":
+                continue
+            code_tok = _piecework_code_token(c.contract_code)
+            w_acct = re.sub(r"\s+", "", c.worker_bank_account or "")
+            c_net = int(round(c.net_amount or 0))
+            if len(code_tok) >= 6 and code_tok in desc_nospace:
+                return "personal_sale_ar", f"Thu tiền HĐ Mua bán cá nhân {c.contract_code} ({c.worker_name})"
+            name_hit = len(w_norm) >= 5 and (_word_match(name_norm, w_norm) or _word_match(desc_norm, w_norm))
+            acct_hit = bool(w_acct and len(w_acct) >= 6 and acct_norm == w_acct)
+            amt_hit = c_net > 0 and tx.credit_amount == c_net
+            if name_hit and (acct_hit or amt_hit):
+                return "personal_sale_ar", f"Thu tiền HĐ Mua bán cá nhân {c.contract_code} ({c.worker_name})"
 
     if (
         "giam doc nop tien" in combined
@@ -2178,6 +2281,8 @@ def compute_individuals_summary(
         for c in all_contracts
         if not c.contract_date or (from_date <= c.contract_date <= eff_to)
     ]
+    piecework_only = [c for c in period_contracts if (c.contract_type or "").lower() != "mua_ban_ca_nhan"]
+    personal_sales = [c for c in period_contracts if (c.contract_type or "").lower() == "mua_ban_ca_nhan"]
 
     pw_txs = list(
         db.scalars(
@@ -2193,15 +2298,23 @@ def compute_individuals_summary(
     used_tx_ids: set[int] = set()
     contract_rows: list[dict[str, Any]] = []
 
-    def _match_txs_for_contract(c: PieceworkContract, pass_mode: str) -> list[BankTransaction]:
+    def _match_txs_for_contract(
+        c: PieceworkContract,
+        pool: list[BankTransaction],
+        pool_used: set[int],
+        pass_mode: str,
+        *,
+        is_credit: bool = False,
+    ) -> list[BankTransaction]:
         hits: list[BankTransaction] = []
         code_tok = _piecework_code_token(c.contract_code)
         w_norm = normalize_text(c.worker_name)
         w_acct = re.sub(r"\s+", "", c.worker_bank_account or "")
         c_net = int(round(c.net_amount or 0))
 
-        for t in pw_txs:
-            if t.id in used_tx_ids or t.debit_amount <= 0:
+        for t in pool:
+            tx_amt = int(t.credit_amount if is_credit else t.debit_amount or 0)
+            if t.id in pool_used or tx_amt <= 0:
                 continue
             t_desc = normalize_text(t.description)
             t_desc_ns = re.sub(r"\s+", "", t_desc)
@@ -2210,26 +2323,26 @@ def compute_individuals_summary(
             if pass_mode == "code":
                 if len(code_tok) >= 6 and code_tok in t_desc_ns:
                     hits.append(t)
-                    used_tx_ids.add(t.id)
+                    pool_used.add(t.id)
             else:
                 name_ok = len(w_norm) >= 5 and (_word_match(t_name, w_norm) or _word_match(t_desc, w_norm))
                 acct_ok = bool(w_acct and len(w_acct) >= 6 and t_acct == w_acct)
-                amt_ok = c_net > 0 and t.debit_amount == c_net
+                amt_ok = c_net > 0 and tx_amt == c_net
                 date_ok = (not c.contract_date) or (not t.txn_date) or (t.txn_date >= c.contract_date)
-                if name_ok and acct_ok and amt_ok and date_ok:
+                if name_ok and (acct_ok or amt_ok) and date_ok:
                     hits.append(t)
-                    used_tx_ids.add(t.id)
+                    pool_used.add(t.id)
                     break
         return hits
 
     # Pass 1: match by exact contract code prefix across all contracts first
     matched_by_cid: dict[int, list[BankTransaction]] = {}
-    for c in period_contracts:
-        matched_by_cid[c.id] = _match_txs_for_contract(c, "code")
+    for c in piecework_only:
+        matched_by_cid[c.id] = _match_txs_for_contract(c, pw_txs, used_tx_ids, "code", is_credit=False)
     # Pass 2: fallback match by worker + bank account + exact amount
-    for c in period_contracts:
+    for c in piecework_only:
         if not matched_by_cid[c.id]:
-            extra = _match_txs_for_contract(c, "worker_amt")
+            extra = _match_txs_for_contract(c, pw_txs, used_tx_ids, "worker_amt", is_credit=False)
             if extra:
                 matched_by_cid[c.id].extend(extra)
 
@@ -2238,7 +2351,7 @@ def compute_individuals_summary(
     piecework_paid_total = 0
     piecework_owing_total = 0
 
-    for c in period_contracts:
+    for c in piecework_only:
         c_gross = int(round(c.total_amount or 0))
         c_tax = int(round(c.tax_amount or 0))
         c_net = int(round(c.net_amount or 0))
@@ -2535,6 +2648,121 @@ def compute_individuals_summary(
             payroll_owing_total += closing_net
         payroll_employees.append(emp_item)
 
+    # ── 3. Personal Sales Contracts (mua_ban_ca_nhan -> AR 131 from individual buyers) ──
+    ps_txs = list(
+        db.scalars(
+            select(BankTransaction)
+            .where(BankTransaction.category.in_(["personal_sale_ar", "unclassified"]), BankTransaction.credit_amount > 0)
+            .order_by(BankTransaction.txn_date.asc(), BankTransaction.id.asc())
+        )
+    )
+    used_ps_ids: set[int] = set()
+    ps_matched_by_cid: dict[int, list[BankTransaction]] = {}
+    for c in personal_sales:
+        ps_matched_by_cid[c.id] = _match_txs_for_contract(c, ps_txs, used_ps_ids, "code", is_credit=True)
+    for c in personal_sales:
+        if not ps_matched_by_cid[c.id]:
+            extra = _match_txs_for_contract(c, ps_txs, used_ps_ids, "worker_amt", is_credit=True)
+            if extra:
+                ps_matched_by_cid[c.id].extend(extra)
+
+    buyers_map: dict[str, dict[str, Any]] = {}
+    for c in personal_sales:
+        c_gross = int(round(c.total_amount or 0))
+        c_tax = int(round(c.tax_amount or 0))
+        c_net = int(round(c.net_amount or 0))
+        tx_hits = ps_matched_by_cid.get(c.id, [])
+        collected_bank = sum(int(t.credit_amount or 0) for t in tx_hits if (not t.txn_date) or t.txn_date <= eff_to)
+        collected_cash = c_net if (c.payment_method == "cash" and (c.status or "").lower() == "completed" and collected_bank == 0) else 0
+        collected_total = collected_bank + collected_cash
+        remaining = c_net - collected_total
+        c_status = "paid" if remaining == 0 else ("partial" if collected_total > 0 and remaining > 0 else ("overpaid" if remaining < 0 else "unpaid"))
+
+        row_item = {
+            "contract_id": c.id,
+            "contract_code": c.contract_code,
+            "contract_type": c.contract_type,
+            "contract_date": c.contract_date,
+            "date_vn": _format_date_vn(c.contract_date),
+            "project_name": c.project_name or "",
+            "title": c.title or c.project_name or c.contract_code,
+            "payment_method": c.payment_method or "bank_transfer",
+            "doc_status": c.status,
+            "gross_amount": c_gross,
+            "tax_amount": c_tax,
+            "net_amount": c_net,
+            "paid_bank": collected_bank,
+            "paid_cash": collected_cash,
+            "paid_total": collected_total,
+            "remaining_amount": remaining,
+            "status": c_status,
+            "matched_txs": [
+                {
+                    "id": t.id,
+                    "txn_date": t.txn_date,
+                    "date_vn": _format_date_vn(t.txn_date),
+                    "reference_number": t.reference_number,
+                    "amount": int(t.credit_amount or 0),
+                    "description": t.description,
+                }
+                for t in tx_hits
+            ],
+        }
+
+        bkey = (c.worker_id_card or "").strip() or normalize_mst(c.worker_tax_code) or normalize_text(c.worker_name)
+        b = buyers_map.setdefault(
+            bkey,
+            {
+                "buyer_key": bkey,
+                "name": c.worker_name,
+                "project_name": c.project_name or "",
+                "id_card": c.worker_id_card or "",
+                "tax_code": c.worker_tax_code or "",
+                "bank_account": c.worker_bank_account or "",
+                "bank_name": c.worker_bank_name or "",
+                "contract_count": 0,
+                "total_value": 0,
+                "collected_bank": 0,
+                "collected_cash": 0,
+                "collected_total": 0,
+                "closing_net": 0,
+                "pending_docs_count": 0,
+                "contracts": [],
+            },
+        )
+        b["contract_count"] += 1
+        b["total_value"] += c_net
+        b["collected_bank"] += collected_bank
+        b["collected_cash"] += collected_cash
+        b["collected_total"] += collected_total
+        b["closing_net"] += remaining
+        if (c.status or "").lower() != "completed":
+            b["pending_docs_count"] += 1
+        b["contracts"].append(row_item)
+
+    personal_sales_buyers: list[dict[str, Any]] = []
+    personal_sales_total = 0
+    personal_sales_collected = 0
+    personal_sales_receivable = 0
+    for b in buyers_map.values():
+        b["status"] = "owing" if b["closing_net"] > 0 else ("overpaid" if b["closing_net"] < 0 else "settled")
+        if q_norm:
+            hay = " ".join([
+                normalize_text(b["name"]),
+                normalize_text(b["project_name"]),
+                normalize_text(b["id_card"]),
+                normalize_text(b["bank_account"]),
+                " ".join(normalize_text(c["contract_code"]) for c in b["contracts"]),
+            ])
+            if q_norm not in hay:
+                continue
+        personal_sales_total += b["total_value"]
+        personal_sales_collected += b["collected_total"]
+        if b["closing_net"] > 0:
+            personal_sales_receivable += b["closing_net"]
+        personal_sales_buyers.append(b)
+    personal_sales_buyers.sort(key=lambda x: (abs(x["closing_net"]), x["total_value"]), reverse=True)
+
     return {
         "from_date": from_date,
         "to_date": to_date,
@@ -2544,6 +2772,11 @@ def compute_individuals_summary(
             "piecework_owing_total": piecework_owing_total,
             "piecework_worker_count": len(piecework_workers),
             "piecework_contract_count": sum(w["contract_count"] for w in piecework_workers),
+            "personal_sales_total": personal_sales_total,
+            "personal_sales_collected": personal_sales_collected,
+            "personal_sales_receivable": personal_sales_receivable,
+            "personal_sales_buyer_count": len(personal_sales_buyers),
+            "personal_sales_contract_count": sum(b["contract_count"] for b in personal_sales_buyers),
             "payroll_total_net_payable": payroll_total_net_payable,
             "payroll_paid_for_period": payroll_paid_for_period,
             "payroll_prior_period_paid": payroll_prior_period_paid,
@@ -2553,6 +2786,7 @@ def compute_individuals_summary(
         },
         "piecework_workers": piecework_workers,
         "unmatched_piecework_txs": unmatched_piecework_txs,
+        "personal_sales_buyers": personal_sales_buyers,
         "payroll_employees": payroll_employees,
     }
 
@@ -2801,4 +3035,399 @@ def compute_card_reconciliation(
         "pairs": period_pairs,
         "open_debits": open_debits,
         "unmatched_refunds": unmatched_refunds,
+    }
+
+
+def _decl_invoice_tokens(so_hoa_don: str) -> list[str]:
+    clean = re.sub(r"^\s*A\s*[-–—]\s*", "", (so_hoa_don or "").strip(), flags=re.IGNORECASE)
+    if not clean:
+        return []
+    parts = [p.strip() for p in re.split(r"[/\s]+", clean) if p.strip()]
+    tokens: list[str] = []
+    full_ns = re.sub(r"[^a-z0-9]", "", normalize_text(clean))
+    if len(full_ns) >= 6:
+        tokens.append(full_ns)
+    for part in reversed(parts):
+        tok = re.sub(r"[^a-z0-9]", "", normalize_text(part))
+        if len(tok) >= 6 and tok not in tokens:
+            tokens.append(tok)
+    return tokens
+
+
+def compute_customs_reconciliation(
+    db: Session,
+    *,
+    from_date: str = "",
+    to_date: str = "",
+    q: str = "",
+) -> dict[str, Any]:
+    """Doi chieu to khai nhap khau voi lenh TT ngoai te (USD), the Alibaba Internet va thue/phi HQDT."""
+    if not from_date:
+        from_date = f"{date.today().year}-01-01"
+    if not to_date:
+        to_date = f"{date.today().year}-12-31"
+
+    decls = [
+        d
+        for d in db.scalars(select(InvCustomsDecl).order_by(InvCustomsDecl.ngay_dang_ky.asc(), InvCustomsDecl.id.asc()))
+        if (d.status or "").lower() != "void"
+    ]
+
+    folders = list(db.scalars(select(InvCustomsDriveFolder)))
+    folder_by_id = {f.id: f for f in folders}
+    folder_name_by_customs_id: dict[int, str] = {}
+    for f in folders:
+        if f.customs_id:
+            folder_name_by_customs_id[f.customs_id] = f.name or f.path or ""
+
+    drive_refs_by_customs_id: dict[int, set[str]] = {}
+    unlinked_folder_by_ref: dict[str, dict[str, str]] = {}
+    for doc in db.scalars(select(InvCustomsDriveDocument)):
+        txt = (doc.extracted_text or "").upper()
+        if not txt:
+            continue
+        f = folder_by_id.get(doc.folder_id)
+        if f is None:
+            continue
+        ft_refs = re.findall(r"\b(FT[A-Z0-9]{10,})\b", txt)
+        if not ft_refs:
+            continue
+        if f.customs_id:
+            s = drive_refs_by_customs_id.setdefault(f.customs_id, set())
+            s.update(ft_refs)
+        elif f.link_status in ("waiting_declaration", "ambiguous"):
+            for ref in ft_refs:
+                unlinked_folder_by_ref.setdefault(
+                    ref,
+                    {"folder_name": f.name or "", "link_status": f.link_status or ""},
+                )
+
+    tx_rows = list(
+        db.scalars(
+            select(BankTransaction)
+            .where(BankTransaction.category.in_(("import_payment", "card_payment", "tax_customs", "bank_fee")))
+            .order_by(BankTransaction.txn_date.asc(), BankTransaction.id.asc())
+        )
+    )
+
+    fx_txs: list[tuple[BankTransaction, dict[str, Any]]] = []
+    foreign_card_txs: list[tuple[BankTransaction, dict[str, Any]]] = []
+    tax_txs: list[BankTransaction] = []
+    fee_txs: list[BankTransaction] = []
+
+    for tx in tx_rows:
+        if tx.category == "import_payment" and tx.debit_amount > 0:
+            fx_txs.append((tx, _parse_fx_wire_meta(tx)))
+        elif tx.category == "card_payment" and tx.debit_amount > 0:
+            cmeta = _parse_card_tx_meta(tx)
+            if cmeta["channel"] == "internet" or cmeta["merchant_key"] == "alibaba":
+                foreign_card_txs.append((tx, cmeta))
+        elif tx.category == "tax_customs" and tx.debit_amount > 0 and "hqdt+" in (tx.description or "").lower():
+            tax_txs.append(tx)
+        elif tx.category == "bank_fee" and tx.debit_amount == 0 and (tx.fee_amount + tx.vat_amount) > 0:
+            fee_txs.append(tx)
+
+    used_pay_tx_ids: set[int] = set()
+    used_fee_tx_ids: set[int] = set()
+    decl_matches: dict[int, tuple[list[tuple[BankTransaction, str, dict[str, Any]]], str]] = {}
+
+    # Pass 1: exact FT reference found in linked Customs Drive documents (Debit Notes for Alibaba/USD)
+    for decl in decls:
+        refs = drive_refs_by_customs_id.get(decl.id, set())
+        if not refs:
+            continue
+        hits: list[tuple[BankTransaction, str, dict[str, Any]]] = []
+        for tx, fxm in fx_txs:
+            if tx.id not in used_pay_tx_ids and (tx.reference_number or "").upper() in refs:
+                hits.append((tx, "tt_usd", fxm))
+                used_pay_tx_ids.add(tx.id)
+        for tx, cm in foreign_card_txs:
+            if tx.id not in used_pay_tx_ids and (tx.reference_number or "").upper() in refs:
+                hits.append((tx, "card_alibaba", cm))
+                used_pay_tx_ids.add(tx.id)
+        if hits:
+            decl_matches[decl.id] = (hits, "Khớp số chứng từ Debit Note trên Drive Hải quan")
+
+    # Pass 2: exact Commercial Invoice / PI token in import_payment description
+    for decl in decls:
+        if decl.id in decl_matches:
+            continue
+        tokens = _decl_invoice_tokens(decl.so_hoa_don)
+        if not tokens:
+            continue
+        decl_fx = round(float(decl.tri_gia_nt or 0) + float(decl.phi_ship_nt or 0), 2)
+        cands: list[tuple[BankTransaction, dict[str, Any]]] = []
+        for tx, fxm in fx_txs:
+            if tx.id in used_pay_tx_ids:
+                continue
+            desc_ns = re.sub(r"[^a-z0-9]", "", normalize_text(tx.description))
+            inv_tok = re.sub(r"[^a-z0-9]", "", (fxm.get("invoice_ref") or "").lower())
+            if any(tok in desc_ns or (inv_tok and (tok == inv_tok or tok in inv_tok or inv_tok in tok)) for tok in tokens):
+                cands.append((tx, fxm))
+        if not cands:
+            continue
+        cands.sort(key=lambda pair: (abs((pair[1].get("fx_amount") or 0.0) - decl_fx), pair[0].txn_date))
+        tx, fxm = cands[0]
+        used_pay_tx_ids.add(tx.id)
+        decl_matches[decl.id] = ([(tx, "tt_usd", fxm)], f"Khớp mã Invoice/PI ({decl.so_hoa_don})")
+
+    # Pass 3: unique foreign/Alibaba internet card payment near invoice/declaration date & VND total
+    for decl in decls:
+        if decl.id in decl_matches:
+            continue
+        decl_vnd = int(round(decl.tri_gia_tinh_thue or 0))
+        if decl_vnd <= 0:
+            continue
+        anchor_str = decl.ngay_hoa_don or decl.ngay_dang_ky
+        try:
+            anchor_dt = date.fromisoformat(anchor_str)
+            decl_dt = date.fromisoformat(decl.ngay_dang_ky or anchor_str)
+        except ValueError:
+            continue
+        cands_card: list[tuple[BankTransaction, dict[str, Any]]] = []
+        for tx, cm in foreign_card_txs:
+            if tx.id in used_pay_tx_ids:
+                continue
+            try:
+                tx_dt = date.fromisoformat(tx.txn_date)
+            except ValueError:
+                continue
+            if (anchor_dt - tx_dt).days <= 15 and (tx_dt - decl_dt).days <= 3:
+                if 0.92 * decl_vnd <= tx.debit_amount <= 1.15 * decl_vnd:
+                    cands_card.append((tx, cm))
+        if len(cands_card) == 1:
+            tx, cm = cands_card[0]
+            used_pay_tx_ids.add(tx.id)
+            decl_matches[decl.id] = ([(tx, "card_alibaba", cm)], "Khớp giá trị & ngày thẻ Alibaba")
+
+    def _claim_wire_fee(tx: BankTransaction, inv_tokens: list[str]) -> int:
+        total_fee = 0
+        for ftx in fee_txs:
+            if ftx.id in used_fee_tx_ids or ftx.txn_date != tx.txn_date:
+                continue
+            fdesc_ns = re.sub(r"[^a-z0-9]", "", normalize_text(ftx.description))
+            if any(tok in fdesc_ns for tok in inv_tokens):
+                used_fee_tx_ids.add(ftx.id)
+                total_fee += int(ftx.fee_amount + ftx.vat_amount)
+        return total_fee
+
+    q_norm = normalize_text(q)
+    decl_items: list[dict[str, Any]] = []
+
+    for decl in decls:
+        if not _in_iso_period(decl.ngay_dang_ky or "", from_date, to_date):
+            continue
+        inv_tokens = _decl_invoice_tokens(decl.so_hoa_don)
+        matched_list, match_reason = decl_matches.get(decl.id, ([], ""))
+
+        payment_txs: list[dict[str, Any]] = []
+        wire_fee_vnd = 0
+        paid_fx_amount = 0.0
+        paid_bank_vnd = 0
+        channels_seen: set[str] = set()
+
+        for tx, ch, meta in matched_list:
+            channels_seen.add(ch)
+            paid_bank_vnd += int(tx.debit_amount or 0)
+            fx_amt = float(meta.get("fx_amount") or 0.0) if ch == "tt_usd" else 0.0
+            paid_fx_amount += fx_amt
+            if ch == "tt_usd":
+                tx_tokens = list(inv_tokens)
+                inv_ref = re.sub(r"[^a-z0-9]", "", (meta.get("invoice_ref") or "").lower())
+                if len(inv_ref) >= 6 and inv_ref not in tx_tokens:
+                    tx_tokens.append(inv_ref)
+                wire_fee_vnd += _claim_wire_fee(tx, tx_tokens)
+            payment_txs.append({
+                "id": tx.id,
+                "txn_date": tx.txn_date,
+                "date_vn": _format_date_vn(tx.txn_date),
+                "reference_number": tx.reference_number or "",
+                "channel": ch,
+                "amount_vnd": int(tx.debit_amount or 0),
+                "fx_amount": fx_amt,
+                "fx_rate": float(meta.get("fx_rate") or 0.0) if ch == "tt_usd" else 0.0,
+                "currency": meta.get("currency") or decl.nguyen_te or "USD",
+                "description": tx.description or "",
+            })
+
+        # Match HQDT+ import VAT/duty & 20k fee
+        tk_prefix = (decl.so_to_khai or "")[:11]
+        matched_tax_txs: list[dict[str, Any]] = []
+        customs_tax_paid = 0
+        customs_fee_paid = 0
+        if len(tk_prefix) >= 11:
+            needle = f"TK{tk_prefix}".upper()
+            for ttx in tax_txs:
+                desc_ns = re.sub(r"\s+", "", (ttx.description or "").upper())
+                if needle in desc_ns:
+                    is_fee = "TM2663" in desc_ns or int(ttx.debit_amount or 0) == 20_000
+                    amt = int(ttx.debit_amount or 0)
+                    if is_fee:
+                        customs_fee_paid += amt
+                    else:
+                        customs_tax_paid += amt
+                    matched_tax_txs.append({
+                        "id": ttx.id,
+                        "txn_date": ttx.txn_date,
+                        "date_vn": _format_date_vn(ttx.txn_date),
+                        "reference_number": ttx.reference_number or "",
+                        "amount": amt,
+                        "is_fee": is_fee,
+                    })
+
+        decl_fx_total = round(float(decl.tri_gia_nt or 0) + float(decl.phi_ship_nt or 0), 2)
+        decl_customs_vnd = int(round(decl.tri_gia_tinh_thue or 0))
+        customs_tax_expected = int(round((decl.tong_thue_nk or 0) + (decl.tong_thue_vat or 0)))
+
+        if "tt_usd" in channels_seen:
+            pay_ch = "tt_usd"
+            pay_status = "matched_fx"
+        elif "card_alibaba" in channels_seen:
+            pay_ch = "card_alibaba"
+            pay_status = "matched_card"
+        else:
+            pay_ch = "unmatched"
+            pay_status = "unpaid"
+
+        if customs_tax_expected > 0 and customs_tax_paid >= customs_tax_expected - 5:
+            tax_status = "paid"
+        elif customs_tax_expected == 0 and (customs_tax_paid > 0 or customs_fee_paid > 0):
+            tax_status = "paid"
+        elif customs_tax_paid > 0 or customs_fee_paid > 0:
+            tax_status = "partial"
+        else:
+            tax_status = "unpaid"
+
+        folder_name = folder_name_by_customs_id.get(decl.id, "")
+        item = {
+            "decl_id": decl.id,
+            "so_to_khai": decl.so_to_khai,
+            "ngay_dang_ky": decl.ngay_dang_ky,
+            "date_vn": _format_date_vn(decl.ngay_dang_ky),
+            "so_hoa_don": decl.so_hoa_don,
+            "ngay_hoa_don": decl.ngay_hoa_don,
+            "nguoi_xk": decl.nguoi_xk,
+            "nuoc_xk": decl.nuoc_xk,
+            "folder_name": folder_name,
+            "nguyen_te": decl.nguyen_te or "USD",
+            "tri_gia_nt": round(float(decl.tri_gia_nt or 0), 2),
+            "phi_ship_nt": round(float(decl.phi_ship_nt or 0), 2),
+            "decl_fx_total": decl_fx_total,
+            "ti_gia": float(decl.ti_gia or 0),
+            "decl_customs_vnd": decl_customs_vnd,
+            "paid_fx_amount": round(paid_fx_amount, 2),
+            "paid_bank_vnd": paid_bank_vnd,
+            "wire_fee_vnd": wire_fee_vnd,
+            "fx_diff_vnd": (paid_bank_vnd - decl_customs_vnd) if paid_bank_vnd > 0 else 0,
+            "customs_tax_expected": customs_tax_expected,
+            "customs_tax_paid": customs_tax_paid,
+            "customs_fee_paid": customs_fee_paid,
+            "payment_channel": pay_ch,
+            "payment_status": pay_status,
+            "tax_status": tax_status,
+            "match_reason": match_reason,
+            "payment_txs": payment_txs,
+            "tax_txs": matched_tax_txs,
+        }
+
+        if q_norm:
+            hay = normalize_text(
+                " ".join([
+                    decl.so_to_khai or "",
+                    decl.so_hoa_don or "",
+                    decl.nguoi_xk or "",
+                    folder_name,
+                    " ".join(p["reference_number"] for p in payment_txs),
+                ])
+            )
+            if q_norm not in hay:
+                continue
+
+        decl_items.append(item)
+
+    # Unmatched / in-transit import payments awaiting declaration (e.g. 26NNH004, Alibaba waiting_declaration)
+    in_transit_payments: list[dict[str, Any]] = []
+    for tx, fxm in fx_txs:
+        if tx.id in used_pay_tx_ids or not _in_iso_period(tx.txn_date, from_date, to_date):
+            continue
+        inv_ref = fxm.get("invoice_ref") or ""
+        inv_tok = re.sub(r"[^a-z0-9]", "", inv_ref.lower())
+        wire_fee_vnd = _claim_wire_fee(tx, [inv_tok] if len(inv_tok) >= 6 else [])
+        hint = unlinked_folder_by_ref.get((tx.reference_number or "").upper(), {})
+        entry = {
+            "id": tx.id,
+            "txn_date": tx.txn_date,
+            "date_vn": _format_date_vn(tx.txn_date),
+            "reference_number": tx.reference_number or "",
+            "channel": "tt_usd",
+            "amount_vnd": int(tx.debit_amount or 0),
+            "fx_amount": round(float(fxm.get("fx_amount") or 0.0), 2),
+            "fx_rate": float(fxm.get("fx_rate") or 0.0),
+            "currency": fxm.get("currency") or "USD",
+            "invoice_ref": inv_ref,
+            "wire_fee_vnd": wire_fee_vnd,
+            "folder_name": hint.get("folder_name", ""),
+            "folder_status": hint.get("link_status", ""),
+            "description": tx.description or "",
+        }
+        if q_norm:
+            hay = normalize_text(
+                f"{entry['reference_number']} {entry['invoice_ref']} {entry['folder_name']} {entry['description']}"
+            )
+            if q_norm not in hay:
+                continue
+        in_transit_payments.append(entry)
+
+    for tx, cm in foreign_card_txs:
+        if tx.id in used_pay_tx_ids or not _in_iso_period(tx.txn_date, from_date, to_date):
+            continue
+        hint = unlinked_folder_by_ref.get((tx.reference_number or "").upper(), {})
+        entry = {
+            "id": tx.id,
+            "txn_date": tx.txn_date,
+            "date_vn": _format_date_vn(tx.txn_date),
+            "reference_number": tx.reference_number or "",
+            "channel": "card_alibaba",
+            "amount_vnd": int(tx.debit_amount or 0),
+            "fx_amount": 0.0,
+            "fx_rate": 0.0,
+            "currency": "VND",
+            "invoice_ref": cm.get("app_code") or "",
+            "wire_fee_vnd": 0,
+            "folder_name": hint.get("folder_name", ""),
+            "folder_status": hint.get("link_status", ""),
+            "description": tx.description or "",
+        }
+        if q_norm:
+            hay = normalize_text(
+                f"{entry['reference_number']} {entry['invoice_ref']} {entry['folder_name']} {entry['description']}"
+            )
+            if q_norm not in hay:
+                continue
+        in_transit_payments.append(entry)
+
+    decl_items.sort(key=lambda d: (d["ngay_dang_ky"], d["decl_id"]), reverse=True)
+    in_transit_payments.sort(key=lambda t: (t["txn_date"], t["id"]), reverse=True)
+
+    return {
+        "from_date": from_date,
+        "to_date": to_date,
+        "kpi": {
+            "decl_count": len(decl_items),
+            "matched_decl_count": sum(1 for d in decl_items if d["payment_status"] != "unpaid"),
+            "tt_matched_count": sum(1 for d in decl_items if d["payment_channel"] == "tt_usd"),
+            "card_matched_count": sum(1 for d in decl_items if d["payment_channel"] == "card_alibaba"),
+            "unpaid_decl_count": sum(1 for d in decl_items if d["payment_status"] == "unpaid"),
+            "tax_paid_decl_count": sum(1 for d in decl_items if d["tax_status"] == "paid"),
+            "total_decl_fx_usd": round(sum(d["decl_fx_total"] for d in decl_items), 2),
+            "total_decl_customs_vnd": sum(d["decl_customs_vnd"] for d in decl_items),
+            "matched_bank_paid_vnd": sum(d["paid_bank_vnd"] for d in decl_items),
+            "total_wire_fee_vnd": sum(d["wire_fee_vnd"] for d in decl_items) + sum(t["wire_fee_vnd"] for t in in_transit_payments),
+            "total_customs_tax_paid_vnd": sum(d["customs_tax_paid"] for d in decl_items),
+            "total_customs_fee_paid_vnd": sum(d["customs_fee_paid"] for d in decl_items),
+            "in_transit_count": len(in_transit_payments),
+            "in_transit_paid_vnd": sum(t["amount_vnd"] for t in in_transit_payments),
+        },
+        "declarations": decl_items,
+        "in_transit_payments": in_transit_payments,
     }

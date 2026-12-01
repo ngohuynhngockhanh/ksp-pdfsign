@@ -2607,6 +2607,18 @@ export const api = {
     const qs = q.toString();
     return req<PartnerDebtCardReconResp>(`/api/partner-debt/card-reconciliation${qs ? `?${qs}` : ""}`);
   },
+  async partnerDebtCustomsReconciliation(params?: {
+    from_date?: string;
+    to_date?: string;
+    q?: string;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.q) q.set("q", params.q);
+    const qs = q.toString();
+    return req<PartnerDebtCustomsReconResp>(`/api/partner-debt/customs-reconciliation${qs ? `?${qs}` : ""}`);
+  },
   async partnerDebtPartners(q = "", refresh = false) {
     const p = new URLSearchParams();
     if (q) p.set("q", q);
@@ -6862,6 +6874,7 @@ export interface PieceworkContractReconItem {
   contract_type: string;
   contract_date: string;
   date_vn: string;
+  project_name?: string;
   title: string;
   payment_method: string;
   doc_status: string;
@@ -6948,6 +6961,25 @@ export interface PayrollEmployeeReconItem {
   transactions: PayrollIndividualTxItem[];
 }
 
+export interface PersonalSaleBuyerItem {
+  buyer_key: string;
+  name: string;
+  project_name: string;
+  id_card: string;
+  tax_code: string;
+  bank_account: string;
+  bank_name: string;
+  contract_count: number;
+  total_value: number;
+  collected_bank: number;
+  collected_cash: number;
+  collected_total: number;
+  closing_net: number;
+  pending_docs_count: number;
+  status: "owing" | "overpaid" | "settled";
+  contracts: PieceworkContractReconItem[];
+}
+
 export interface PartnerDebtIndividualsResp {
   from_date: string;
   to_date: string;
@@ -6957,6 +6989,11 @@ export interface PartnerDebtIndividualsResp {
     piecework_owing_total: number;
     piecework_worker_count: number;
     piecework_contract_count: number;
+    personal_sales_total: number;
+    personal_sales_collected: number;
+    personal_sales_receivable: number;
+    personal_sales_buyer_count: number;
+    personal_sales_contract_count: number;
     payroll_total_net_payable: number;
     payroll_paid_for_period: number;
     payroll_prior_period_paid: number;
@@ -6966,6 +7003,7 @@ export interface PartnerDebtIndividualsResp {
   };
   piecework_workers: PieceworkWorkerItem[];
   unmatched_piecework_txs: UnmatchedPieceworkTxItem[];
+  personal_sales_buyers: PersonalSaleBuyerItem[];
   payroll_employees: PayrollEmployeeReconItem[];
 }
 
@@ -7031,5 +7069,98 @@ export interface PartnerDebtCardReconResp {
   pairs: CardReconPairItem[];
   open_debits: CardReconTxRef[];
   unmatched_refunds: CardReconTxRef[];
+}
+
+export interface CustomsReconPaymentTxItem {
+  id: number;
+  txn_date: string;
+  date_vn: string;
+  reference_number: string;
+  channel: "tt_usd" | "card_alibaba" | string;
+  amount_vnd: number;
+  fx_amount: number;
+  fx_rate: number;
+  currency: string;
+  description: string;
+}
+
+export interface CustomsReconTaxTxItem {
+  id: number;
+  txn_date: string;
+  date_vn: string;
+  reference_number: string;
+  amount: number;
+  is_fee: boolean;
+}
+
+export interface CustomsReconDeclItem {
+  decl_id: number;
+  so_to_khai: string;
+  ngay_dang_ky: string;
+  date_vn: string;
+  so_hoa_don: string;
+  ngay_hoa_don: string;
+  nguoi_xk: string;
+  nuoc_xk: string;
+  folder_name: string;
+  nguyen_te: string;
+  tri_gia_nt: number;
+  phi_ship_nt: number;
+  decl_fx_total: number;
+  ti_gia: number;
+  decl_customs_vnd: number;
+  paid_fx_amount: number;
+  paid_bank_vnd: number;
+  wire_fee_vnd: number;
+  fx_diff_vnd: number;
+  customs_tax_expected: number;
+  customs_tax_paid: number;
+  customs_fee_paid: number;
+  payment_channel: "tt_usd" | "card_alibaba" | "unmatched" | string;
+  payment_status: "matched_fx" | "matched_card" | "unpaid" | string;
+  tax_status: "paid" | "partial" | "unpaid" | string;
+  match_reason: string;
+  payment_txs: CustomsReconPaymentTxItem[];
+  tax_txs: CustomsReconTaxTxItem[];
+}
+
+export interface CustomsReconInTransitItem {
+  id: number;
+  txn_date: string;
+  date_vn: string;
+  reference_number: string;
+  channel: "tt_usd" | "card_alibaba" | string;
+  amount_vnd: number;
+  fx_amount: number;
+  fx_rate: number;
+  currency: string;
+  invoice_ref: string;
+  wire_fee_vnd: number;
+  folder_name: string;
+  folder_status: string;
+  description: string;
+}
+
+export interface PartnerDebtCustomsReconResp {
+  from_date: string;
+  to_date: string;
+  kpi: {
+    decl_count: number;
+    matched_decl_count: number;
+    tt_matched_count: number;
+    card_matched_count: number;
+    unpaid_decl_count: number;
+    tax_paid_decl_count: number;
+    total_decl_fx_usd: number;
+    total_decl_customs_vnd: number;
+    matched_bank_paid_vnd: number;
+    total_wire_fee_vnd: number;
+    total_customs_tax_paid_vnd: number;
+    total_customs_fee_paid_vnd: number;
+    in_transit_count: number;
+    in_transit_paid_vnd: number;
+  };
+  declarations: CustomsReconDeclItem[];
+  in_transit_payments: CustomsReconInTransitItem[];
 }
 

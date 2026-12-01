@@ -5,6 +5,7 @@ import {
   type BankStatementItem,
   type BankTransactionItem,
   type PartnerDebtCardReconResp,
+  type PartnerDebtCustomsReconResp,
   type PartnerListItem,
 } from "../../api";
 import {
@@ -22,6 +23,7 @@ import {
 import {
   TX_CATEGORY_LABELS,
   fmtDateVn,
+  fmtNum,
   fmtVnd,
   txCategoryShortLabel,
   txCategoryTone,
@@ -48,6 +50,9 @@ export function BankStatementsTab({
   const [cardMerchantFilter, setCardMerchantFilter] = useState("");
   const [cardViewMode, setCardViewMode] = useState<"pairs" | "open" | "unmatched">("pairs");
   const [showAllCardRows, setShowAllCardRows] = useState(false);
+  const [customsRecon, setCustomsRecon] = useState<PartnerDebtCustomsReconResp | null>(null);
+  const [customsViewMode, setCustomsViewMode] = useState<"decls" | "transit">("decls");
+  const [showAllCustomsRows, setShowAllCustomsRows] = useState(false);
   const [txs, setTxs] = useState<BankTransactionItem[]>([]);
   const [totalTxs, setTotalTxs] = useState(0);
   const [partners, setPartners] = useState<PartnerListItem[]>([]);
@@ -76,15 +81,17 @@ export function BankStatementsTab({
 
   const loadStatementsAndPartners = useCallback(async () => {
     try {
-      const [stRes, pRes, cRes] = await Promise.all([
+      const [stRes, pRes, cRes, custRes] = await Promise.all([
         api.partnerDebtBankStatements(),
         api.partnerDebtPartners(),
         api.partnerDebtCardReconciliation({ from_date: fromDate, to_date: toDate }),
+        api.partnerDebtCustomsReconciliation({ from_date: fromDate, to_date: toDate }),
       ]);
       setStmts(stRes.items);
       setContinuity(stRes.continuity);
       setPartners(pRes.items);
       setCardRecon(cRes);
+      setCustomsRecon(custRes);
     } catch (e) {
       onNotify((e as Error).message, "danger");
     }
@@ -772,6 +779,313 @@ export function BankStatementsTab({
                   onClick={() => setShowAllCardRows((prev) => !prev)}
                 >
                   {showAllCardRows ? "Thu gọn" : `Xem tất cả ${activeTotal} mục`}
+                </AppButton>
+              </div>
+            )}
+          </SectionCard>
+        );
+      })()}
+
+      {customsRecon && (customsRecon.kpi.decl_count > 0 || customsRecon.kpi.in_transit_count > 0) && (() => {
+        const decls = customsRecon.declarations;
+        const transit = customsRecon.in_transit_payments;
+        const effectiveMode =
+          customsViewMode === "decls" && decls.length === 0 && transit.length > 0 ? "transit" : customsViewMode;
+        const activeTotal = effectiveMode === "decls" ? decls.length : transit.length;
+        const visibleDecls = showAllCustomsRows ? decls : decls.slice(0, 5);
+        const visibleTransit = showAllCustomsRows ? transit : transit.slice(0, 5);
+
+        const chLabel = (ch: string) =>
+          ch === "tt_usd" ? "TT USD" : ch === "card_alibaba" ? "Thẻ Alibaba" : "Chưa khớp";
+
+        return (
+          <SectionCard
+            title="Đối chiếu Tờ khai Nhập khẩu (USD TT & Thẻ Alibaba)"
+            icon="globe"
+            padding="flush"
+          >
+            <div className="ui-pad-3 ui-stack--sm">
+              <div className="pd-indiv-kpi-grid">
+                <div className="pd-substat-box">
+                  <span className="pd-substat-label">Tờ khai NK trong kỳ</span>
+                  <strong className="pd-substat-val">{fmtVnd(customsRecon.kpi.total_decl_customs_vnd)}</strong>
+                  <span className="pd-substat-sub">
+                    {customsRecon.kpi.decl_count} TK · {customsRecon.kpi.total_decl_fx_usd.toLocaleString("en-US", { maximumFractionDigits: 2 })} USD
+                  </span>
+                </div>
+                <div className={`pd-substat-box ${customsRecon.kpi.unpaid_decl_count === 0 ? "is-ok" : "is-warn"}`}>
+                  <span className="pd-substat-label">Đã khớp thanh toán</span>
+                  <strong className="pd-substat-val pd-amt--success">{fmtVnd(customsRecon.kpi.matched_bank_paid_vnd)}</strong>
+                  <span className="pd-substat-sub">
+                    {customsRecon.kpi.matched_decl_count}/{customsRecon.kpi.decl_count} TK ({customsRecon.kpi.tt_matched_count} TT ·{" "}
+                    {customsRecon.kpi.card_matched_count} Thẻ)
+                  </span>
+                </div>
+                <div className={`pd-substat-box ${customsRecon.kpi.in_transit_count > 0 ? "is-warn" : ""}`}>
+                  <span className="pd-substat-label">TT trước / Chờ tờ khai</span>
+                  <strong className="pd-substat-val">{fmtVnd(customsRecon.kpi.in_transit_paid_vnd)}</strong>
+                  <span className="pd-substat-sub">
+                    {customsRecon.kpi.in_transit_count} lệnh chờ TK · Phí NH {fmtVnd(customsRecon.kpi.total_wire_fee_vnd)}
+                  </span>
+                </div>
+                <div
+                  className={`pd-substat-box ${customsRecon.kpi.tax_paid_decl_count === customsRecon.kpi.decl_count ? "is-ok" : "is-warn"}`}
+                >
+                  <span className="pd-substat-label">Thuế & Phí HQ (HQDT)</span>
+                  <strong className="pd-substat-val">
+                    {fmtVnd(customsRecon.kpi.total_customs_tax_paid_vnd + customsRecon.kpi.total_customs_fee_paid_vnd)}
+                  </strong>
+                  <span className="pd-substat-sub">
+                    Nộp thuế {customsRecon.kpi.tax_paid_decl_count}/{customsRecon.kpi.decl_count} TK
+                  </span>
+                </div>
+              </div>
+
+              <div className="pd-card-recon-modes">
+                <button
+                  type="button"
+                  className={`pd-chip${effectiveMode === "decls" ? " is-active pd-chip--success" : ""}`}
+                  onClick={() => {
+                    setCustomsViewMode("decls");
+                    setShowAllCustomsRows(false);
+                  }}
+                >
+                  Tờ khai NK ({decls.length})
+                </button>
+                <button
+                  type="button"
+                  className={`pd-chip${effectiveMode === "transit" ? " is-active pd-chip--warning" : ""}`}
+                  onClick={() => {
+                    setCustomsViewMode("transit");
+                    setShowAllCustomsRows(false);
+                  }}
+                >
+                  Đã TT chờ tờ khai ({transit.length})
+                </button>
+              </div>
+            </div>
+
+            {effectiveMode === "decls" ? (
+              <DataView
+                tableClassName="ui-table-scroll-wrap pd-table-wrap"
+                empty={
+                  visibleDecls.length === 0 ? (
+                    <EmptyState icon="globe" title="Chưa có tờ khai nhập khẩu trong kỳ" compact />
+                  ) : undefined
+                }
+                desktop={
+                  <table className="ui-table pd-table">
+                    <thead>
+                      <tr>
+                        <th>Số Tờ khai / Hóa đơn</th>
+                        <th>NCC Nước ngoài</th>
+                        <th className="col-num">Trị giá TK</th>
+                        <th className="col-num">Thanh toán NH</th>
+                        <th className="col-num">Thuế & Phí HQ</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleDecls.map((d) => (
+                        <tr key={d.decl_id}>
+                          <td>
+                            <div className="ui-mono ui-text-semibold">{d.so_to_khai}</div>
+                            <div className="ui-text-xs ui-muted">
+                              {d.date_vn} · {d.so_hoa_don}
+                            </div>
+                            {d.folder_name && <div className="ui-text-xs pd-amt--brand">{d.folder_name}</div>}
+                          </td>
+                          <td>
+                            <div className="ui-text-semibold">{d.nguoi_xk}</div>
+                            <div className="ui-text-xs ui-muted">
+                              {d.match_reason || "—"}
+                            </div>
+                          </td>
+                          <td className="col-num">
+                            <div className="pd-amt">{fmtVnd(d.decl_customs_vnd)}</div>
+                            <div className="ui-text-xs ui-muted ui-mono">
+                              {d.decl_fx_total.toLocaleString("en-US", { maximumFractionDigits: 2 })} {d.nguyen_te} @ {fmtNum(d.ti_gia)}
+                            </div>
+                          </td>
+                          <td className="col-num">
+                            <div className="pd-card-recon-cell-title" style={{ justifyContent: "flex-end" }}>
+                              <StatusBadge
+                                tone={d.payment_channel === "tt_usd" ? "brand" : d.payment_channel === "card_alibaba" ? "info" : "warning"}
+                                size="sm"
+                              >
+                                {chLabel(d.payment_channel)}
+                              </StatusBadge>
+                              <span className="pd-amt pd-amt--success">
+                                {d.paid_bank_vnd > 0 ? fmtVnd(d.paid_bank_vnd) : "—"}
+                              </span>
+                            </div>
+                            {d.payment_txs.map((ptx) => (
+                              <div key={ptx.id} className="ui-text-xs ui-muted ui-mono">
+                                {ptx.date_vn} · {ptx.reference_number}
+                                {ptx.fx_amount > 0 ? ` (${ptx.fx_amount} ${ptx.currency} @ ${fmtNum(ptx.fx_rate)})` : ""}
+                              </div>
+                            ))}
+                            {d.wire_fee_vnd > 0 && (
+                              <div className="ui-text-xs ui-muted">Phí TT NH: {fmtVnd(d.wire_fee_vnd)}</div>
+                            )}
+                          </td>
+                          <td className="col-num">
+                            <div>
+                              <StatusBadge tone={d.tax_status === "paid" ? "success" : "warning"} size="sm">
+                                {d.tax_status === "paid" ? "Đã nộp thuế" : "Chưa đủ thuế"}
+                              </StatusBadge>
+                            </div>
+                            <div className="ui-text-xs ui-muted ui-mt-1">
+                              Thuế: <strong>{fmtVnd(d.customs_tax_paid)}</strong>
+                            </div>
+                            {d.customs_fee_paid > 0 && (
+                              <div className="ui-text-xs ui-muted">Phí HQ: {fmtVnd(d.customs_fee_paid)}</div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                }
+                mobileCards={
+                  <div className="pd-card-list">
+                    {visibleDecls.map((d) => (
+                      <article key={d.decl_id} className="pd-card">
+                        <div className="pd-card-top">
+                          <div className="pd-card-ids">
+                            <span className="pd-mst-code">{d.so_to_khai}</span>
+                            <span className="ui-muted ui-mono">{d.date_vn}</span>
+                          </div>
+                          <StatusBadge
+                            tone={d.payment_channel === "tt_usd" ? "brand" : d.payment_channel === "card_alibaba" ? "info" : "warning"}
+                            size="sm"
+                          >
+                            {chLabel(d.payment_channel)}
+                          </StatusBadge>
+                        </div>
+                        <div className="pd-card-name">{d.nguoi_xk}</div>
+                        <div className="ui-text-xs ui-muted">
+                          {d.so_hoa_don}
+                          {d.folder_name ? ` · ${d.folder_name}` : ""}
+                        </div>
+                        <div className="pd-card-stats">
+                          <div className="pd-stat-cell">
+                            <span className="pd-stat-label">Trị giá TK</span>
+                            <strong className="pd-stat-val">{fmtVnd(d.decl_customs_vnd)}</strong>
+                          </div>
+                          <div className="pd-stat-cell">
+                            <span className="pd-stat-label">Đã TT NH</span>
+                            <strong className="pd-stat-val pd-amt--success">{fmtVnd(d.paid_bank_vnd)}</strong>
+                          </div>
+                          <div className="pd-stat-cell">
+                            <span className="pd-stat-label">Thuế HQ</span>
+                            <strong className="pd-stat-val">{fmtVnd(d.customs_tax_paid)}</strong>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                }
+              />
+            ) : (
+              <DataView
+                tableClassName="ui-table-scroll-wrap pd-table-wrap"
+                empty={
+                  visibleTransit.length === 0 ? (
+                    <EmptyState icon="check-circle" title="Không còn lệnh TT ngoại tệ nào chờ tờ khai" compact />
+                  ) : undefined
+                }
+                desktop={
+                  <table className="ui-table pd-table">
+                    <thead>
+                      <tr>
+                        <th>Ngày / Bút toán</th>
+                        <th>Kênh / Mã Hóa đơn</th>
+                        <th>Hồ sơ Drive / Diễn giải</th>
+                        <th className="col-num">Số tiền đã chi</th>
+                        <th>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleTransit.map((t) => (
+                        <tr key={t.id}>
+                          <td className="ui-nowrap">
+                            <div>{t.date_vn}</div>
+                            <div className="ui-muted ui-mono">{t.reference_number}</div>
+                          </td>
+                          <td>
+                            <div>
+                              <StatusBadge tone={t.channel === "tt_usd" ? "brand" : "info"} size="sm">
+                                {chLabel(t.channel)}
+                              </StatusBadge>
+                            </div>
+                            {t.invoice_ref && <div className="ui-mono ui-text-xs ui-mt-1">{t.invoice_ref}</div>}
+                          </td>
+                          <td className="ui-wrap">
+                            {t.folder_name && <div className="ui-text-semibold pd-amt--brand">{t.folder_name}</div>}
+                            <div className="ui-muted">{t.description}</div>
+                          </td>
+                          <td className="col-num">
+                            <div className="pd-amt">{fmtVnd(t.amount_vnd)}</div>
+                            {t.fx_amount > 0 && (
+                              <div className="ui-text-xs ui-muted ui-mono">
+                                {t.fx_amount} {t.currency} @ {fmtNum(t.fx_rate)}
+                              </div>
+                            )}
+                            {t.wire_fee_vnd > 0 && (
+                              <div className="ui-text-xs ui-muted">Phí TT: {fmtVnd(t.wire_fee_vnd)}</div>
+                            )}
+                          </td>
+                          <td className="ui-nowrap">
+                            <StatusBadge tone="warning" size="sm">
+                              Chờ mở tờ khai
+                            </StatusBadge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                }
+                mobileCards={
+                  <div className="pd-card-list">
+                    {visibleTransit.map((t) => (
+                      <article key={t.id} className="pd-card">
+                        <div className="pd-card-top">
+                          <span className="ui-muted ui-mono">
+                            {t.date_vn} · {t.reference_number}
+                          </span>
+                          <StatusBadge tone="warning" size="sm">
+                            Chờ mở TK
+                          </StatusBadge>
+                        </div>
+                        <div className="pd-card-name">
+                          {chLabel(t.channel)} {t.invoice_ref ? `· ${t.invoice_ref}` : ""}
+                        </div>
+                        {t.folder_name && <div className="ui-text-semibold pd-amt--brand">{t.folder_name}</div>}
+                        <div className="ui-muted ui-wrap">{t.description}</div>
+                        <div className="pd-card-foot">
+                          <span className="ui-muted ui-mono">
+                            {t.fx_amount > 0 ? `${t.fx_amount} ${t.currency}` : ""}
+                          </span>
+                          <strong className="pd-amt">{fmtVnd(t.amount_vnd)}</strong>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                }
+              />
+            )}
+
+            {activeTotal > 5 && (
+              <div className="pd-list-footer">
+                <span>
+                  Đang hiển thị {Math.min(showAllCustomsRows ? activeTotal : 5, activeTotal)} / {activeTotal} mục
+                </span>
+                <AppButton
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setShowAllCustomsRows((prev) => !prev)}
+                >
+                  {showAllCustomsRows ? "Thu gọn" : `Xem tất cả ${activeTotal} mục`}
                 </AppButton>
               </div>
             )}

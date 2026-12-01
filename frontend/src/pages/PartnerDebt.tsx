@@ -296,7 +296,9 @@ export function PartnerDebt({
           onNotify={notify}
           onSummaryLoaded={(ind) =>
             setIndividualsBadgeCount(
-              ind.kpi.piecework_worker_count + ind.kpi.payroll_employee_count,
+              ind.kpi.piecework_worker_count +
+                ind.kpi.personal_sales_buyer_count +
+                ind.kpi.payroll_employee_count,
             )
           }
         />
