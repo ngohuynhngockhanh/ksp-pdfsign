@@ -18,18 +18,27 @@ BACKEND_DIR = REPO_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from sqlalchemy import func, select  # noqa: E402
+from sqlalchemy import delete, func, select  # noqa: E402
 
 from app import db, drive, storage_drive  # noqa: E402
 from app.config import get_settings  # noqa: E402
 
 PROJECT_CODE = "BILLIARD-LIVE-MASTER-HUB"
-ROOT_NAME = "Billiard Live — Báo Giá, Hướng Dẫn & Thư Viện Highlight AI"
+LEGACY_PORTFOLIO_PROJECT_CODE = "BILLIARD-LIVE-PORTFOLIO"
+ROOT_NAME = "Billiard Live — Portfolio, Báo Giá, Hướng Dẫn & Thư Viện Highlight AI"
 ROOT_DESC = (
-    "Kho tổng hợp chính thức giải pháp Billiard Live (iNut JSC): "
-    "Bảng tổng hợp báo giá chuẩn (.md & .pdf), các mẫu báo giá 10 bàn hiện hành (iNut & 16Pool), "
-    "video hướng dẫn tạo clip AI trên điện thoại và thư viện Highlight AI / Video Ads thực tế tại các CLB."
+    "Kho tài liệu & demo chính thức giải pháp Billiard Live (iNut JSC): "
+    "Portfolio Bảng giá lẻ (4 / 8 / 10 / 16 camera · VAT 8% · tặng 01 license AI VIP 300k), "
+    "các mẫu báo giá tham chiếu, video hướng dẫn trên điện thoại và thư viện Highlight AI / AI VAR thực tế tại các CLB."
 )
+
+INTERNAL_FILENAMES_TO_PURGE = {
+    "BANG_GIA_PHAN_MEM_BILLIARD_LIVE.pdf",
+    "BANG_GIA_PHAN_MEM_BILLIARD_LIVE.md",
+}
+SUBFOLDER_PURGE_MAP: dict[str, set[str]] = {
+    "06_Video_Ads_Pro_Kiosk_Va_AI_VAR": {"bida-facebook-ad-copy.md"},
+}
 
 SUBFOLDER_SPECS: list[dict] = [
     {
@@ -75,27 +84,29 @@ SUBFOLDER_SPECS: list[dict] = [
     {
         "name": "06_Video_Ads_Pro_Kiosk_Va_AI_VAR",
         "sort_order": 60,
-        "description": "Trọn bộ Video Facebook Ads (Feed 1:1 & Reels 9:16), Thumbnail & Caption chạy Ads cho Bảng điểm Pro Kiosk & AI VAR Bida 4.0",
+        "description": "Video & hình ảnh giới thiệu Bảng điểm Pro Kiosk và Trọng tài AI VAR Bida 4.0",
         "section_tag": "ads-kiosk-var",
         "doc_ids": [],
-        "asset_item_ids": [221, 222, 223, 224],
+        "asset_item_ids": [221, 222, 223],
     },
 ]
 
 ROOT_PINNED_FILES = [
     {
-        "path": HERE / "BANG_GIA_PHAN_MEM_BILLIARD_LIVE.pdf",
-        "display_name": "BANG_GIA_PHAN_MEM_BILLIARD_LIVE.pdf",
-        "note": "Bảng tổng hợp báo giá các gói phần mềm Billiard Live (PDF A4 — INUT JSC)",
+        "path": HERE / "PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf",
+        "display_name": "PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf",
+        "note": "Portfolio & Bảng giá lẻ giải pháp Billiard Live — 4/8/10/16 cam + AI VIP (PDF A4 — INUT JSC)",
         "sort_order": 10,
-        "section_tag": "bang-gia",
+        "section_tag": "portfolio",
+        "quote_sort_order": 1,
     },
     {
-        "path": HERE / "BANG_GIA_PHAN_MEM_BILLIARD_LIVE.md",
-        "display_name": "BANG_GIA_PHAN_MEM_BILLIARD_LIVE.md",
-        "note": "Tài liệu nguồn Markdown bảng tổng hợp báo giá Billiard Live & kho link ánh xạ",
+        "path": HERE / "PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.md",
+        "display_name": "PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.md",
+        "note": "Portfolio & Bảng giá lẻ giải pháp Billiard Live — bản đọc nhanh trực tuyến (Markdown)",
         "sort_order": 20,
-        "section_tag": "bang-gia",
+        "section_tag": "portfolio",
+        "quote_sort_order": 2,
     },
 ]
 
@@ -267,10 +278,195 @@ def _clone_zero_copy_assets(
     return added, skipped
 
 
+def _purge_items_by_filename(
+    sess,
+    folder_id: int,
+    filenames: set[str],
+    gc_sids: set[str],
+    gc_tids: set[str],
+) -> int:
+    """Xóa các FolderItem có original_filename nằm trong danh sách cần gỡ khỏi một thư mục."""
+    if not filenames:
+        return 0
+    rows = sess.scalars(
+        select(db.FolderItem).where(
+            db.FolderItem.folder_id == folder_id,
+            db.FolderItem.original_filename.in_(filenames),
+        )
+    ).all()
+    if not rows:
+        return 0
+    removed_ids = []
+    for row in rows:
+        removed_ids.append(row.id)
+        if row.storage_doc_id:
+            gc_sids.add(row.storage_doc_id)
+        if row.thumb_doc_id:
+            gc_tids.add(row.thumb_doc_id)
+    sess.execute(
+        delete(db.FolderAccessLog).where(db.FolderAccessLog.item_id.in_(removed_ids))
+    )
+    sess.execute(delete(db.FolderItem).where(db.FolderItem.id.in_(removed_ids)))
+    sess.commit()
+    return len(removed_ids)
+
+
+def _sync_zero_copy_pinned_into_subfolder(
+    sess,
+    dest_folder: db.Folder,
+    root_folder_id: int,
+    specs: list[dict],
+    *,
+    section_tag: str,
+    admin_id: int | None,
+    gc_sids: set[str],
+    gc_tids: set[str],
+) -> tuple[int, int]:
+    """Ánh xạ zero-copy và ghim đầu mục các tệp Portfolio từ thư mục gốc vào mục Báo giá."""
+    added_or_updated = 0
+    skipped = 0
+    for spec in specs:
+        orig_name = spec["path"].name[:255]
+        src = sess.scalar(
+            select(db.FolderItem)
+            .where(
+                db.FolderItem.folder_id == root_folder_id,
+                db.FolderItem.item_kind == "asset",
+                db.FolderItem.original_filename == orig_name,
+            )
+            .order_by(db.FolderItem.id.asc())
+        )
+        if not src or not src.storage_doc_id:
+            skipped += 1
+            continue
+
+        matches = sess.scalars(
+            select(db.FolderItem)
+            .where(
+                db.FolderItem.folder_id == dest_folder.id,
+                db.FolderItem.item_kind == "asset",
+                db.FolderItem.original_filename == orig_name,
+            )
+            .order_by(db.FolderItem.id.asc())
+        ).all()
+
+        existing = matches[0] if matches else None
+        for dup in matches[1:]:
+            if dup.storage_doc_id:
+                gc_sids.add(dup.storage_doc_id)
+            if dup.thumb_doc_id:
+                gc_tids.add(dup.thumb_doc_id)
+            sess.execute(delete(db.FolderAccessLog).where(db.FolderAccessLog.item_id == dup.id))
+            sess.delete(dup)
+
+        target_sort = int(spec.get("quote_sort_order", spec["sort_order"]))
+        if existing is not None:
+            same_file = (
+                existing.storage_doc_id == src.storage_doc_id
+                and existing.sha256 == src.sha256
+                and bool(existing.is_pinned)
+                and existing.sort_order == target_sort
+                and existing.section_tag == section_tag
+                and existing.display_name == src.display_name
+                and existing.note == src.note
+            )
+            if same_file:
+                skipped += 1
+                continue
+            if existing.storage_doc_id and existing.storage_doc_id != src.storage_doc_id:
+                gc_sids.add(existing.storage_doc_id)
+            if existing.thumb_doc_id and existing.thumb_doc_id != src.thumb_doc_id:
+                gc_tids.add(existing.thumb_doc_id)
+            existing.storage_doc_id = src.storage_doc_id
+            existing.thumb_doc_id = src.thumb_doc_id
+            existing.display_name = src.display_name
+            existing.mime_type = src.mime_type
+            existing.file_ext = src.file_ext
+            existing.file_size = src.file_size
+            existing.sha256 = src.sha256
+            existing.media_meta_json = src.media_meta_json
+            existing.section_tag = section_tag
+            existing.note = src.note
+            existing.sort_order = target_sort
+            existing.is_pinned = True
+            existing.updated_at = drive.utc_now()
+            dest_folder.updated_at = drive.utc_now()
+            sess.commit()
+            added_or_updated += 1
+            continue
+
+        cloned = db.FolderItem(
+            folder_id=dest_folder.id,
+            item_kind="asset",
+            document_id=None,
+            storage_doc_id=src.storage_doc_id,
+            thumb_doc_id=src.thumb_doc_id,
+            display_name=src.display_name,
+            original_filename=src.original_filename,
+            section_tag=section_tag,
+            mime_type=src.mime_type,
+            file_ext=src.file_ext,
+            file_size=src.file_size,
+            sha256=src.sha256,
+            media_meta_json=src.media_meta_json,
+            note=src.note,
+            sort_order=target_sort,
+            is_pinned=True,
+            created_by=admin_id,
+        )
+        sess.add(cloned)
+        dest_folder.updated_at = drive.utc_now()
+        sess.commit()
+        added_or_updated += 1
+    return added_or_updated, skipped
+
+
+def _cleanup_legacy_portfolio_drive(sess, gc_sids: set[str], gc_tids: set[str]) -> list[int]:
+    """Thu hồi và dọn sạch kho Drive trùng BILLIARD-LIVE-PORTFOLIO cũ sau khi đã gộp vào Drive #24."""
+    roots = sess.scalars(
+        select(db.Folder)
+        .where(
+            db.Folder.parent_id.is_(None),
+            db.Folder.project_code == LEGACY_PORTFOLIO_PROJECT_CODE,
+        )
+        .order_by(db.Folder.id.asc())
+    ).all()
+    if not roots:
+        return []
+    removed_folder_ids: list[int] = []
+    for legacy_root in roots:
+        children = sess.scalars(
+            select(db.Folder).where(db.Folder.parent_id == legacy_root.id)
+        ).all()
+        child_ids = [c.id for c in children]
+        all_folder_ids = child_ids + [legacy_root.id]
+        items = sess.scalars(
+            select(db.FolderItem).where(db.FolderItem.folder_id.in_(all_folder_ids))
+        ).all()
+        for it in items:
+            if it.storage_doc_id:
+                gc_sids.add(it.storage_doc_id)
+            if it.thumb_doc_id:
+                gc_tids.add(it.thumb_doc_id)
+        sess.execute(
+            delete(db.FolderAccessLog).where(db.FolderAccessLog.folder_id.in_(all_folder_ids))
+        )
+        sess.execute(delete(db.FolderItem).where(db.FolderItem.folder_id.in_(all_folder_ids)))
+        sess.execute(delete(db.FolderShare).where(db.FolderShare.folder_id.in_(all_folder_ids)))
+        if child_ids:
+            sess.execute(delete(db.Folder).where(db.Folder.id.in_(child_ids)))
+        sess.execute(delete(db.Folder).where(db.Folder.id == legacy_root.id))
+        sess.commit()
+        removed_folder_ids.extend(all_folder_ids)
+    return removed_folder_ids
+
+
 def sync() -> dict:
     settings = get_settings()
     sess_gen = db.get_session()
     sess = next(sess_gen)
+    gc_sids: set[str] = set()
+    gc_tids: set[str] = set()
     try:
         admin_user = sess.scalar(
             select(db.User).where(db.User.role == "admin").order_by(db.User.id.asc())
@@ -302,12 +498,17 @@ def sync() -> dict:
             root.description = ROOT_DESC
             sess.commit()
 
+        purged_root_internal = _purge_items_by_filename(
+            sess, root.id, INTERNAL_FILENAMES_TO_PURGE, gc_sids, gc_tids
+        )
+
         root_files_result = [
             _sync_pinned_root_file(sess, root, spec, admin_id)
             for spec in ROOT_PINNED_FILES
         ]
 
         subfolders_out: list[dict] = []
+        purged_sub_internal = 0
         for spec in SUBFOLDER_SPECS:
             sub = sess.scalar(
                 select(db.Folder)
@@ -334,6 +535,13 @@ def sync() -> dict:
                 sub.sort_order = spec["sort_order"]
                 sess.commit()
 
+            purge_names = set(INTERNAL_FILENAMES_TO_PURGE) | SUBFOLDER_PURGE_MAP.get(
+                spec["name"], set()
+            )
+            purged_sub_internal += _purge_items_by_filename(
+                sess, sub.id, purge_names, gc_sids, gc_tids
+            )
+
             doc_attached, doc_skipped = drive.attach_documents_to_folder(
                 sess,
                 sub,
@@ -348,6 +556,20 @@ def sync() -> dict:
                 section_tag=spec["section_tag"],
                 admin_id=admin_id,
             )
+            if spec["name"] == "01_Bao_Gia_Mau_PDF":
+                p_added, p_skipped = _sync_zero_copy_pinned_into_subfolder(
+                    sess,
+                    sub,
+                    root.id,
+                    ROOT_PINNED_FILES,
+                    section_tag=spec["section_tag"],
+                    admin_id=admin_id,
+                    gc_sids=gc_sids,
+                    gc_tids=gc_tids,
+                )
+                asset_added += p_added
+                asset_skipped += p_skipped
+
             item_count = int(
                 sess.scalar(
                     select(func.count(db.FolderItem.id)).where(
@@ -369,6 +591,10 @@ def sync() -> dict:
                 }
             )
 
+        removed_legacy_folders = _cleanup_legacy_portfolio_drive(sess, gc_sids, gc_tids)
+        if gc_sids or gc_tids:
+            drive.gc_unreferenced_drive_assets(sess, gc_sids, gc_tids)
+
         share = sess.scalar(
             select(db.FolderShare)
             .where(
@@ -381,7 +607,7 @@ def sync() -> dict:
             share = db.FolderShare(
                 folder_id=root.id,
                 token=drive.generate_share_token(),
-                label="Kho tổng hợp Billiard Live — Báo giá, Hướng dẫn & Highlight AI",
+                label="Kho Portfolio & Tài liệu Billiard Live — Báo giá, Hướng dẫn & Highlight AI",
                 passcode_hash="",
                 permission="view_download",
                 allow_zip_download=True,
@@ -407,6 +633,8 @@ def sync() -> dict:
             "drive_url": f"{base}/d/{tok}",
             "report_url": f"{base}/d/{tok}/report",
             "zip_url": f"{base}/api/public/drive/{tok}/download.zip",
+            "purged_internal_items": purged_root_internal + purged_sub_internal,
+            "removed_legacy_portfolio_folders": removed_legacy_folders,
             "root_files": root_files_result,
             "subfolders": subfolders_out,
         }

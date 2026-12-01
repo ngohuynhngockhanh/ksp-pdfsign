@@ -3,7 +3,7 @@
 > **Giải pháp Camera CheckVAR, Cắt Clip QR, Livestream & Highlight AI cho CLB Billiards**  
 > **Đơn vị phát triển:** CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT (`INUT JSC`) · MST: `4401053694`  
 > **Mô hình bản quyền:** **Mua đứt trọn đời — KHÔNG thu phí thuê bao hằng tháng** · **Thuế VAT thiết bị: `8%`**  
-> **Kho Video Demo & Portfolio KSP Drive:** https://ksp-pdf-signer.p2p.inut.io.vn/d/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU  
+> **Kho Video Demo & Portfolio KSP Drive:** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g  
 > **Hotline / Zalo tư vấn:** `0972 768 491` · **Website:** https://inut.vn/solutions/billiard-live
 
 ---
@@ -53,7 +53,7 @@
 
 Mời anh/chị xem trực tiếp các video hướng dẫn trên điện thoại và clip **AI Highlight / CheckVAR** quay thực tế tại các CLB đang vận hành hệ thống Billiard Live:
 
-- **Mở toàn bộ Kho Portfolio & 5 thư mục Video Demo (có tải ZIP):** [Xem Kho KSP Drive Billiard Live](https://ksp-pdf-signer.p2p.inut.io.vn/d/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU) · [Tải trọn bộ ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU/download.zip)
+- **Mở toàn bộ Kho Portfolio & 6 thư mục Báo giá & Video Demo (có tải ZIP):** [Xem Kho KSP Drive Billiard Live](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g) · [Tải trọn bộ ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/download.zip)
 
 | Danh mục Demo | CLB / Nội dung nổi bật | Định dạng | Link xem trực tiếp |
 | :--- | :--- | :---: | :--- |

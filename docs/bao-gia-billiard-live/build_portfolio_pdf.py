@@ -23,7 +23,7 @@ ASSET_VAR_PATH = REPO_ROOT / "backend" / "data" / "drive" / "c4b14d3606a44eb29be
 ASSET_CAROM_PATH = REPO_ROOT / "backend" / "data" / "drive_thumbs" / "438ed2987427478e97cfbd709534153b.webp"
 ASSET_POOL_PATH = REPO_ROOT / "backend" / "data" / "drive_thumbs" / "13e6bf38bf664b8197e69d4591b5c518.webp"
 
-FALLBACK_PORTFOLIO_URL = "https://ksp-pdf-signer.p2p.inut.io.vn/d/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU"
+FALLBACK_PORTFOLIO_URL = "https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g"
 
 
 def extract_portfolio_url(md_text: str) -> str:

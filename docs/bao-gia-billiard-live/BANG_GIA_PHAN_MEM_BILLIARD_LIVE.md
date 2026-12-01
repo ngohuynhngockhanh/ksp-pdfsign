@@ -5,9 +5,8 @@
 > **Trụ sở:** `161 Trường Chinh, Phường Tuy Hòa, Tỉnh Đắk Lắk, Việt Nam` · **Hotline:** `0972 768 491` · **Website:** https://inut.vn/solutions/billiard-live  
 > **Đại lý phân phối ủy quyền (trên hệ thống báo giá):** `16POOL STUDIO` (`https://16pool.vn/`) · Địa chỉ: `TDP 6 An Dương, TP. Hải Phòng` · Hotline: `0888.221.087` · Email: `contact@16pool.vn`  
 > **Mô hình bản quyền:** **Mua đứt trọn đời — KHÔNG thu phí thuê bao hằng tháng.**  
-> **Kho KSP Drive tổng hợp nội bộ:** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g ([Bản Markdown `/report`](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report))  
-> **Kho Portfolio gửi khách lẻ (4/8/10/16 cam + AI VIP):** https://ksp-pdf-signer.p2p.inut.io.vn/d/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU  
-> **Cập nhật lại PDF & Drive sau khi sửa file này:** chạy `build_pdf.py` rồi `sync_drive.py` trong `docs/bao-gia-billiard-live/`
+> **Kho KSP Drive gửi khách (Portfolio + 6 thư mục Báo giá & Video Demo):** https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g ([Bản web `/report`](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report))  
+> **Phạm vi lưu trữ:** File tổng hợp `BG-BL-MASTER` này **chỉ lưu nội bộ trong Git repo** (`docs/bao-gia-billiard-live/`), **KHÔNG tải lên KSP Drive công khai**.
 
 ---
 
@@ -209,19 +208,18 @@ Toàn bộ báo giá mẫu, video hướng dẫn trên điện thoại, clip Hig
 
 ### 7.1. Cây thư mục KSP Drive tổng hợp (`BILLIARD-LIVE-MASTER-HUB`)
 
-- **Link mở toàn bộ Kho KSP Drive nội bộ (có nút tải ZIP & duyệt 6 thư mục con):** [Mở Kho KSP Drive nội bộ (#24)](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g)
-- **Link đọc nhanh bản Markdown nội bộ:** [Mở Shortlink Report](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report) · **Tải ZIP:** [Tải ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/download.zip)
-- **Link Kho Portfolio gửi khách lẻ (`#31` — sạch hồ sơ nội bộ, ghim `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf` + 5 thư mục demo):** [Mở Kho Portfolio Gửi Khách](https://ksp-pdf-signer.p2p.inut.io.vn/d/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU) ([Bản web `/report`](https://ksp-pdf-signer.p2p.inut.io.vn/d/Qs3ujfFuxmnXF_wvwP2hFWkCjy88DuvU/report))
+- **Link mở toàn bộ Kho KSP Drive gửi khách (có nút tải ZIP & duyệt 6 thư mục con):** [Mở Kho KSP Drive (#24)](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g)
+- **Link đọc nhanh Portfolio Markdown gửi khách:** [Mở Shortlink Report](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/report) · **Tải ZIP:** [Tải ZIP](https://ksp-pdf-signer.p2p.inut.io.vn/api/public/drive/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g/download.zip) *(File nội bộ `BG-BL-MASTER` chỉ lưu Git repo, không đẩy lên Drive)*.
 
 | Thư mục trên KSP Drive | Số tệp | Nội dung ánh xạ bên trong | Link Drive lẻ đã cấp trước đây |
 | :--- | :---: | :--- | :--- |
-| **Gốc thư mục (`Folder #24`)** | 2 ghim | `BANG_GIA_PHAN_MEM_BILLIARD_LIVE.pdf` & `BANG_GIA_PHAN_MEM_BILLIARD_LIVE.md` | [Mở Thư mục gốc](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g) |
-| **`01_Bao_Gia_Mau_PDF`** | 4 | Các mẫu Báo giá PDF hiện hành (`#209`, `#210`, `#211`, `#213` — iNut & 16Pool) | Nằm trong Kho tổng hợp |
+| **Gốc thư mục (`Folder #24`)** | 2 ghim | `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf` & `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.md` | [Mở Thư mục gốc](https://ksp-pdf-signer.p2p.inut.io.vn/d/lrh7yvXzGDXMRlrTxx7Pl2U1pEc78H2g) |
+| **`01_Bao_Gia_Mau_PDF`** | 6 | Ghim đầu `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.{pdf,md}` + 4 mẫu Báo giá PDF (`#209`, `#210`, `#211`, `#213`) | Nằm trong Kho tổng hợp |
 | **`02_Video_Huong_Dan_AI_Tren_Dien_Thoai`** | 2 | Video hướng dẫn từng bước trên ĐT (`9:16` · Kokoro TTS · che URL): Magic Arena & NTV | Nằm trong Kho tổng hợp |
 | **`03_Highlight_AI_99_Billiards`** | 6 | Video Marketing 9:16 (`55s`) + 3 clip Highlight (`CS6 Bàn 02`, `CS9 Bàn 03`, `CS11 Bàn 36`) + Ảnh bìa + Caption | [Drive 99 Billiards (#19)](https://ksp-pdf-signer.p2p.inut.io.vn/d/rIiK4ywwkggAO7PWLINaIiipuUeWKamn) |
 | **`04_Highlight_AI_Zone_9_Billiards`** | 5 | 5 clip Highlight AI thực tế đủ bộ Carom 3 Băng (`L4`), Libre (`L6`), Pool 9-Ball (`A1`), Pool 15 Bi (`D1`) | [Drive Zone 9 (#7)](https://ksp-pdf-signer.p2p.inut.io.vn/d/joLTBF5cK-bk7Ryz6YhwEFXLBNo1guB1) |
 | **`05_Highlight_AI_Magic_Arena_Va_NTV`** | 4 | Clip Highlight AI thực tế `16:9` Ngang & `9:16` Dọc tại Magic Arena Đà Nẵng & NTV Billiards | Nằm trong Kho tổng hợp |
-| **`06_Video_Ads_Pro_Kiosk_Va_AI_VAR`** | 4 | Video Facebook Ads (`1:1` & `9:16`), Thumbnail & Ad Copy cho Bảng điểm Pro Kiosk & AI VAR 4.0 | [Drive Video Ads (#15)](https://ksp-pdf-signer.p2p.inut.io.vn/d/Hg-gAM1brsRFGFv2tYovrKITmZTRQQi-) |
+| **`06_Video_Ads_Pro_Kiosk_Va_AI_VAR`** | 3 | Video Facebook Ads (`1:1` & `9:16`) + Thumbnail Bảng điểm Pro Kiosk & AI VAR 4.0 (không chứa ad-copy nội bộ) | [Drive Video Ads (#15)](https://ksp-pdf-signer.p2p.inut.io.vn/d/Hg-gAM1brsRFGFv2tYovrKITmZTRQQi-) |
 
 ### 7.2. Link xem & tải trực tiếp Video Hướng Dẫn & Highlight AI tiêu biểu
 
@@ -257,7 +255,7 @@ Toàn bộ báo giá mẫu, video hướng dẫn trên điện thoại, clip Hig
 
 | Phiên bản | Ngày hiệu lực | Nội dung điều chỉnh | Căn cứ / Nguồn xác nhận |
 | :---: | :---: | :--- | :--- |
-| **`v1.2`** | `01/12/2026` | Bổ sung bộ **Portfolio Báo giá lẻ gửi khách** (`4/8/10/16 cam`: 16 cam **`24.490.000 đ`**), chính sách **AI VIP** (tặng 1 license `300k`, thêm `+300k/cam`) và **Kho Drive Portfolio riêng cho khách** (`#31`) | `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE.pdf` & `sync_portfolio_drive.py` |
+| **`v1.2`** | `01/12/2026` | Bổ sung **Portfolio lẻ gửi khách** (`4/8/10/16 cam`: 16 cam **`24.490.000 đ`** · tặng 1 AI VIP `300k`, `+300k/cam`), ghim tại gốc `#24` & mục `#25`; **gỡ bản nội bộ khỏi Drive** (chỉ lưu repo Git) | `PORTFOLIO_BAO_GIA_LE_BILLIARD_LIVE` & `sync_drive.py` |
 | **`v1.1`** | `01/12/2026` | Tạo cây **KSP Drive tổng hợp** (Thư mục `#24` + 6 thư mục con ánh xạ zero-copy `25` tệp mẫu) và bổ sung đầy đủ **Mục 7** gồm link xem/tải Video Hướng dẫn AI, Highlight AI, Video Ads & Báo giá mẫu | `sync_drive.py` · Kho KSP Drive |
 | **`v1.0`** | `01/12/2026` | Khởi tạo tài liệu tổng hợp duy nhất (`BG-BL-MASTER`) hợp nhất toàn bộ gói phần mềm, bảng tra cứu 4→32 bàn, hợp đồng `iNut Manager Prime v2` KCT và đối chiếu HĐĐT 2024–2026 | Kho hồ sơ KSP + XML HĐĐT + `billiard_pricing.py` |
 | *(Nền tảng `v1.1.2`)* | `11/10/2026` | Chuẩn hóa thời hạn bảo hành thẻ nhớ / bộ nhớ chuyên dụng từ 3 năm về **2 năm** | Commit `3e3ba3c` & Báo giá `#209`, `#210` |
@@ -287,11 +285,12 @@ Khi có gói phần mềm hoặc mức giá mới cần bổ sung:
 | **Tên gói mới (Mã gói)** | Quy mô (VD: 10 bàn) | **XX.XXX.000 đ** | **XX.XXX.000 đ** | **XX.XXX.000 đ** | Mô tả ngắn điều kiện áp dụng / thuế |
 ```
 
-2. **Bước 2 — Xuất lại PDF A4 & đồng bộ lên Kho KSP Drive:**
+2. **Bước 2 — Xuất PDF nội bộ (chỉ lưu repo) hoặc đồng bộ Portfolio khách lên Drive `#24` (`cd /home/ksp/ksp-pdfsign`):**
 
 ```bash
-/home/ksp/ksp-pdfsign/backend/.venv/bin/python /home/ksp/ksp-pdfsign/docs/bao-gia-billiard-live/build_pdf.py
-/home/ksp/ksp-pdfsign/backend/.venv/bin/python /home/ksp/ksp-pdfsign/docs/bao-gia-billiard-live/sync_drive.py
+backend/.venv/bin/python docs/bao-gia-billiard-live/build_pdf.py           # PDF nội bộ (chỉ lưu repo)
+backend/.venv/bin/python docs/bao-gia-billiard-live/build_portfolio_pdf.py # Portfolio 2 trang cho khách
+backend/.venv/bin/python docs/bao-gia-billiard-live/sync_drive.py          # Đồng bộ Portfolio -> Drive #24
 ```
 
-3. **Bước 3 — Kiểm tra & lưu vết Git:** Mở link KSP Drive để xác nhận bản `.pdf` và `.md` mới đã cập nhật tại đầu thư mục gốc (link `/d/...` giữ nguyên không đổi), sau đó commit và push các tệp trong `docs/bao-gia-billiard-live/` để lưu lịch sử.
+3. **Bước 3 — Kiểm tra & lưu vết Git:** Mở link Drive `#24` kiểm tra **Portfolio khách** ở gốc & `01_Bao_Gia_Mau_PDF`, xác nhận file nội bộ chỉ nằm trong repo rồi commit + push.
