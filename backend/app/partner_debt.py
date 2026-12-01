@@ -2357,6 +2357,69 @@ def settle_small_cash_invoices(
     }
 
 
+def bulk_settle_small_cash_invoices(
+    db: Session,
+    *,
+    ledger_type: str = "ap_331",
+    from_date: str = "",
+    to_date: str = "",
+    max_amount: int = 5_000_000,
+    exclude_msts: set[str] | None = None,
+    note: str = "",
+    created_by: str = "",
+    history_from: str = "",
+) -> dict[str, Any]:
+    """Hach toan thanh toan tien mat hang loat cho cac hoa don duoi nguong (< 5tr) tren tat ca doi tac dang du no."""
+    sync_partner_profiles(db)
+    summary = compute_partner_summary(
+        db,
+        ledger_type=ledger_type,
+        from_date=from_date,
+        to_date=to_date,
+        hide_bank_fees=True,
+        history_from=history_from,
+    )
+    excl = {normalize_mst(m) for m in (exclude_msts or set()) if normalize_mst(m)}
+    details: list[dict[str, Any]] = []
+    total_count = 0
+    total_amount = 0
+
+    for it in summary["items"]:
+        if it["closing_net"] <= 0 or it["mst_norm"] in excl:
+            continue
+        res = settle_small_cash_invoices(
+            db,
+            mst=it["mst_norm"],
+            ledger_type=ledger_type,
+            from_date=from_date,
+            to_date=to_date,
+            max_amount=max_amount,
+            note=note,
+            created_by=created_by,
+            history_from=history_from,
+        )
+        if res["settled_count"] > 0:
+            total_count += res["settled_count"]
+            total_amount += res["settled_total"]
+            details.append({
+                "mst_norm": it["mst_norm"],
+                "name": it["name"],
+                "settled_count": res["settled_count"],
+                "settled_total": res["settled_total"],
+            })
+
+    return {
+        "ledger_type": ledger_type,
+        "from_date": from_date,
+        "to_date": to_date,
+        "max_amount": max_amount,
+        "partners_settled": len(details),
+        "settled_count": total_count,
+        "settled_total": total_amount,
+        "details": details,
+    }
+
+
 def bulk_zero_opening_balances(
     db: Session,
     *,

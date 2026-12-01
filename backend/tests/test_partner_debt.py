@@ -1326,3 +1326,56 @@ def test_multi_installment_match_and_small_cash_invoice_settlement(debt_client):
     ).json()
     assert det_undo["summary"]["closing_net"] == 1_782_000
     assert any(inv["source_id"] == inv59_id and inv["remaining_amount"] == 1_782_000 for inv in det_undo["invoices"])
+
+    # 5. Bulk <5M AP settlement settles ZENO remaining + small supplier, leaves >=5M supplier & AR untouched
+    gen = get_session()
+    db = next(gen)
+    try:
+        db.add_all([
+            InvPurchase(
+                ngay="2026-04-10",
+                ky_hieu="1C26TCM",
+                so_hd="10",
+                mst_ban="0311111111",
+                ten_ban="CTY TNHH CAMERA LE NHO",
+                tong_tien=2_800_000,
+                status="posted",
+            ),
+            InvPurchase(
+                ngay="2026-04-11",
+                ky_hieu="1C26TLC",
+                so_hd="20",
+                mst_ban="0322222222",
+                ten_ban="CTY TNHH CAMERA DON LON",
+                tong_tien=6_500_000,
+                status="posted",
+            ),
+        ])
+        db.commit()
+    finally:
+        gen.close()
+
+    rb = debt_client.post(
+        "/api/partner-debt/settle-cash-small-bulk",
+        json={"ledger_type": "ap_331", "from_date": "2026-01-01", "to_date": "2026-12-31", "note": "Chi TM < 5tr"},
+    )
+    assert rb.status_code == 200, rb.text
+    rb_data = rb.json()
+    assert rb_data["partners_settled"] == 2
+    assert rb_data["settled_count"] == 2
+    assert rb_data["settled_total"] == 1_782_000 + 2_800_000
+
+    # Idempotent repeat
+    rb2 = debt_client.post(
+        "/api/partner-debt/settle-cash-small-bulk",
+        json={"ledger_type": "ap_331", "from_date": "2026-01-01", "to_date": "2026-12-31"},
+    )
+    assert rb2.status_code == 200 and rb2.json()["settled_count"] == 0
+
+    summ_after = debt_client.get("/api/partner-debt/summary?from_date=2026-01-01&to_date=2026-12-31").json()
+    smap = {(it["mst_norm"], it["ledger_type"]): it for it in summ_after["items"]}
+    assert smap[(ZENO_MST, "ap_331")]["closing_net"] == 0
+    assert smap[("0311111111", "ap_331")]["closing_net"] == 0
+    assert smap[("0322222222", "ap_331")]["closing_net"] == 6_500_000
+    assert smap[(DUAL_MST, "ap_331")]["closing_net"] == 10_000_000
+    assert smap[(DUAL_MST, "ar_131")]["closing_net"] == 25_000_000

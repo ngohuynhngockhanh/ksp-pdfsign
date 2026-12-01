@@ -187,6 +187,16 @@ class SettleSmallCashBody(BaseModel):
     history_from: str = ""
 
 
+class BulkSettleSmallCashBody(BaseModel):
+    ledger_type: Literal["ar_131", "ap_331"] = "ap_331"
+    from_date: str = ""
+    to_date: str = ""
+    max_amount: int = Field(default=5_000_000, gt=0, le=20_000_000)
+    exclude_msts: list[str] = Field(default_factory=list)
+    note: str = Field(default="", max_length=500)
+    history_from: str = ""
+
+
 class AllocationCreateBody(BaseModel):
     ledger_type: Literal["ar_131", "ap_331"]
     invoice_source: Literal["ihoadon", "purchase"]
@@ -738,6 +748,37 @@ def api_partner_settle_cash_small(
         "partner_debt_settle_cash_small",
         f"{prof.mst_norm}:{b.ledger_type}",
         f"settled={res['settled_count']} total={res['settled_total']}",
+    )
+    return res
+
+
+@router.post("/settle-cash-small-bulk")
+def api_partner_settle_cash_small_bulk(
+    body: BulkSettleSmallCashBody | None = None,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    b = body or BulkSettleSmallCashBody()
+    h_from = "all" if b.history_from == "all" else _validate_iso_date(b.history_from, "history_from")
+    res = partner_debt.bulk_settle_small_cash_invoices(
+        db,
+        ledger_type=b.ledger_type,
+        from_date=_validate_iso_date(b.from_date, "from_date"),
+        to_date=_validate_iso_date(b.to_date, "to_date"),
+        max_amount=b.max_amount,
+        exclude_msts=set(b.exclude_msts),
+        note=b.note,
+        created_by=user.username,
+        history_from=h_from,
+    )
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "partner_debt_settle_cash_small_bulk",
+        b.ledger_type,
+        f"partners={res['partners_settled']} settled={res['settled_count']} total={res['settled_total']}",
     )
     return res
 
