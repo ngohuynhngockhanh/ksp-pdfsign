@@ -62,42 +62,50 @@
     </div>
   </div>
 
-  <h1>BIÊN BẢN NGHIỆM THU HOÀN THÀNH CÔNG VIỆC</h1>
-  <div class="number">(PHỤ LỤC II — Kèm theo Hợp đồng giao khoán số: <b>{{ contract_code }}</b> ký ngày {{ contract_date_display }})</div>
+  <h1>{% if is_mua_ban %}BIÊN BẢN GIAO NHẬN VÀ BÀN GIAO BẢN QUYỀN PHẦN MỀM{% else %}BIÊN BẢN NGHIỆM THU HOÀN THÀNH CÔNG VIỆC{% endif %}</h1>
+  <div class="number">(PHỤ LỤC II — Kèm theo {% if is_mua_ban %}Hợp đồng số{% else %}Hợp đồng giao khoán số{% endif %}: <b>{{ contract_code }}</b> ký ngày {{ contract_date_display }})</div>
 
   <div class="basis">
-    - Căn cứ Hợp đồng giao khoán công việc số <b>{{ contract_code }}</b> ngày {{ contract_date_display }} ký giữa hai Bên;<br>
-    {% if is_software %}
+    - Căn cứ {% if is_mua_ban %}Hợp đồng mua bán cá nhân{% else %}Hợp đồng giao khoán công việc{% endif %} số <b>{{ contract_code }}</b> ngày {{ contract_date_display }} ký giữa hai Bên;<br>
+    {% if is_mua_ban %}
+    - Căn cứ kết quả kiểm tra giao nhận thực tế hàng hóa, tài sản và các cam kết giữa hai Bên.
+    {% elif is_software %}
     - Căn cứ kết quả kiểm thử thực tế phần mềm <b>iNut RK3528 Image Creator</b> trên máy chủ Linux và lô bo mạch <b>Mạch điện tử PCBA Model: RK3518 EMCP, Hiệu: Haoyu (Mã kho: HH9019)</b> tại kho sản xuất nội bộ Công ty iNut.
     {% elif is_pickleball %}
     - Căn cứ kết quả lắp đặt hoàn thiện, căn chỉnh góc quét, tích hợp mã QR CheckVar, hướng dẫn vận hành và kiểm tra bảo hành – bảo trì thực tế hệ thống 08 Camera Dahua (02 DH-H3AE, 06 DH-F4C-LED) và Thiết bị Cắt cam & CheckVar <b>iNut Smartcity – Model iNut4C</b> tại cụm sân <b>KN Pickleball Club</b> (theo Hợp đồng kinh tế số <b>20072026-INUT-KN PICKLEBALL</b>).
     {% elif is_viethung %}
     - Căn cứ kết quả hỗ trợ dự án thiết lập cấu hình từ xa (Remote Setup), tích hợp đồng bộ dữ liệu tự động bắn bù về Hệ thống <b>VNPT NMS</b> và duy trì bảo trì kỹ thuật (Maintain) thực tế cho <b>16 trạm Điện mặt trời Mái nhà</b> thuộc dự án <b>CÔNG TY CỔ PHẦN VIỆT HÙNG POWER</b> (sử dụng 16 bộ <b>iNut Smartcity - Data Logger v1.1 - Rockchip</b> kèm phần mềm <b>inut-solar</b>).
+    {% elif is_kaly %}
+    - Căn cứ kết quả cài đặt, cấu hình từ xa tính năng <b>AI Camera Pickleball (Highlight Sport &amp; Check VAR)</b> trên thiết bị <b>iNut (<code>inut_204_157</code>)</b> kết nối <b>12 Camera Dahua Full HD 1080p</b> và bộ video Highlight AI thực tế đã kiểm chứng tại cụm sân <b>Kaly Pickleball</b> (Sân 2, Sân 6, Sân 7, Sân 11, Sân 12 &amp; video hướng dẫn sử dụng trên điện thoại).
     {% else %}
     - Căn cứ kết quả khảo sát, thi công lắp đặt và kiểm thử vận hành thực tế tại hiện trường công trình.
     {% endif %}
   </div>
 
-  <p style="margin: 4px 0;">Hôm nay, ngày {{ ngay_nghiem_thu_display }}, tại hiện trường công trình, hai Bên tiến hành nghiệm thu công việc với thành phần gồm:</p>
+  <p style="margin: 4px 0;">Hôm nay, ngày {{ ngay_nghiem_thu_display }}, {% if is_viethung %}thông qua hệ thống quản trị từ xa <b>inut-solar</b> và tại trụ sở Bên A{% elif is_kaly %}thông qua hệ thống quản trị từ xa thiết bị iNut <b>inut_204_157</b> và kết quả video AI thực tế tại cụm sân <b>Kaly Pickleball</b>{% else %}tại hiện trường công trình{% endif %}, hai Bên tiến hành nghiệm thu công việc với thành phần gồm:</p>
 
-  <div class="party-title">BÊN GIAO KHOÁN (BÊN A): CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT</div>
+  <div class="party-title">{% if is_mua_ban %}BÊN A (BÊN BÁN): CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT{% else %}BÊN GIAO KHOÁN (BÊN A): CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT{% endif %}</div>
   <table class="party-table">
     <tr><td class="key">Đại diện</td><td class="sep">:</td><td>Ông <b>NGÔ HUỲNH NGỌC KHÁNH</b> &nbsp;&nbsp;&nbsp;&nbsp; Chức vụ: Giám đốc</td></tr>
     <tr><td class="key">Địa chỉ</td><td class="sep">:</td><td>161 Trường Chinh, Phường Tuy Hòa, Tỉnh Đắk Lắk, Việt Nam (MST: 4401053694)</td></tr>
   </table>
 
-  <div class="party-title">BÊN NHẬN KHOÁN (BÊN B): ÔNG {{ worker_name|upper }}</div>
+  <div class="party-title">{% if is_mua_ban %}BÊN B (BÊN MUA): SÂN PICKLEBALL NGUYỄN HUỆ{% else %}BÊN NHẬN KHOÁN (BÊN B): ÔNG/BÀ {{ worker_name|upper }}{% endif %}</div>
   <table class="party-table">
+    {% if is_mua_ban %}
+    <tr><td class="key">Người đại diện</td><td class="sep">:</td><td>Bà <b>{{ worker_name }}</b> &nbsp;&nbsp;&nbsp;&nbsp; Số CCCD: <b>{{ worker_id_card }}</b></td></tr>
+    {% else %}
     <tr><td class="key">Họ và tên</td><td class="sep">:</td><td><b>{{ worker_name }}</b> &nbsp;&nbsp;&nbsp;&nbsp; Số CCCD: <b>{{ worker_id_card }}</b></td></tr>
+    {% endif %}
     <tr><td class="key">Địa chỉ thường trú</td><td class="sep">:</td><td>{{ worker_address }} &nbsp;&nbsp;|&nbsp;&nbsp; SĐT: {{ worker_phone }}</td></tr>
   </table>
 
-  <div style="font-weight: bold; margin-top: 6px; color: #174b72;">I. NỘI DUNG VÀ KHỐI LƯỢNG CÔNG VIỆC NGHIỆM THU:</div>
+  <div style="font-weight: bold; margin-top: 6px; color: #174b72;">{% if is_mua_ban %}I. NỘI DUNG VÀ DANH MỤC HÀNG HÓA / TÀI SẢN BÀN GIAO:{% else %}I. NỘI DUNG VÀ KHỐI LƯỢNG CÔNG VIỆC NGHIỆM THU:{% endif %}</div>
   <table class="data-table">
     <thead>
       <tr>
         <th style="width:6%">STT</th>
-        <th>Nội dung công việc nghiệm thu</th>
+        <th>{% if is_mua_ban %}Tên hàng hóa / Tài sản / Dịch vụ{% else %}Nội dung công việc nghiệm thu{% endif %}</th>
         <th style="width:10%">ĐVT</th>
         <th style="width:10%">Khối lượng</th>
         <th style="width:16%">Thành tiền (VNĐ)</th>
@@ -123,11 +131,14 @@
     </tbody>
   </table>
 
-  <div style="font-weight: bold; margin-top: 6px; color: #174b72;">II. ĐÁNH GIÁ VÀ KẾT LUẬN NGHIỆM THU:</div>
-  {% if is_software %}
+  <div style="font-weight: bold; margin-top: 6px; color: #174b72;">{% if is_mua_ban %}II. ĐÁNH GIÁ VÀ XÁC NHẬN BÀN GIAO:{% else %}II. ĐÁNH GIÁ VÀ KẾT LUẬN NGHIỆM THU:{% endif %}</div>
+  {% if is_mua_ban %}
+  <p style="margin: 2px 0;">1. Bên B đã bàn giao đầy đủ số lượng, thông số kỹ thuật và giấy tờ/hướng dẫn liên quan của hàng hóa, tài sản cho Bên A theo thỏa thuận Điều 1 Hợp đồng.</p>
+  <p style="margin: 2px 0;">2. Hàng hóa/tài sản bàn giao đúng thực tế, hoạt động ổn định và đáp ứng 100% yêu cầu chất lượng.</p>
+  <p style="margin: 2px 0;">3. Hai Bên thống nhất nghiệm thu bàn giao đạt yêu cầu 100% làm căn cứ hoàn tất hồ sơ quyết toán và thanh toán hợp đồng mua bán cá nhân.</p>
+  {% elif is_software %}
   <p style="margin: 2px 0;">1. Bên B đã hoàn thành đầy đủ trong thời hạn 07 ngày (01/10/2026 – 08/10/2026) và bàn giao trọn bộ mã nguồn (Source code), kịch bản tự động hóa cùng các phân hệ phần mềm <b>iNut RK3528 Image Creator</b> chạy ổn định trên môi trường máy chủ Linux (Ubuntu/Debian Server) do Bên B tự chủ máy móc triển khai.</p>
-  <p style="margin: 2px 0;">2. Hệ thống tự động nhận diện cổng USB Maskrom/Loader và nạp tự động <b>Bootloader + Firmware Image chuẩn của Công ty iNut</b> vào dòng hàng đầu vào <b>Linh kiện máy tính: Mạch điện tử PCBA đã gia công linh kiện, chưa hoàn chỉnh, không có firmware. Model: RK3518 EMCP, Hiệu: Haoyu. Hàng mới 100% (Mã kho: HH9019)</b> chính xác 100%, kiểm tra checksum SHA256/MD5 và xuất bản báo cáo kiểm thử xuất xưởng thành phẩm <b>iNut Smartcity - Data Logger v1.1 - Rockchip (Mã kho: INUT_RK3518)</b> đạt yêu cầu kỹ thuật.</p>
-  <p style="margin: 2px 0;">3. Hai Bên thống nhất nghiệm thu đạt yêu cầu 100%, hạch toán vào chi phí sản xuất nội bộ trong kỳ và làm căn cứ thanh toán thù lao giao khoán bằng chuyển khoản ngân hàng trong Tháng 10/2026.</p>
+  <p style="margin: 2px 0;">2. Hai Bên thống nhất nghiệm thu đạt yêu cầu 100% và làm căn cứ thanh toán thù lao giao khoán bằng chuyển khoản ngân hàng theo đúng thỏa thuận hợp đồng.</p>
   {% elif is_pickleball %}
   <p style="margin: 2px 0;">1. Bên B đã hoàn thành đầy đủ công tác lắp đặt hoàn thiện, căn chỉnh góc quét tối ưu, kiểm tra đường truyền tín hiệu/nguồn cho <b>08 Camera Dahua (02 bộ DH-H3AE 3MP trong nhà xoay 360° & 06 bộ DH-F4C-LED 4MP ngoài trời)</b> và bộ thiết bị giám sát tại cụm sân <b>KN Pickleball Club</b>.</p>
   <p style="margin: 2px 0;">2. Thiết bị <b>iNut Smartcity: Thiết bị Cắt cam và CheckVar – Model iNut4C</b> cùng <b>04 bảng mã QR</b> tại sân hoạt động ổn định 100% (xử lý & lưu trữ đồng thời 04 luồng Full HD 1080p, quét QR xem/tải clip trực tiếp trên Android & iOS không cần cài App, luồng Livestream Facebook/OBS thông suốt); kỹ thuật viên và quản lý sân đã được hướng dẫn sử dụng thành thạo và xác nhận công tác bảo hành, bảo trì đạt chuẩn theo Điều 3 & Điều 5 Hợp đồng kinh tế số <b>20072026-INUT-KN PICKLEBALL</b>.</p>
@@ -136,6 +147,10 @@
   <p style="margin: 2px 0;">1. Bên B đã hoàn thành đầy đủ công tác hỗ trợ kỹ thuật dự án, thiết lập cấu hình từ xa (Remote Setup) cho trọn bộ <b>16 Thiết bị Cổng Truyền thông & Thu thập Dữ liệu Biên iNut Smartcity - Data Logger v1.1 - Rockchip (Mã kho: INUT_RK3518)</b> tại 16 trạm Điện mặt trời Mái nhà của <b>Công ty Cổ phần Việt Hùng Power</b>.</p>
   <p style="margin: 2px 0;">2. Phần mềm <b>inut-solar</b> trên cả 16 trạm hoạt động ổn định 100%, tự động đọc thông số biến tần (Inverter)/công tơ, lưu đệm dữ liệu khi mất mạng và tự động bắn bù dữ liệu thời gian thực về <b>Hệ thống Quản lý Năng lượng VNPT NMS</b> chính xác; công tác duy trì vận hành và bảo trì kỹ thuật từ xa (Maintain 16 trạm) đáp ứng đầy đủ yêu cầu của Chủ đầu tư.</p>
   <p style="margin: 2px 0;">3. Hai Bên thống nhất nghiệm thu khối lượng công việc đạt yêu cầu 100%, hoàn tất nghĩa vụ đối ứng đối với khoản thù lao giao khoán đã được Bên A thanh toán trước theo Điều 2 Hợp đồng.</p>
+  {% elif is_kaly %}
+  <p style="margin: 2px 0;">1. Bên B đã hoàn tất kết nối từ xa, rà soát cấu hình đồng bộ <b>12 luồng Camera Dahua Full HD 1080p</b>, âm thanh gốc AAC (16 kHz Mono) và tối ưu tài nguyên vận hành trên bộ trung tâm <b>iNut (<code>inut_204_157</code>)</b> tại cụm sân <b>Kaly Pickleball</b>.</p>
+  <p style="margin: 2px 0;">2. Tính năng <b>AI Camera Highlight Sport &amp; Check VAR</b> đã được cài đặt và hiệu chuẩn bản đồ sân USAPA 2D chính xác: theo dõi quỹ đạo bóng Neon Trail, đo tốc độ cú đánh/Smash (km/h), nhận diện điểm nảy IN/OUT Hawk-Eye kèm Check VAR Zoom 3× Slow-Mo 0.25×; đã xuất kiểm chứng đầy đủ bộ video AI 16:9 &amp; 9:16 TikTok/Reels có âm thanh gốc trên các sân (Sân 2, Sân 6, Sân 7, Sân 11, Sân 12) cùng video hướng dẫn sử dụng trên điện thoại lưu trữ trên hệ thống KSP.</p>
+  <p style="margin: 2px 0;">3. Hai Bên thống nhất nghiệm thu khối lượng công việc đạt yêu cầu 100% làm căn cứ thanh toán chuyển khoản <b>1.626.560 VNĐ</b> cho Bên B trong ngày <b>04/12/2026</b>.</p>
   {% else %}
   <p style="margin: 2px 0;">1. Toàn bộ thiết bị phần cứng, dây cáp tín hiệu PoE đã được kéo rải và lắp đặt an toàn, đúng tiêu chuẩn kỹ thuật.</p>
   <p style="margin: 2px 0;">2. Hệ thống truyền luồng hình ảnh camera vận hành ổn định, chất lượng hình ảnh sắc nét, tính năng CheckVar hoạt động chính xác.</p>
@@ -145,12 +160,12 @@
   <!-- Hình ảnh hiện trường đính kèm -->
   {% if site_photos_data_uris %}
   <div style="margin-top: 8px;">
-    <div style="font-weight: bold; font-size: 11.5px; color: #174b72; margin-bottom: 6px;">III. HÌNH ẢNH NGHIỆM THU THI CÔNG HIỆN TRƯỜNG THỰC TẾ:</div>
+    <div style="font-weight: bold; font-size: 11.5px; color: #174b72; margin-bottom: 6px;">{% if is_viethung %}III. HÌNH ẢNH NGHIỆM THU CẤU HÌNH HỆ THỐNG TỪ XA (INUT-SOLAR):{% elif is_kaly %}III. HÌNH ẢNH NGHIỆM THU TÍNH NĂNG AI CAMERA THỰC TẾ (KALY PICKLEBALL — HIGHLIGHT SPORT):{% else %}III. HÌNH ẢNH NGHIỆM THU THI CÔNG HIỆN TRƯỜNG THỰC TẾ:{% endif %}</div>
     <div style="display: flex; justify-content: space-around; gap: 12px; align-items: flex-start; flex-wrap: wrap;">
       {% for photo_uri in site_photos_data_uris %}
       <div style="text-align: center; width: 48%;">
         <img src="{{ photo_uri }}" style="width: 100%; max-height: 200px; object-fit: contain; border: 1.5px solid #94a3b8; border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,0.06);" alt="Ảnh hiện trường">
-        <div style="font-size: 9.5px; color: #475569; margin-top: 3px; font-weight: 600;">Hình ảnh nghiệm thu hiện trường thực tế #{{ loop.index }}</div>
+        <div style="font-size: 9.5px; color: #475569; margin-top: 3px; font-weight: 600;">{% if is_viethung and loop.length == 4 %}{% if loop.index == 1 %}Trạm 7.162 (inut_207_162 · CAM-THUY-CTY_THA): Cấu hình chi tiết & Modbus{% elif loop.index == 2 %}Trạm 7.162 (PVID 207.162): Gán dự án & Định vị GPS (19.86426, 105.68001){% elif loop.index == 3 %}Trạm 7.164 (inut_207_164 · NHU-XUAN-NXN_THA): Cấu hình chi tiết & Modbus{% else %}Trạm 7.164 (PVID 207.164): Gán dự án & Định vị GPS (19.63450, 105.52400){% endif %}{% elif is_viethung %}Hình ảnh nghiệm thu cấu hình trạm từ xa trên hệ thống inut-solar #{{ loop.index }}{% elif is_kaly and loop.length == 4 %}{% if loop.index == 1 %}Sân 6 (camera06 · 16:9 Broadcast AI): Tracking bóng, Smash 82.3 km/h, Hawk-Eye & Bản đồ USAPA 2D{% elif loop.index == 2 %}Sân 7 (camera07 · 16:9 Full AI Highlight): Rally 21 chạm, Max 98.7 km/h & Check VAR 3× Slow-Mo{% elif loop.index == 3 %}Kaly AI Demo (inut_204_157): Neon Ball Trail, Hawk-Eye IN/OUT & Close-Call Check VAR{% else %}Sân 12 / Sân 11 (9:16 TikTok/Reels AI · AAC): Xuất Highlight dọc có âm thanh gốc & Smash 100.2 km/h{% endif %}{% elif is_kaly %}Hình ảnh kiểm chứng kết quả AI Camera Highlight Sport Kaly #{{ loop.index }}{% else %}Hình ảnh nghiệm thu hiện trường thực tế #{{ loop.index }}{% endif %}</div>
       </div>
       {% endfor %}
     </div>

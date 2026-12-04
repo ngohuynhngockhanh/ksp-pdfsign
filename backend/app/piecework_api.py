@@ -287,6 +287,7 @@ class SignInutPayload(BaseModel):
     pin: str | None = None
     signer_name: str | None = None
     allow_unsigned_worker: bool = False
+    sign_appendix3: bool = False
 
 
 class TimedPdfSigner(signers.PdfSigner):
@@ -1203,6 +1204,7 @@ def render_piecework_pdf(c: PieceworkContract) -> bytes:
         "is_pickleball": "PICKLE" in (c.contract_code or "").upper() or "NGUYENHUE" in (c.contract_code or "").upper() or c.id == 5,
         "is_viethung": "VIETHUNG" in (c.contract_code or "").upper() or "VHP" in (c.contract_code or "").upper() or c.id == 6,
         "is_nebi": "NEBI" in (c.contract_code or "").upper() or "PYMID" in (c.contract_code or "").upper() or c.id == 7,
+        "is_kaly": "KALY" in (c.contract_code or "").upper(),
         "payment_method": "cash" if is_cash else "bank_transfer",
         "is_cash": is_cash,
     }
@@ -1220,6 +1222,7 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
     is_pickleball = "PICKLE" in code_up or c.id == 5
     is_viethung = "VIETHUNG" in code_up or "VHP" in code_up or c.id == 6
     is_nebi = "NEBI" in code_up or "PYMID" in code_up or c.id == 7
+    is_kaly = "KALY" in code_up
     if is_fuji:
         app2_dt = datetime(2026, 8, 27, 16, 38, 45)
         app3_dt = datetime(2026, 10, 10, 11, 2, 47)
@@ -1243,6 +1246,10 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
         # HĐ Khoán hỗ trợ kỹ thuật từ xa 2 nhà yến (HĐĐT số 59 C26TPK ngày 10/11/2026), nghiệm thu cuối tháng 11, thanh toán ngày 01/12/2026
         app2_dt = datetime(2026, 11, 30, 16, 15, 0)
         app3_dt = datetime(2026, 12, 1, 9, 30, 0)
+    elif is_kaly:
+        # HĐ Khoán cài đặt & cấu hình AI Camera từ xa cụm sân Kaly Pickleball ký 10/11/2026, hoàn thành nghiệm thu & thanh toán ngày 04/12/2026
+        app2_dt = datetime(2026, 12, 4, 14, 12, 37)
+        app3_dt = datetime(2026, 12, 4, 14, 21, 49)
     else:
         app2_dt = datetime(2026, 9, 24, 16, 37, 42)
         now = datetime.now()
@@ -1308,6 +1315,7 @@ def render_appendix2_pdf(c: PieceworkContract) -> bytes:
         "is_software": "RK3528" in (c.contract_code or "").upper() or "PM" in (c.contract_code or "").upper() or (c.contract_type or "") == "gia_cong",
         "is_pickleball": "PICKLE" in (c.contract_code or "").upper() or c.id == 5,
         "is_viethung": "VIETHUNG" in (c.contract_code or "").upper() or "VHP" in (c.contract_code or "").upper() or c.id == 6,
+        "is_kaly": "KALY" in (c.contract_code or "").upper(),
         "payment_method": "cash" if (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash" else "bank_transfer",
         "is_cash": (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash",
     }
@@ -1348,6 +1356,8 @@ def render_appendix3_pdf(c: PieceworkContract) -> bytes:
         "location_short": "Đắk Lắk",
         "worker_name": c.worker_name,
         "worker_id_card": c.worker_id_card,
+        "worker_address": c.worker_address,
+        "worker_phone": c.worker_phone,
         "worker_bank_account": c.worker_bank_account,
         "worker_bank_name": c.worker_bank_name,
         "net_amount": c.net_amount,
@@ -1360,6 +1370,7 @@ def render_appendix3_pdf(c: PieceworkContract) -> bytes:
         "worker_face_photo_data": c.worker_face_photo_data,
         "location": c.location or "Hiện trường công trình",
         "is_mua_ban": (c.contract_type == "mua_ban_ca_nhan"),
+        "is_kaly": "KALY" in (c.contract_code or "").upper(),
         "payment_method": "cash" if (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash" else "bank_transfer",
         "is_cash": (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash",
     }
@@ -1595,6 +1606,9 @@ def create_piecework_contract(
         contract_type=body.contract_type or "thi_cong",
         title=body.title or default_c_title,
         project_name=body.project_name,
+        location=body.location,
+        contract_date=c_date,
+        worker_name=body.worker_name,
         worker_id_card=body.worker_id_card,
         worker_id_card_date=body.worker_id_card_date,
         worker_id_card_place=body.worker_id_card_place,
@@ -1969,7 +1983,12 @@ def sign_piecework_contract_inut(
                 logger.warning("Could not sign Appendix 2 for contract %s: %s", c.id, e)
 
         is_cash = (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash"
-        if (c.has_bank_proof and c.bank_proof_doc_id) or (is_cash and c.has_acceptance):
+        want_pl3 = bool(
+            (c.has_bank_proof and c.bank_proof_doc_id)
+            or (is_cash and c.has_acceptance)
+            or (body and body.sign_appendix3 and c.has_acceptance)
+        )
+        if want_pl3:
             try:
                 if is_cash:
                     c.has_bank_proof = True
@@ -1987,11 +2006,12 @@ def sign_piecework_contract_inut(
                     c.bank_proof_doc_id = pl3_id
                 doc3 = db.scalar(select(Document).where(Document.source_external_id == f"{c.id}_PL03"))
                 pl3_fn = f"Phu_luc_03_Thanh_toan_Tien_mat_{safe_code}.pdf" if is_cash else f"Phu_luc_03_Thanh_toan_UNC_{safe_code}.pdf"
-                pl3_note = (
-                    f"Phụ lục III: Biên bản xác nhận nhận tiền mặt tại chân công trình & Thanh lý HĐ · HĐ {c.contract_code} · Ký ngày {app3_dt.strftime('%d/%m/%Y %H:%M:%S')}"
-                    if is_cash
-                    else f"Phụ lục III: Biên bản xác nhận thanh toán & Thanh lý HĐ (kèm UNC Techcombank) · HĐ {c.contract_code} · Ký ngày {app3_dt.strftime('%d/%m/%Y %H:%M:%S')}"
-                )
+                if is_cash:
+                    pl3_note = f"Phụ lục III: Biên bản xác nhận nhận tiền mặt tại chân công trình & Thanh lý HĐ · HĐ {c.contract_code} · Ký ngày {app3_dt.strftime('%d/%m/%Y %H:%M:%S')}"
+                elif c.has_bank_proof and c.bank_proof_doc_id:
+                    pl3_note = f"Phụ lục III: Biên bản xác nhận thanh toán & Thanh lý HĐ (kèm UNC Techcombank) · HĐ {c.contract_code} · Ký ngày {app3_dt.strftime('%d/%m/%Y %H:%M:%S')}"
+                else:
+                    pl3_note = f"Phụ lục III: Biên bản xác nhận thanh toán chuyển khoản & Thanh lý HĐ · HĐ {c.contract_code} · Ký ngày {app3_dt.strftime('%d/%m/%Y %H:%M:%S')}"
                 if doc3:
                     doc3.doc_id = pl3_id
                     doc3.filename = pl3_fn
