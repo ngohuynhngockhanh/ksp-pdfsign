@@ -2766,6 +2766,9 @@ async def public_training_question_create(
     )) or 0
     if recent >= max(1, settings.public_training_rate_limit):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Bạn đã hỏi quá nhiều lần, hãy thử lại sau")
+    website_path = str(body.get("websitePath", "") or "").strip()[:300]
+    raw_locale = str(body.get("locale", "") or session.locale or "vi").strip().casefold()
+    locale = "en" if raw_locale == "en" else "vi"
     job_id = secrets.token_urlsafe(24)
     query = TrainingPublicQuery(
         job_id=job_id,
@@ -2784,13 +2787,15 @@ async def public_training_question_create(
             settings=settings,
             question=question,
             hermes_session_id="",
+            website_path=website_path,
+            locale=locale,
         )
     except Exception as exc:  # noqa: BLE001
         query.status = "failed"
         query.stage = "Không thể hoàn tất"
         query.completed_at = datetime.now(timezone.utc)
         db.commit()
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Hermes Training chưa thể nhận câu hỏi") from exc
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Trợ lý tư vấn iNut chưa thể nhận câu hỏi") from exc
     return {"jobId": job_id, "status": "running", "stage": query.stage}
 
 
@@ -2824,7 +2829,7 @@ async def public_training_question_status(
     if row.status == "done":
         payload["result"] = public_training.sanitize_public_result(answer, settings)
     if row.status == "failed":
-        payload["error"] = "Hermes Training chưa thể trả lời"
+        payload["error"] = "Trợ lý tư vấn iNut chưa thể trả lời"
     return payload
 
 
@@ -3168,8 +3173,10 @@ def training_stats(
             "inbound": sum(row.direction == "inbound" for row in facebook_rows),
             "outbound": sum(row.direction == "outbound" for row in facebook_rows),
             "replied": sum(row.status == "replied" for row in facebook_rows),
+            "fallback": sum(row.status == "fallback" for row in facebook_rows),
             "rejected": sum(row.status == "rejected" for row in facebook_rows),
             "failed": sum(row.status == "failed" for row in facebook_rows),
+            "errors": sum(bool(row.error) for row in facebook_rows),
             "statuses": facebook_statuses,
             "latency": facebook_latency,
             "stages": facebook_stages,

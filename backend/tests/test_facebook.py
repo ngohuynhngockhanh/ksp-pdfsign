@@ -1105,8 +1105,8 @@ def test_facebook_sales_greeting_is_warm_and_qualifies_one_need():
     assert "Bạn đang cần giải pháp" in reply
 
 
-def test_facebook_sales_product_reply_leads_with_benefit_and_cta(monkeypatch):
-    from app import facebook, facebook_catalog
+def test_facebook_sales_product_reply_routes_to_ai_with_benefit_led_fallback(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(
         facebook_catalog,
@@ -1119,7 +1119,8 @@ def test_facebook_sales_product_reply_leads_with_benefit_and_cta(monkeypatch):
         }],
     )
 
-    reply = facebook._local_facebook_reply("Mình muốn mua iNut RS485")
+    assert facebook._local_facebook_reply("Mình muốn mua iNut RS485") == ""
+    reply = sales_assistant.fallback_consult_reply("Mình muốn mua iNut RS485")
 
     assert "có thể phù hợp" in reply
     assert "kết nối và gom dữ liệu" in reply
@@ -1175,19 +1176,19 @@ def test_facebook_safe_answer_allows_explicit_staff_cost_handoff():
     assert "chỉ tra giá công khai" not in answer
 
 
-def test_facebook_consult_follow_up_uses_local_reference_reply(client, monkeypatch):
+def test_facebook_consult_follow_up_routes_to_ai_with_prior_product_and_history(client, monkeypatch):
     _settings(monkeypatch)
-    from app import facebook, facebook_api
+    from app import facebook, facebook_api, facebook_catalog
     from app.db import FacebookMessage, get_session
 
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
     assert facebook_api._record_inbound("100063494173321", "psid.consult", "mid.previous", "Đang xem camera và Data Logger")
     assert facebook_api._record_inbound("100063494173321", "psid.consult", "mid.consult", "Tư vấn đi")
-    called = False
+    captured: dict[str, str] = {}
 
-    def forbidden_ask(*args, **kwargs):
-        nonlocal called
-        called = True
-        raise AssertionError("short consult follow-up should use the local reference reply")
+    def fake_ask(settings, question, session_id="", personal_context="", assistant_mode="technical"):
+        captured.update(question=question, personal_context=personal_context, assistant_mode=assistant_mode)
+        return {"answer": {"answer": "Với nhu cầu camera và iNut Datalogger, bạn dự kiến kết nối mấy camera?", "sourceBasis": "documentation-only"}}
 
     sent: list[str] = []
 
@@ -1202,11 +1203,13 @@ def test_facebook_consult_follow_up_uses_local_reference_reply(client, monkeypat
         def close(self):
             pass
 
-    monkeypatch.setattr(facebook.training, "ask", forbidden_ask)
+    monkeypatch.setattr(facebook.training, "ask", fake_ask)
     monkeypatch.setattr(facebook, "MessengerClient", FakeMessenger)
     facebook.process_message("100063494173321", "psid.consult", "mid.consult", "Tư vấn đi")
 
-    assert called is False
+    assert captured["assistant_mode"] == "sales"
+    assert "Đang xem camera và Data Logger" in captured["personal_context"]
+    assert "SẢN PHẨM CÔNG KHAI KHÁCH ĐANG QUAN TÂM: iNut Datalogger / iNut PC" in captured["personal_context"]
     assert sent and "Datalogger" in sent[0]
     generator = get_session()
     db = next(generator)
@@ -1257,7 +1260,7 @@ def _sales_test_catalog() -> list[dict[str, object]]:
         "key": "datalogger",
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
-        "aliases": ("inut datalogger", "datalogger"),
+        "aliases": ("inut datalogger", "data logger", "datalogger"),
         "price_text": "4.687.500đ",
         "source": "public-web",
     }, {
@@ -1297,12 +1300,13 @@ def test_facebook_unknown_product_price_hands_off_to_staff(monkeypatch):
     assert "hóa đơn" not in reply.casefold()
 
 
-def test_facebook_solution_request_does_not_dump_catalog_prices(monkeypatch):
-    from app import facebook, facebook_catalog
+def test_facebook_solution_request_routes_to_ai_with_safe_fallback(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
 
-    reply = facebook._local_facebook_reply("Mình cần giải pháp cho nhà máy")
+    assert facebook._local_facebook_reply("Mình cần giải pháp cho nhà máy") == ""
+    reply = sales_assistant.fallback_consult_reply("Mình cần giải pháp cho nhà máy")
 
     assert "bài toán" in reply.casefold()
     assert "2.250.000" not in reply
@@ -1310,12 +1314,13 @@ def test_facebook_solution_request_does_not_dump_catalog_prices(monkeypatch):
     assert "Liên hệ báo giá" not in reply
 
 
-def test_facebook_plain_purchase_turn_is_local_and_product_specific(monkeypatch):
-    from app import facebook, facebook_catalog
+def test_facebook_plain_purchase_turn_routes_to_ai_with_product_fallback(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
 
-    reply = facebook._local_facebook_reply("Mua iNut RS485")
+    assert facebook._local_facebook_reply("Mua iNut RS485") == ""
+    reply = sales_assistant.fallback_consult_reply("Mua iNut RS485")
 
     assert "iNut RS485" in reply
     assert "kết nối và gom dữ liệu" in reply
@@ -1323,12 +1328,13 @@ def test_facebook_plain_purchase_turn_is_local_and_product_specific(monkeypatch)
     assert "Bạn đang kết nối thiết bị nào" in reply
 
 
-def test_facebook_product_consultation_is_local_for_datalogger(monkeypatch):
-    from app import facebook, facebook_catalog
+def test_facebook_product_consultation_routes_to_ai_for_datalogger(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
 
-    reply = facebook._local_facebook_reply("Tư vấn iNut Datalogger")
+    assert facebook._local_facebook_reply("Tư vấn iNut Datalogger") == ""
+    reply = sales_assistant.fallback_consult_reply("Tư vấn iNut Datalogger")
 
     assert "iNut Datalogger / iNut PC" in reply
     assert "thu thập, lưu trữ và xử lý dữ liệu" in reply
@@ -1443,12 +1449,13 @@ def test_facebook_abuse_normalization_rejects_embedded_punctuation(question):
     assert facebook._facebook_scope_rejection(None, "", "", question)
 
 
-def test_facebook_delivery_question_gets_consultant_handoff(monkeypatch):
-    from app import facebook, facebook_catalog
+def test_facebook_delivery_question_routes_to_ai_with_consultant_fallback(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
 
-    reply = facebook._local_facebook_reply("Giao hàng iNut RS485 thế nào?")
+    assert facebook._local_facebook_reply("Giao hàng iNut RS485 thế nào?") == ""
+    reply = sales_assistant.fallback_consult_reply("Giao hàng iNut RS485 thế nào?")
     assert "xác nhận" in reply.casefold()
     assert "khu vực" in reply.casefold()
     assert "2.250.000" not in reply
@@ -1505,9 +1512,10 @@ def test_facebook_context_keeps_last_20_public_turns_and_drops_older(client, mon
     assert context.count("Tư vấn iNut RS485 lần") == 20
 
 
-def test_facebook_follow_up_keeps_previous_product_and_echoes_new_details(client, monkeypatch):
+def test_facebook_follow_up_routes_to_ai_with_previous_product_focus_and_history(client, monkeypatch):
     _settings(monkeypatch)
     from app import facebook, facebook_api, facebook_catalog
+    from app.config import get_settings
     from app.db import get_session
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
@@ -1517,52 +1525,57 @@ def test_facebook_follow_up_keeps_previous_product_and_echoes_new_details(client
     generator = get_session()
     db = next(generator)
     inbound = db.query(facebook.FacebookMessage).filter_by(message_id="mid.follow-rs485").one()
-    reply = facebook._local_facebook_reply(
+    local = facebook._local_facebook_reply(
         "PLC Siemens khoảng 20 điểm",
         db=db,
         page_id="100063494173321",
         psid="psid.follow",
         message_row_id=inbound.id + 1,
     )
+    context = facebook._build_context(
+        db, get_settings(), "100063494173321", "psid.follow", "PLC Siemens khoảng 20 điểm",
+        message_row_id=inbound.id + 1,
+    )
     generator.close()
 
-    assert "iNut RS485" in reply
-    assert "PLC Siemens" in reply
-    assert "20 điểm" in reply or "20" in reply
-    assert "4.687.500" not in reply
-    assert "Bạn đang kết nối thiết bị nào" not in reply
+    assert local == ""
+    assert "SẢN PHẨM CÔNG KHAI KHÁCH ĐANG QUAN TÂM: iNut RS485" in context
+    assert "Mình muốn mua iNut RS485" in context
 
 
-def test_facebook_custom_order_gets_staff_handoff_without_hermes(monkeypatch):
-    from app import facebook, facebook_catalog
+def test_facebook_custom_order_routes_to_ai_with_staff_handoff_fallback(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
 
-    reply = facebook._local_facebook_reply("Đơn lớn 100 bộ iNut RS485")
+    assert facebook._local_facebook_reply("Đơn lớn 100 bộ iNut RS485") == ""
+    reply = sales_assistant.fallback_consult_reply("Đơn lớn 100 bộ iNut RS485")
 
     assert "nhân viên" in reply.casefold()
     assert "số lượng/điểm đo" in reply
     assert "2.250.000" not in reply
 
 
-def test_facebook_named_product_interest_always_gets_consultation(monkeypatch):
-    from app import facebook, facebook_catalog
+def test_facebook_named_product_interest_routes_to_ai_with_consultation_fallback(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
 
-    reply = facebook._local_facebook_reply("Tôi cần 5 bộ iNut RS485")
+    assert facebook._local_facebook_reply("Tôi cần 5 bộ iNut RS485") == ""
+    reply = sales_assistant.fallback_consult_reply("Tôi cần 5 bộ iNut RS485")
 
     assert "iNut RS485" in reply
     assert "kết nối và gom dữ liệu" in reply
     assert "Bạn đang kết nối thiết bị nào" in reply
 
 
-def test_facebook_problem_statement_suggests_datalogger(monkeypatch):
-    from app import facebook, facebook_catalog
+def test_facebook_problem_statement_routes_to_ai_with_datalogger_fallback(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
 
-    reply = facebook._local_facebook_reply("Tôi cần kết nối PLC Siemens khoảng 20 máy")
+    assert facebook._local_facebook_reply("Tôi cần kết nối PLC Siemens khoảng 20 máy") == ""
+    reply = sales_assistant.fallback_consult_reply("Tôi cần kết nối PLC Siemens khoảng 20 máy")
 
     assert "Datalogger" in reply
     assert "thu thập, lưu trữ và xử lý dữ liệu" in reply
@@ -1635,12 +1648,13 @@ def test_facebook_price_guard_does_not_treat_bare_gia_as_price(question):
     assert facebook._is_price_request(question) is False
 
 
-def test_facebook_discount_intent_hands_off_without_public_price(monkeypatch):
-    from app import facebook, facebook_catalog
+def test_facebook_discount_intent_routes_to_ai_with_safe_fallback(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
 
-    reply = facebook._local_facebook_reply("iNut RS485 có giảm giá không?")
+    assert facebook._local_facebook_reply("iNut RS485 có giảm giá không?") == ""
+    reply = sales_assistant.fallback_consult_reply("iNut RS485 có giảm giá không?")
 
     assert "xác nhận" in reply.casefold()
     assert "khu vực" in reply.casefold()
@@ -1730,3 +1744,139 @@ def test_facebook_short_price_follow_up_does_not_use_stale_product_context(clien
 
     assert "cần biết bạn đang hỏi sản phẩm nào" in reply
     assert "2.250.000" not in reply
+
+
+def test_facebook_vague_price_then_product_name_returns_price(client, monkeypatch):
+    _settings(monkeypatch)
+    from app import facebook, facebook_api, facebook_catalog
+    from app.db import get_session
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
+    assert facebook_api._record_inbound("100063494173321", "psid.price-seq", "mid.p1", "giá")
+    generator = get_session()
+    db = next(generator)
+    prev = db.query(facebook.FacebookMessage).filter_by(message_id="mid.p1").one()
+    reply = facebook._local_facebook_reply(
+        "datalogger", db=db, page_id="100063494173321", psid="psid.price-seq", message_row_id=prev.id + 1,
+    )
+    generator.close()
+
+    assert "4.687.500đ" in reply
+    assert "https://inut.vn/solutions/p/datalogger-cong-nghiep" in reply
+
+
+def test_facebook_context_preserves_newest_turns_and_catalog_under_budget(client, monkeypatch):
+    _settings(monkeypatch)
+    from app import facebook, facebook_api, facebook_catalog
+    from app.config import get_settings
+    from app.db import get_session
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
+    page_id = "100063494173321"
+    psid = "psid.budget-newest"
+    for idx in range(25):
+        assert facebook_api._record_inbound(
+            page_id, psid, f"mid.b-{idx}", f"Lượt {idx:02d} " + ("mô tả dài về nhà máy " * 12),
+        )
+    generator = get_session()
+    db = next(generator)
+    context = facebook._build_context(db, get_settings(), page_id, psid, "Tư vấn tiếp giúp mình")
+    generator.close()
+
+    assert len(context.encode("utf-8")) <= facebook._CONTEXT_MAX_BYTES
+    assert "INUT-SC-R4WF" in context
+    assert "INUT-SC-DL20" in context
+    assert "Lượt 24 " in context
+    assert "Lượt 00 " not in context
+
+
+def test_facebook_should_handoff_ignores_benign_warnings():
+    from app import facebook
+
+    assert facebook._should_handoff({
+        "answer": {"answer": "OK", "sourceBasis": "documentation+general", "warnings": ["ASR note"]},
+    }) is False
+    assert facebook._should_handoff({
+        "answer": {"answer": "Chưa rõ", "sourceBasis": "insufficient", "warnings": []},
+    }) is True
+    assert facebook._should_handoff({
+        "answer": {"answer": "Raw", "sourceBasis": "unstructured", "warnings": []},
+    }) is True
+
+
+def test_messenger_client_error_includes_http_status_and_graph_codes_without_token():
+    from app.facebook import FacebookError, MessengerClient
+
+    bearer_value = "fixture-secret-page-token"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            request=request,
+            json={"error": {"message": "OAuth expired", "code": 190, "error_subcode": 463}},
+        )
+
+    client = MessengerClient(
+        bearer_value,
+        graph_base_url="http://127.0.0.1:8099",
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        with pytest.raises(FacebookError) as exc_info:
+            client.send_text("100063494173321", "psid.1", "Chào bạn")
+        msg = str(exc_info.value)
+        assert "HTTP 400" in msg
+        assert "code=190" in msg
+        assert "subcode=463" in msg
+        assert bearer_value not in msg
+    finally:
+        client.close()
+
+
+def test_facebook_worker_marks_fallback_status_and_alerts_telegram_on_ai_error(client, monkeypatch):
+    _settings(monkeypatch)
+    from app import facebook, facebook_api, telegram
+    from app.db import FacebookMessage, get_session
+
+    assert facebook_api._record_inbound(
+        "100063494173321", "psid.alert-fb", "mid.alert-fb", "Mình cần đọc 5 đồng hồ Selec qua RS485",
+    )
+    alerts: list[tuple[str, str]] = []
+    sent: list[str] = []
+
+    class FakeMessenger:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def send_text(self, page_id, psid, text):
+            sent.append(text)
+            return {"message_id": "out.alert-fb"}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(facebook.training, "ask", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("HTTP 502")))
+    monkeypatch.setattr(facebook, "MessengerClient", FakeMessenger)
+    monkeypatch.setattr(
+        telegram,
+        "enqueue_assistant_error_alert",
+        lambda channel, error, preview, settings, ref="": alerts.append((channel, error)),
+    )
+    facebook.process_message(
+        "100063494173321", "psid.alert-fb", "mid.alert-fb", "Mình cần đọc 5 đồng hồ Selec qua RS485",
+    )
+
+    assert alerts == [("facebook", "HTTP 502")]
+    assert sent and "iNut RS485" in sent[0]
+    generator = get_session()
+    db = next(generator)
+    inbound = db.query(FacebookMessage).filter_by(message_id="mid.alert-fb").one()
+    assert inbound.status == "fallback"
+    assert "HTTP 502" in inbound.error
+    generator.close()
+
+    client.post("/api/login", json={"username": "admin", "password": "NhapHang123@"})
+    stats = client.get("/api/training/stats").json()["facebook"]
+    assert stats["fallback"] >= 1
+    assert stats["errors"] >= 1
+    client.post("/api/logout")

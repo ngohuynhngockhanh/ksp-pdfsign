@@ -266,3 +266,118 @@ def test_public_training_job_injects_prior_conversation_history_and_resumes_sess
     )
     assert history.status_code == 200
     assert len(history.json()["items"]) == 2
+
+
+def test_public_question_forwards_website_path_and_locale_to_sales_context(client, monkeypatch):
+    _configure(monkeypatch)
+    session = _signed(client, "POST", "/internal/public-training/sessions", {
+        "phone": "0912345678", "locale": "en", "consent": True,
+    }).json()
+    from app import facebook_catalog, public_training_jobs, training
+    from app.config import get_settings
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: [{
+        "key": "rs485", "name": "iNut RS485",
+        "url": "https://inut.vn/solutions/p/rs485-gateway",
+        "aliases": ("rs485",), "price_text": "2.250.000đ", "source": "public-web",
+    }])
+
+    captured_start: dict[str, object] = {}
+
+    def spy_start(**kwargs):
+        captured_start.update(kwargs)
+        return kwargs["job_id"]
+
+    monkeypatch.setattr(public_training_jobs, "start", spy_start)
+    created = _signed(client, "POST", "/internal/public-training/questions", {
+        "sessionToken": session["sessionToken"],
+        "question": "Can this read 5 Selec power meters over Modbus RTU?",
+        "locale": "en",
+        "websitePath": "/solutions/p/rs485-gateway",
+    })
+    assert created.status_code == 202
+    assert captured_start["website_path"] == "/solutions/p/rs485-gateway"
+    assert captured_start["locale"] == "en"
+
+    captured_ask: dict[str, str] = {}
+
+    def fake_ask(settings, question, session_id="", personal_context="", assistant_mode="technical"):
+        captured_ask.update(personal_context=personal_context, assistant_mode=assistant_mode)
+        return {"sessionId": session_id, "answer": {"answer": "Yes, iNut RS485 supports Modbus RTU.", "sourceBasis": "documentation-only"}}
+
+    monkeypatch.setattr(training, "ask", fake_ask)
+    public_training_jobs._run(
+        str(captured_start["job_id"]),
+        public_training_jobs.public_training_token_hash(session["sessionToken"]),
+        session["sessionToken"],
+        get_settings(),
+        "Can this read 5 Selec power meters over Modbus RTU?",
+        "",
+        website_path="/solutions/p/rs485-gateway",
+        locale="en",
+    )
+
+    ctx = captured_ask["personal_context"]
+    assert captured_ask["assistant_mode"] == "sales"
+    assert "WEB_SESSION_HAS_PHONE: true" in ctx
+    assert "/solutions/p/rs485-gateway" in ctx
+    assert "LOCALE: en" in ctx
+    assert "INUT-SC-R4WF" in ctx
+    assert "hermes" not in ctx.casefold()
+
+
+def test_public_training_job_returns_grounded_fallback_and_alerts_on_upstream_error(client, monkeypatch):
+    _configure(monkeypatch)
+    session = _signed(client, "POST", "/internal/public-training/sessions", {
+        "phone": "0912345678", "locale": "vi", "consent": True,
+    }).json()
+    from app import facebook_catalog, public_training_jobs, telegram, training
+    from app.config import get_settings
+    from app.db import TrainingPublicQuery, get_session
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: [{
+        "key": "rs485", "name": "iNut RS485",
+        "url": "https://inut.vn/solutions/p/rs485-gateway",
+        "aliases": ("rs485",), "price_text": "2.250.000đ", "source": "public-web",
+    }])
+    gen = get_session()
+    db = next(gen)
+    db.add(TrainingPublicQuery(
+        job_id="orchid-fallback-job",
+        session_id=session["sessionId"],
+        question="Mình có khách hàng trồng Lan hồ điệp muốn quan sát nhiệt độ và độ ẩm trên điện thoại",
+        status="running",
+    ))
+    db.commit()
+    gen.close()
+
+    alerts: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        training, "ask",
+        lambda *_a, **_kw: (_ for _ in ()).throw(training.TrainingError("Tro ly iNut loi ket noi (HTTP 502)")),
+    )
+    monkeypatch.setattr(
+        telegram, "enqueue_assistant_error_alert",
+        lambda channel, error, preview, settings, ref="": alerts.append((channel, error)),
+    )
+
+    public_training_jobs._run(
+        "orchid-fallback-job",
+        public_training_jobs.public_training_token_hash(session["sessionToken"]),
+        session["sessionToken"],
+        get_settings(),
+        "Mình có khách hàng trồng Lan hồ điệp muốn quan sát nhiệt độ và độ ẩm trên điện thoại",
+        "",
+    )
+
+    assert alerts and alerts[0][0] == "web"
+    status_resp = _signed(
+        client, "GET",
+        f"/internal/public-training/questions/orchid-fallback-job?sessionToken={session['sessionToken']}",
+    )
+    assert status_resp.status_code == 200
+    body = status_resp.json()
+    assert body["status"] == "done"
+    answer_text = body["result"]["answer"]["answer"]
+    assert "097 276 8491" in answer_text
+    assert "hermes" not in json.dumps(body, ensure_ascii=False).casefold()

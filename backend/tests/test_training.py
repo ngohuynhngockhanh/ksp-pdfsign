@@ -95,15 +95,15 @@ def test_ask_replaces_raw_tool_call_with_safe_speedtest_guidance(monkeypatch):
 @pytest.mark.parametrize(
     ("exc", "expected"),
     [
-        (httpx.ReadTimeout("slow"), "Hermes Training qua thoi gian cho"),
-        (httpx.ConnectError("offline"), "Khong ket noi duoc Hermes Training"),
+        (httpx.ReadTimeout("slow"), "Tro ly iNut qua thoi gian cho"),
+        (httpx.ConnectError("offline"), "Khong ket noi duoc Tro ly iNut"),
         (
             httpx.HTTPStatusError(
                 "rate",
                 request=httpx.Request("POST", "http://training"),
                 response=httpx.Response(429),
             ),
-            "Hermes Training dang gioi han yeu cau",
+            "Tro ly iNut dang gioi han yeu cau",
         ),
         (
             httpx.HTTPStatusError(
@@ -111,9 +111,9 @@ def test_ask_replaces_raw_tool_call_with_safe_speedtest_guidance(monkeypatch):
                 request=httpx.Request("POST", "http://training"),
                 response=httpx.Response(400),
             ),
-            "Hermes Training tu choi yeu cau (HTTP 400)",
+            "Tro ly iNut tu choi yeu cau (HTTP 400)",
         ),
-        (ValueError("invalid payload"), "Hermes Training tra ve du lieu khong hop le"),
+        (ValueError("invalid payload"), "Tro ly iNut tra ve du lieu khong hop le"),
     ],
 )
 def test_training_failure_message_is_safe_and_actionable(exc, expected):
@@ -181,6 +181,7 @@ def test_unsafe_question_rejects_compact_execution_and_programming_variants(ques
 
 def test_unsafe_question_does_not_reject_benign_product_copy():
     assert training.unsafe_question_reason("Mình cần tư vấn sản phẩm iNut") == ""
+    assert training.unsafe_question_reason("FUXA có hỗ trợ tùy biến bằng script JS/AI và Web API không?") == ""
 
 
 def test_ask_normalises_legacy_session_ids_for_hermes(monkeypatch):
@@ -316,8 +317,11 @@ def test_personal_context_is_bounded_to_training_message_limit(monkeypatch):
     monkeypatch.setattr(training, "_transport", lambda: httpx.MockTransport(handler))
     training.ask(_settings(), "Câu hỏi ngắn", personal_context="🙂" * 20_000)
     payload = json.loads(requests[-1].content)
-    assert len(payload["message"].encode("utf-8")) <= 2000
+    assert len(payload["message"].encode("utf-8")) <= training._MAX_ENRICHED_MESSAGE_BYTES
+    assert len(payload["message"].encode("utf-8")) > 2000
     assert payload["message"].startswith("Câu hỏi người dùng: Câu hỏi ngắn")
+    with pytest.raises(training.TrainingError):
+        training.ask(_settings(), "a" * 2001)
 
 
 def test_ask_reuses_hermes_auth_cookie(monkeypatch):
@@ -380,7 +384,7 @@ def test_training_background_job_reports_progress_and_result(monkeypatch):
 
 def test_training_background_job_preserves_safe_failure_reason(monkeypatch):
     def fail(*args, **kwargs):
-        raise training.TrainingError("Hermes Training qua thoi gian cho")
+        raise training.TrainingError("Tro ly iNut qua thoi gian cho")
 
     monkeypatch.setattr(training, "ask", fail)
     job_id = training_jobs.start("iot-failure", _settings(), "Alo")
@@ -391,7 +395,7 @@ def test_training_background_job_preserves_safe_failure_reason(monkeypatch):
 
         time.sleep(0.01)
         payload = training_jobs.get("iot-failure", job_id)
-    assert payload == {"status": "failed", "stage": "Không thể hoàn tất", "error": "Hermes Training qua thoi gian cho"}
+    assert payload == {"status": "failed", "stage": "Không thể hoàn tất", "error": "Tro ly iNut qua thoi gian cho"}
 
 
 def test_training_access_can_be_granted_per_customer_account(client, monkeypatch):

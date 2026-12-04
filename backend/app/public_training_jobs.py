@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,9 +10,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from . import public_training, sales_assistant, training
+from . import public_training, sales_assistant, telegram, training
 from .config import Settings
 from .db import TrainingPublicQuery, get_session
+
+logger = logging.getLogger(__name__)
+_WEB_HISTORY_MAX_BYTES = 3_500
 
 
 @dataclass
@@ -29,7 +33,16 @@ _executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="inut-public-tr
 _ttl_seconds = 30 * 60
 
 
-def start(*, job_id: str, owner_token: str, settings: Settings, question: str, hermes_session_id: str = "") -> str:
+def start(
+    *,
+    job_id: str,
+    owner_token: str,
+    settings: Settings,
+    question: str,
+    hermes_session_id: str = "",
+    website_path: str = "",
+    locale: str = "vi",
+) -> str:
     question = question.strip()
     if not question or len(question.encode("utf-8")) > 2000:
         raise training.TrainingError("Câu hỏi phải từ 1 đến 2000 ký tự")
@@ -37,7 +50,9 @@ def start(*, job_id: str, owner_token: str, settings: Settings, question: str, h
     with _lock:
         _cleanup_locked(time.monotonic())
         _jobs[job_id] = _Job(owner_hash=owner_hash, started_at=time.monotonic())
-    _executor.submit(_run, job_id, owner_hash, owner_token, settings, question, hermes_session_id)
+    _executor.submit(
+        _run, job_id, owner_hash, owner_token, settings, question, hermes_session_id, website_path, locale,
+    )
     return job_id
 
 
@@ -96,51 +111,120 @@ def _build_session_history_context(job_id: str) -> str:
         )
         if not past_rows:
             return ""
-        past_rows.reverse()
-        lines = [
-            "LỊCH SỬ HỘI THOẠI TRƯỚC ĐÓ CỦA KHÁCH (tiếp nối mạch tư vấn, nhớ kỹ thiết bị/bài toán khách đã nói, không hỏi lặp lại):",
-        ]
+        header = (
+            "LỊCH SỬ HỘI THOẠI TRƯỚC ĐÓ CỦA KHÁCH (các lượt gần nhất; tiếp nối mạch tư vấn, "
+            "nhớ kỹ thiết bị/bài toán khách đã nói, không hỏi lặp lại):"
+        )
+        used = len((header + "\n").encode("utf-8"))
+        kept_reversed: list[str] = []
+        # past_rows is ordered newest-first; keep newest turns first within the byte budget.
         for item in past_rows:
-            q_text = " ".join(str(item.question or "").split())[:220]
-            a_text = " ".join(_extract_answer_text(item.answer_json).split())[:300]
+            q_text = " ".join(str(item.question or "").split())[:240]
+            a_text = " ".join(_extract_answer_text(item.answer_json).split())[:320]
+            turn_lines = []
             if q_text:
-                lines.append(f"Khách: {q_text}")
+                turn_lines.append(f"Khách: {q_text}")
             if a_text:
-                lines.append(f"Tư vấn viên iNut: {a_text}")
-        return "\n".join(lines)[:900]
+                turn_lines.append(f"Tư vấn viên iNut: {a_text}")
+            if not turn_lines:
+                continue
+            block = "\n".join(turn_lines)
+            block_bytes = len((block + "\n").encode("utf-8"))
+            if used + block_bytes > _WEB_HISTORY_MAX_BYTES:
+                break
+            kept_reversed.append(block)
+            used += block_bytes
+        if not kept_reversed:
+            return ""
+        kept_reversed.reverse()
+        return "\n".join([header, *kept_reversed])
     except Exception:  # noqa: BLE001
         return ""
     finally:
         gen.close()
 
 
-def _run(job_id: str, owner_hash: str, owner_token: str, settings: Settings, question: str, hermes_session_id: str) -> None:
+def _run(
+    job_id: str,
+    owner_hash: str,
+    owner_token: str,
+    settings: Settings,
+    question: str,
+    hermes_session_id: str,
+    website_path: str = "",
+    locale: str = "vi",
+) -> None:
     started = time.monotonic()
+    session_key = hermes_session_id or f"public-{owner_hash[:32]}"
     try:
+        fast_reply = sales_assistant.local_reply(
+            question, has_session_phone=True, website_path=website_path,
+        )
+        if fast_reply:
+            result = sales_assistant.sanitize_result(
+                {
+                    "sessionId": session_key,
+                    "answer": {
+                        "answer": fast_reply,
+                        "sourceBasis": "documentation-only",
+                        "documentationEvidence": [],
+                        "videoEvidence": [],
+                        "generalGuidance": "",
+                        "warnings": [],
+                        "followUps": [],
+                    },
+                },
+                mode=sales_assistant.SALES_MODE,
+            )
+            result = public_training.sanitize_public_result(result, settings)
+            _finish_db(job_id, "done", result, started)
+            with _lock:
+                job = _jobs.get(job_id)
+                if job is not None:
+                    job.status = "done"
+                    job.result = result
+            return
         history_context = _build_session_history_context(job_id)
+        web_context = sales_assistant.context(
+            question,
+            channel="Website inut.vn",
+            website_path=website_path,
+            locale=locale,
+            has_session_phone=True,
+            history_block=history_context,
+        )
         result = training.ask(
             settings,
             question,
-            hermes_session_id or f"public-{owner_hash[:32]}",
-            personal_context=history_context,
+            session_key,
+            personal_context=web_context,
             assistant_mode=sales_assistant.SALES_MODE,
         )
         result = public_training.sanitize_public_result(result, settings)
-    except training.TrainingError:
-        _finish_db(job_id, "failed", {}, started)
+    except Exception as exc:  # noqa: BLE001
+        duration_ms = max(0, int((time.monotonic() - started) * 1000))
+        safe_error = " ".join(str(exc or type(exc).__name__).split())[:240]
+        logger.warning(
+            "public_training_job_failed job_id=%s duration_ms=%s error=%s",
+            job_id, duration_ms, safe_error,
+        )
+        try:
+            telegram.enqueue_assistant_error_alert("web", safe_error, question, settings, ref=job_id)
+        except Exception:  # noqa: BLE001 - ops alerting must never break reply path
+            pass
+        fallback = sales_assistant.sales_fallback(
+            question, has_session_phone=True, website_path=website_path,
+        )
+        result = public_training.sanitize_public_result(
+            {"sessionId": session_key, "answer": fallback},
+            settings,
+        )
+        _finish_db(job_id, "done", result, started, stage="Tư vấn nhanh (tạm thời chưa kết nối AI)")
         with _lock:
             job = _jobs.get(job_id)
             if job is not None:
-                job.status = "failed"
-                job.error = "Hermes Training chưa thể trả lời"
-        return
-    except Exception:  # noqa: BLE001
-        _finish_db(job_id, "failed", {}, started)
-        with _lock:
-            job = _jobs.get(job_id)
-            if job is not None:
-                job.status = "failed"
-                job.error = "Hermes Training chưa thể trả lời"
+                job.status = "done"
+                job.result = result
         return
     _finish_db(job_id, "done", result, started)
     with _lock:
@@ -150,15 +234,21 @@ def _run(job_id: str, owner_hash: str, owner_token: str, settings: Settings, que
             job.result = result
 
 
-def _finish_db(job_id: str, status: str, result: dict[str, Any], started: float) -> None:
+def _finish_db(
+    job_id: str,
+    status: str,
+    result: dict[str, Any],
+    started: float,
+    *,
+    stage: str = "",
+) -> None:
     gen = get_session()
     db = next(gen)
     try:
         row = db.query(TrainingPublicQuery).filter(TrainingPublicQuery.job_id == job_id).first()
         if row is not None:
-            now = time.time()
             row.status = status
-            row.stage = "Hoàn tất câu trả lời có nguồn" if status == "done" else "Không thể hoàn tất"
+            row.stage = stage or ("Hoàn tất câu trả lời có nguồn" if status == "done" else "Không thể hoàn tất")
             row.answer_json = json.dumps(result, ensure_ascii=False)
             row.completed_at = datetime.now(timezone.utc)
             row.duration_ms = max(0, int((time.monotonic() - started) * 1000))

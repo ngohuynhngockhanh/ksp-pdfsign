@@ -16,12 +16,32 @@ from typing import Any
 import httpx
 
 
+PUBLIC_HOTLINE_DISPLAY = "097 276 8491"
+PUBLIC_CONTACT_URL = "https://inut.vn/contact"
+PUBLIC_SMARTCITY_URL = "https://inut.vn/smartcity"
+PUBLIC_CUACUON_URL = "https://inut.vn/solutions/p/cua-cuon"
+PUBLIC_CAMERALIVE_URL = "https://inut.vn/solutions/camera-live"
+
 PUBLIC_PRODUCT_SPECS: tuple[dict[str, Any], ...] = (
     {
         "key": "rs485",
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
-        "aliases": ("inut rs485", "rs485 gateway", "gateway modbus", "rs485", "rs 485"),
+        "aliases": ("inut rs485", "rs485 gateway", "gateway modbus", "rs485", "rs 485", "r4wf", "r4wf4g"),
+        "skus": (
+            {
+                "code": "INUT-SC-R4WF",
+                "label": "WiFi (tủ điện trong xưởng có WiFi ổn định)",
+                "retail_price": "2.250.000đ",
+                "promo_price": "1.800.000đ",
+            },
+            {
+                "code": "INUT-SC-R4WF4G",
+                "label": "WiFi + 4G Failover (trạm ngoài trời/điểm xa luôn online)",
+                "retail_price": "3.156.250đ",
+                "promo_price": "2.525.000đ",
+            },
+        ),
     },
     {
         "key": "datalogger",
@@ -29,7 +49,27 @@ PUBLIC_PRODUCT_SPECS: tuple[dict[str, Any], ...] = (
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": (
             "inut datalogger", "data logger", "datalogger", "datalogger cong nghiep",
-            "inut pc", "edge server",
+            "inut pc", "edge server", "dl10", "dl11", "dl20",
+        ),
+        "skus": (
+            {
+                "code": "INUT-SC-DL10",
+                "label": "V1 · 1GB/8GB (trạm nhỏ ≤10 thiết bị)",
+                "retail_price": "4.687.500đ",
+                "promo_price": "3.750.000đ",
+            },
+            {
+                "code": "INUT-SC-DL11",
+                "label": "V1.1 · 2GB/16GB (nhà máy vừa 10–50 PLC + FUXA)",
+                "retail_price": "6.250.000đ",
+                "promo_price": "5.000.000đ",
+            },
+            {
+                "code": "INUT-SC-DL20",
+                "label": "V2 · 4GB/32GB (nhà máy lớn, thủy điện, 100+ PLC, IEC 104/61850)",
+                "retail_price": "8.750.000đ",
+                "promo_price": "7.000.000đ",
+            },
         ),
     },
     {
@@ -40,9 +80,19 @@ PUBLIC_PRODUCT_SPECS: tuple[dict[str, Any], ...] = (
             "inut billiardlive", "billiardlive", "billiard live", "billiard", "bida",
             "check var",
         ),
+        "skus": (),
     },
 )
 _PUBLIC_PRODUCT_URLS = frozenset(spec["url"] for spec in PUBLIC_PRODUCT_SPECS)
+
+_WEBSITE_PATH_HINTS: tuple[tuple[str, str], ...] = (
+    ("rs485-gateway", "iNut RS485 Gateway (https://inut.vn/solutions/p/rs485-gateway)"),
+    ("datalogger-cong-nghiep", "iNut Datalogger / iNut PC (https://inut.vn/solutions/p/datalogger-cong-nghiep)"),
+    ("billiard-live", "iNut BilliardLive (https://inut.vn/solutions/billiard-live)"),
+    ("camera-live", f"iNut Camera Live ({PUBLIC_CAMERALIVE_URL})"),
+    ("smartcity", f"iNut Smart City ({PUBLIC_SMARTCITY_URL})"),
+    ("cua-cuon", f"iNut Door — Cửa cuốn thông minh ({PUBLIC_CUACUON_URL})"),
+)
 
 # Sales copy is intentionally static and product-level. Prices still come only
 # from the live allowlisted pages below.
@@ -90,12 +140,13 @@ _TAG_RE = re.compile(r"<[^>]+>")
 _SCRIPT_RE = re.compile(r"<(?:script|style)\b.*?</(?:script|style)>", re.IGNORECASE | re.DOTALL)
 _FOLD_RE = re.compile(r"[^a-z0-9]+")
 _PRICE_QUERY_STOPWORDS = frozenset({
-    "a", "bao", "ban", "bao gia", "bo", "cai", "can", "cho", "chi", "chinh",
-    "co", "con", "cost", "cua", "duoc", "gia", "gi", "giup", "goi", "hoi", "khong",
-    "la", "mua", "nao", "nhieu", "niem", "o", "price", "tham", "the", "theo",
-    "tien", "toi", "tu", "va", "vay", "voi", "web", "website", "xin", "yet",
-    "cong", "nghiep", "san", "pham", "cong", "ty", "hang", "mon", "nay", "dang",
-    "xem", "vua", "loai", "nhom",
+    "a", "ad", "anh", "bao", "ban", "bao gia", "ben", "bi", "bo", "cai", "can",
+    "chi", "chinh", "cho", "co", "con", "cost", "cua", "dang", "do", "duoc", "em",
+    "gi", "gia", "giup", "goi", "hang", "hoi", "khong", "la", "loai", "minh",
+    "mon", "mua", "nao", "nay", "nghiep", "nha", "nhe", "nhi", "nhieu", "nhom",
+    "niem", "o", "oi", "pham", "price", "san", "sao", "shop", "tham", "the", "theo",
+    "thiet", "tien", "toi", "tu", "ty", "va", "vay", "voi", "vua", "web",
+    "website", "xem", "xin", "yet", "cong",
 })
 _CACHE_LOCK = threading.Lock()
 _CACHE: tuple[dict[str, Any], ...] = ()
@@ -127,6 +178,7 @@ def _unavailable_entry(spec: dict[str, Any]) -> dict[str, Any]:
         "url": spec["url"],
         "aliases": tuple(spec["aliases"]),
         "price_text": "Chưa đọc được giá công khai",
+        "skus": (),
         "source": "public-web",
     }
 
@@ -152,16 +204,52 @@ def _fetch_entry(spec: dict[str, Any], timeout: float) -> dict[str, Any]:
         final_host = (response.url.host or "").lower()
         if final_host not in {"inut.vn", "www.inut.vn"}:
             return _unavailable_entry(spec)
+        price_text = _parse_price(response.text)
         return {
             "key": spec["key"],
             "name": spec["name"],
             "url": spec["url"],
             "aliases": tuple(spec["aliases"]),
-            "price_text": _parse_price(response.text),
+            "price_text": price_text,
+            "skus": tuple(spec.get("skus") or ()),
             "source": "public-web",
         }
     except (httpx.HTTPError, UnicodeError):
         return _unavailable_entry(spec)
+
+
+def product_hint_for_website_path(website_path: str) -> str:
+    """Resolve a public inut.vn page path to a human-readable product focus hint."""
+    cleaned = str(website_path or "").strip().casefold()
+    if not cleaned:
+        return ""
+    for slug, label in _WEBSITE_PATH_HINTS:
+        if slug in cleaned:
+            return label
+    return ""
+
+
+def entry_for_website_path(
+    website_path: str, entries: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    cleaned = str(website_path or "").strip().casefold()
+    if not cleaned:
+        return None
+    catalog = [
+        entry for entry in (entries if entries is not None else fetch_public_catalog())
+        if _is_public_entry(entry)
+    ]
+    key_map = {
+        "rs485-gateway": "rs485",
+        "datalogger-cong-nghiep": "datalogger",
+        "billiard-live": "billiard",
+    }
+    for slug, key in key_map.items():
+        if slug in cleaned:
+            for entry in catalog:
+                if entry.get("key") == key:
+                    return entry
+    return None
 
 
 def clear_cache() -> None:
@@ -294,15 +382,37 @@ def _quantity_label(match: re.Match[str]) -> str:
     return f"{approx}{match.group(1)} {unit}"
 
 
-def _strip_model_numbers(folded: str) -> str:
-    return re.sub(r"\brs\s*485\b|\bs7\s*1200\b|\bs7\s*1500\b|\bs7\s*200\b", " ", folded)
+_ACCENTED_EDITION_RE = re.compile(r"(?i)(?<![a-zA-ZÀ-ỹ0-9])bản(?![a-zA-ZÀ-ỹ0-9])")
+_UNACCENTED_EDITION_RE = re.compile(
+    r"(?i)(?:\b(?:rs\s*485|inut\s*485|485|datalogger|dl\d+|r4wf\w*)\s+ban\b|"
+    r"\bban\s+(?:wifi|4g|v1(?:\.1)?|v2|pro|chuan|tieu\s*chuan|co\s*ban|nang\s*cao)\b)"
+)
+
+
+def _strip_model_numbers(folded: str, raw: str = "") -> str:
+    """Neutralize model numbers and 'bản' (version) so they never parse as 'bàn' (tables)."""
+    source = raw or folded
+    if raw:
+        # Preserve distinction between Vietnamese 'bản' (edition) and 'bàn' (table) before folding.
+        source = _ACCENTED_EDITION_RE.sub(" phienban ", source)
+        cleaned = _fold(source)
+    else:
+        cleaned = folded
+    cleaned = _UNACCENTED_EDITION_RE.sub(" phienban ", cleaned)
+    return re.sub(
+        r"\brs\s*485\b|\binut\s*485\b|\bs7\s*1200\b|\bs7\s*1500\b|\bs7\s*200\b|\b485\s+phienban\b",
+        " ",
+        cleaned,
+    )
+
+
 def _problem_hook(question: str) -> str:
     """Echo a concrete customer problem so the reply does not sound like a brochure."""
     raw = str(question or "").strip()
     if not raw:
         return ""
     folded = _fold(raw)
-    qty_text = _strip_model_numbers(folded)
+    qty_text = _strip_model_numbers(folded, raw=raw)
     padded = f" {folded} "
     if re.search(r"(?i)\bplc\b", raw) or " plc " in padded:
         brand = ""
@@ -339,12 +449,13 @@ def has_concrete_problem(question: str) -> bool:
 
 def looks_like_follow_up_details(question: str) -> bool:
     """A later turn that adds device/quantity detail instead of naming a new product."""
-    return has_concrete_problem(question) or bool(_QTY_RE.search(_strip_model_numbers(_fold(question))))
+    return has_concrete_problem(question) or bool(_QTY_RE.search(_strip_model_numbers(_fold(question), raw=str(question or ""))))
+
 
 def discovery_already_answered(question: str, product_key: str) -> bool:
     """Skip the stock discovery question when the customer already answered it."""
     hook = _problem_hook(question)
-    has_qty = bool(_QTY_RE.search(_strip_model_numbers(_fold(question))))
+    has_qty = bool(_QTY_RE.search(_strip_model_numbers(_fold(question), raw=str(question or ""))))
     key = str(product_key or "")
     if key == "rs485":
         return (hook.startswith("PLC") or any(u in hook for u in ("đồng hồ", "cảm biến", "máy", "điểm", "tủ"))) and has_qty
@@ -355,6 +466,95 @@ def discovery_already_answered(question: str, product_key: str) -> bool:
     return False
 
 
+def _sku_lines_for_entry(entry: dict[str, Any]) -> list[str]:
+    price_text = str(entry.get("price_text") or "")
+    if price_text.casefold().startswith("chưa đọc"):
+        return []
+    skus = entry.get("skus")
+    if skus is None:
+        spec = next((item for item in PUBLIC_PRODUCT_SPECS if item["key"] == entry.get("key")), None)
+        skus = spec.get("skus", ()) if spec else ()
+    lines: list[str] = []
+    for sku in skus or ():
+        lines.append(
+            f"  • {sku['code']} ({sku['label']}): niêm yết {sku['retail_price']} "
+            f"(ưu đãi -20% web: {sku['promo_price']})"
+        )
+    return lines
+
+
+def format_prompt_catalog(entries: list[dict[str, Any]] | None = None) -> str:
+    """Compact grounded public catalog for AI prompt context (all 5 public SKUs + solutions)."""
+    catalog = [
+        entry for entry in (entries if entries is not None else fetch_public_catalog())
+        if _is_public_entry(entry)
+    ]
+    by_key = {str(entry.get("key") or ""): entry for entry in catalog}
+    lines = ["CATALOG CÔNG KHAI INUT.VN (giá đã gồm VAT 8%, bảo hành 12 tháng, xuất HĐĐT):"]
+
+    rs = by_key.get("rs485")
+    if rs:
+        lines.append(
+            f"- iNut RS485 Gateway ({rs['url']}): 1–4 slave Modbus RTU -> MQTT/app/web, "
+            "báo OK/Timeout/CRC realtime, cấu hình từ xa, không lưu cục bộ, tặng cài giao diện app/web."
+        )
+        sku_lines = _sku_lines_for_entry(rs)
+        if sku_lines:
+            lines.extend(sku_lines)
+        else:
+            lines.append(f"  • Giá công khai: {rs.get('price_text', 'Chưa đọc được giá công khai')}")
+
+    dl = by_key.get("datalogger")
+    if dl:
+        lines.append(
+            f"- iNut Datalogger / iNut PC ({dl['url']}): Edge server self-hosted, 100+ PLC, "
+            "Modbus/IEC 104/61850/MQTT/Camera IP/API, lưu ≥1 năm, tặng FUXA PRO 3,3 triệu + "
+            "dựng SCADA mẫu miễn phí, hỗ trợ iNut P2P giữa các thiết bị phần cứng iNut."
+        )
+        sku_lines = _sku_lines_for_entry(dl)
+        if sku_lines:
+            lines.extend(sku_lines)
+        else:
+            lines.append(f"  • Giá công khai: {dl.get('price_text', 'Chưa đọc được giá công khai')}")
+
+    lines.append(
+        "- Chính sách B2B công khai: 1–2 bộ (mã ưu đãi khách mới -20% trên website), "
+        "3+ bộ (chiết khấu dự án thêm -5%), ≥10 bộ/đại lý SI & combo RS485+Datalogger (báo giá dự án riêng)."
+    )
+
+    bd = by_key.get("billiard")
+    bd_url = bd["url"] if bd else "https://inut.vn/solutions/billiard-live"
+    lines.append(
+        f"- iNut BilliardLive ({bd_url}) & Camera Live ({PUBLIC_CAMERALIVE_URL}): "
+        "QR cắt clip Check VAR, livestream Full HD/3K, bảng điểm bida/pickleball — báo giá theo số bàn."
+    )
+    lines.append(
+        f"- Giải pháp khác (khảo sát & báo giá theo hiện trạng): Smart City ({PUBLIC_SMARTCITY_URL}), "
+        f"Cửa cuốn iNut Door ({PUBLIC_CUACUON_URL}), iNut OPC, giám sát nhà nấm/nông nghiệp/Data Center/ATM."
+    )
+    lines.append(f"- Liên hệ kỹ sư iNut: Hotline/Zalo {PUBLIC_HOTLINE_DISPLAY} · {PUBLIC_CONTACT_URL}")
+    return "\n".join(lines)
+
+
+def format_human_handoff(
+    entry: dict[str, Any] | None = None, *, has_session_phone: bool = False,
+) -> str:
+    """Direct, warm escalation to a human iNut sales engineer."""
+    product_note = ""
+    if entry and _is_public_entry(entry):
+        product_note = f" về {entry['name']}"
+    if has_session_phone:
+        return (
+            f"Dạ được ạ, mình đã ghi nhận yêu cầu tư vấn{product_note} và sẽ chuyển kỹ sư iNut "
+            f"liên hệ lại qua số điện thoại/Zalo bạn đã để lại trên phiên này. "
+            f"Nếu cần trao đổi ngay, bạn gọi/nhắn Zalo trực tiếp Hotline {PUBLIC_HOTLINE_DISPLAY} ({PUBLIC_CONTACT_URL}) nhé!"
+        )
+    return (
+        f"Dạ được ạ, để kỹ sư iNut liên hệ tư vấn chi tiết{product_note}, bạn có thể gọi/nhắn Zalo trực tiếp "
+        f"Hotline {PUBLIC_HOTLINE_DISPLAY} ({PUBLIC_CONTACT_URL}), hoặc để lại SĐT/Zalo kèm nhu cầu ngay tại đây để bên mình gọi lại nhé!"
+    )
+
+
 def format_sales_catalog(entries: list[dict[str, Any]] | None = None) -> str:
     """Return a short consultant-style overview using only public products."""
     catalog = [
@@ -362,14 +562,17 @@ def format_sales_catalog(entries: list[dict[str, Any]] | None = None) -> str:
         if _is_public_entry(entry)
     ]
     count = len(catalog) or 3
-    lines = [f"iNut đang có {count} hướng mình tư vấn được luôn:"]
+    lines = [f"iNut đang có {count} nhóm giải pháp chủ lực (giá niêm yết đã gồm VAT 8%, bảo hành 12 tháng):"]
     for entry in catalog:
         guide = _SALES_GUIDE.get(str(entry.get("key") or ""), {})
         benefit = guide.get("benefit") or "giải pháp IoT theo nhu cầu"
         price = str(entry.get("price_text") or "Chưa đọc được giá công khai")
         price_label = price if price.lower().startswith(("liên hệ", "chưa đọc")) else f"từ {price}"
         lines.append(f"- {entry['name']}: {benefit}; {price_label} · {entry['url']}")
-    lines.append("Bạn đang giải quyết bài toán nào?")
+    lines.append(
+        f"Ngoài ra iNut còn có Smart City ({PUBLIC_SMARTCITY_URL}), Cửa cuốn thông minh ({PUBLIC_CUACUON_URL}) "
+        f"và Camera Live ({PUBLIC_CAMERALIVE_URL}). Bạn đang giải quyết bài toán nào?"
+    )
     return "\n".join(lines)
 
 
@@ -393,7 +596,7 @@ def format_unknown_product_price(question: str = "") -> str:
     return (
         "Mình chưa thấy giá công khai của sản phẩm bạn vừa nhắc trên website iNut nên không muốn báo nhầm. "
         "Bạn cho mình biết mục đích sử dụng và số lượng dự kiến; nhân viên iNut sẽ xác nhận cấu hình và giá "
-        "phù hợp qua Zalo/điện thoại nếu bạn muốn nhé."
+        f"phù hợp qua Zalo/điện thoại (hoặc bạn nhắn trực tiếp Hotline/Zalo {PUBLIC_HOTLINE_DISPLAY}) nhé."
     )
 
 
@@ -517,9 +720,10 @@ def format_matches(entries: list[dict[str, Any]]) -> str:
         benefit = guide.get("benefit") or "giải pháp IoT theo nhu cầu"
         price = str(entry.get("price_text") or "Chưa đọc được giá công khai")
         price_label = price if price.lower().startswith(("liên hệ", "chưa đọc")) else f"từ {price}"
+        vat_note = "" if price.lower().startswith(("liên hệ", "chưa đọc")) else " (đã gồm VAT 8%, BH 12 tháng, trên web có mã ưu đãi -20% cho khách mới)"
         return (
-            f"Giá tham khảo {entry['name']} trên web là {price_label} nhé — {benefit}. "
-            f"Chi tiết đây: {entry['url']}. {discovery}"
+            f"Giá niêm yết {entry['name']} trên web là {price_label}{vat_note} — {benefit}. "
+            f"Chi tiết các phiên bản tại: {entry['url']}. {discovery}"
         )
     lines = ["Mình gửi giá tham khảo trên web luôn nhé:"]
     for entry in entries:

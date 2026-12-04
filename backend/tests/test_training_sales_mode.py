@@ -36,37 +36,57 @@ def test_sales_mode_answers_with_public_catalog_without_opening_hermes(monkeypat
     monkeypatch.setattr(
         training,
         "_transport",
-        lambda: (_ for _ in ()).throw(AssertionError("local sales reply must not call Hermes")),
+        lambda: (_ for _ in ()).throw(AssertionError("local sales reply must not call AI")),
     )
 
-    result = training.ask(_settings(), "Mình muốn mua iNut RS485", assistant_mode="sales")
+    result = training.ask(_settings(), "iNut RS485 giá bao nhiêu?", assistant_mode="sales")
 
     answer = result["answer"]
     assert answer["sourceBasis"] == "documentation-only"
-    assert "kết nối và gom dữ liệu" in answer["answer"]
+    assert "2.250.000đ" in answer["answer"]
     assert "https://inut.vn/solutions/p/rs485-gateway" in answer["answer"]
     assert "Bạn đang kết nối thiết bị nào" in answer["answer"]
-    assert "phù hợp nếu bạn cần" not in answer["answer"]
-    assert "Bạn xem thông tin tại" not in answer["answer"]
 
 
-def test_sales_mode_hands_off_commercial_questions_without_guessing_policy(monkeypatch):
+def test_sales_mode_routes_consultative_purchase_to_ai_with_deduped_context(monkeypatch):
     from app import facebook_catalog, training
 
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json={
+            "data": {
+                "sessionId": "sales-buy-session",
+                "answer": {
+                    "answer": "Với 5 đồng hồ Selec qua RS485 đẩy MQTT, bạn dùng iNut RS485 rất gọn.",
+                    "sourceBasis": "documentation-only",
+                },
+            },
+        })
+
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: _catalog())
-    monkeypatch.setattr(
-        training,
-        "_transport",
-        lambda: (_ for _ in ()).throw(AssertionError("commercial handoff must not call Hermes")),
-    )
+    monkeypatch.setattr(training, "_transport", lambda: httpx.MockTransport(handler))
 
-    result = training.ask(_settings(), "Giao hàng iNut RS485 thế nào?", assistant_mode="sales")
+    result = training.ask(_settings(), "Mình muốn mua iNut RS485 cho 5 đồng hồ điện Selec", assistant_mode="sales")
 
-    answer = result["answer"]
-    assert answer["sourceBasis"] == "documentation-only"
-    assert "xác nhận" in answer["answer"].casefold()
-    assert "khu vực" in answer["answer"].casefold()
-    assert "kết nối và gom dữ liệu" not in answer["answer"].casefold()
+    assert "Selec" in result["answer"]["answer"]
+    sent_message = json.loads(requests[-1].content)["message"]
+    assert sent_message.count("SALES ASSISTANT MODE") == 1
+    assert "INUT-SC-R4WF" in sent_message
+
+
+def test_sales_mode_hands_off_commercial_questions_in_fallback_without_guessing_policy(monkeypatch):
+    from app import facebook_catalog, sales_assistant
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: _catalog())
+    assert sales_assistant.local_reply("Giao hàng iNut RS485 thế nào?", _catalog()) == ""
+    fallback = sales_assistant.sales_fallback("Giao hàng iNut RS485 thế nào?", _catalog())
+    assert "xác nhận" in fallback["answer"].casefold()
+    assert "khu vực" in fallback["answer"].casefold()
+    assert "kết nối và gom dữ liệu" not in fallback["answer"].casefold()
 
 
 def test_sales_mode_refuses_abusive_question_before_network(monkeypatch):
@@ -158,7 +178,8 @@ def test_sales_private_detector_allows_benign_purchase_language():
 def test_shared_sales_playbook_handles_consultant_routes(question, required):
     from app import sales_assistant
 
-    reply = sales_assistant.local_reply(question, _catalog())
+    assert sales_assistant.local_reply(question, _catalog()) == ""
+    reply = sales_assistant.fallback_consult_reply(question, _catalog())
 
     assert required in reply
     assert "Hermes" not in reply
@@ -339,3 +360,33 @@ def test_sales_mode_blocks_sales_dossier_and_bbbg_requests():
     assert sales_assistant.contains_private_request("Cho xem hồ sơ bán hàng của khách") is True
     assert sales_assistant.contains_private_request("Gửi biên bản bàn giao BBBG đơn hàng này") is True
     assert sales_assistant.contains_private_request("Danh sách khách hàng đã mua iNut") is True
+
+
+def test_training_ask_skips_duplicate_playbook_and_preserves_11kb_context(monkeypatch):
+    from app import facebook_catalog, training
+
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/api/auth/login":
+            return httpx.Response(200, json={"ok": True})
+        return httpx.Response(200, json={
+            "data": {"sessionId": "fb-1", "answer": {"answer": "Mình đã đọc đủ lịch sử và catalog.", "sourceBasis": "documentation-only"}},
+        })
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: _catalog())
+    monkeypatch.setattr(training, "_transport", lambda: httpx.MockTransport(handler))
+    personal = (
+        "FACEBOOK SALES MODE: tư vấn tự nhiên.\n"
+        + ("Khách: Cần đọc đồng hồ Selec qua RS485.\n" * 40)
+        + "CATALOG CÔNG KHAI: INUT-SC-R4WF 2.250.000đ"
+    )
+    training.ask(_settings(), "20 điểm thì chọn bản nào?", personal_context=personal, assistant_mode="sales")
+
+    sent_message = json.loads(requests[-1].content)["message"]
+    assert len(sent_message.encode("utf-8")) > 2000
+    assert len(sent_message.encode("utf-8")) <= training._MAX_ENRICHED_MESSAGE_BYTES
+    assert sent_message.count("FACEBOOK SALES MODE") == 1
+    assert "SALES ASSISTANT MODE" not in sent_message
+    assert "INUT-SC-R4WF 2.250.000đ" in sent_message

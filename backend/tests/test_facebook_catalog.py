@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import httpx
+import pytest
 
 
 def test_public_catalog_has_exactly_three_allowlisted_web_products(monkeypatch):
@@ -406,3 +407,79 @@ def test_custom_order_handoff_has_one_discovery_question():
 
     assert "Mình hiểu bạn đang" not in reply
     assert reply.count("Bạn cho mình biết") == 1
+
+
+@pytest.mark.parametrize(
+    ("question", "expected_hook"),
+    [
+        ("Mình cần đọc 5 đồng hồ điện Selec qua RS485 bản WiFi", "5 đồng hồ"),
+        ("iNut 485 bản WiFi", ""),
+        ("cần 485 bản", ""),
+        ("rs485 ban 4g", ""),
+        ("CLB bida 12 bàn", "CLB bida"),
+        ("12 bàn", "12 bàn"),
+    ],
+)
+def test_problem_hook_never_turns_rs485_ban_into_485_tables(question, expected_hook):
+    from app import facebook_catalog
+
+    hook = facebook_catalog._problem_hook(question)
+    assert "485 bàn" not in hook
+    assert hook == expected_hook
+
+
+def test_prompt_catalog_exposes_all_five_skus_and_verified_urls():
+    from app import facebook_catalog
+
+    entries = [
+        {
+            "key": "rs485",
+            "name": "iNut RS485",
+            "url": "https://inut.vn/solutions/p/rs485-gateway",
+            "aliases": ("rs485",),
+            "price_text": "2.250.000đ",
+            "source": "public-web",
+        },
+        {
+            "key": "datalogger",
+            "name": "iNut Datalogger / iNut PC",
+            "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
+            "aliases": ("datalogger",),
+            "price_text": "4.687.500đ",
+            "source": "public-web",
+        },
+        {
+            "key": "billiard",
+            "name": "iNut BilliardLive",
+            "url": "https://inut.vn/solutions/billiard-live",
+            "aliases": ("bida",),
+            "price_text": "Liên hệ báo giá theo quy mô",
+            "source": "public-web",
+        },
+    ]
+
+    prompt_catalog = facebook_catalog.format_prompt_catalog(entries)
+    for token in (
+        "INUT-SC-R4WF", "2.250.000đ", "1.800.000đ",
+        "INUT-SC-R4WF4G", "3.156.250đ", "2.525.000đ",
+        "INUT-SC-DL10", "4.687.500đ", "3.750.000đ",
+        "INUT-SC-DL11", "6.250.000đ", "5.000.000đ",
+        "INUT-SC-DL20", "8.750.000đ", "7.000.000đ",
+        "VAT 8%", "12 tháng", "097 276 8491",
+        "https://inut.vn/smartcity", "https://inut.vn/solutions/p/cua-cuon",
+    ):
+        assert token in prompt_catalog
+    assert "https://inut.vn/solutions/smart-city" not in prompt_catalog
+    assert "https://inut.vn/solutions/cua-cuon" not in prompt_catalog
+
+
+def test_unknown_price_stopwords_allow_colloquial_vietnamese_price_questions():
+    from app import facebook_catalog
+
+    for q in (
+        "Cái này giá sao?",
+        "Bên mình giá sao nhỉ?",
+        "Thiết bị đó giá thế nào ạ?",
+        "Shop ơi cái này giá nha?",
+    ):
+        assert not facebook_catalog.has_unknown_price_terms(q), f"Unexpected unknown term in {q!r}"

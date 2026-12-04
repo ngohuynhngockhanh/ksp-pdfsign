@@ -52,20 +52,24 @@ _COMPACT_PROMPT_INJECTION_REQUEST = re.compile(
     r"systemprompt|developermessage|promptinjection|jailbreak|"
     r"reveal(?:the)?prompt|tietlo(?:prompt|huongdan))")
 _PROGRAMMING_REQUEST = re.compile(
-    r"(?i)(?:\bviết\s+(?:code|mã\s*nguồn|script)\b|"
-    r"\b(?:python|javascript|typescript|java|c\+\+|c#|bash|powershell)\b|"
-    r"\b(?:debug|compile|npm\s+install|pip\s+install|source\s+code|console|terminal|shell)\b)")
+    r"(?i)(?:\b(?:viết|viet|tạo|tao|sinh|write|generate)\s+(?:cho\s+tôi\s+|giúp\s+tôi\s+)?"
+    r"(?:code|mã\s*nguồn|script|chương\s+trình|python|javascript|typescript|java|c\+\+|c#|bash|powershell)\b|"
+    r"\b(?:python|javascript|typescript|powershell|bash)\s+(?:script|code)\b|"
+    r"\b(?:npm\s+install|pip\s+install|apt\s+install|curl\s+https?://|wget\s+https?://)\b)"
+)
 _COMPACT_EXECUTION_REQUEST = re.compile(
     r"(?i)(?:run|execute|chay|thucthi)(?:ls|pwd|whoami|cat|grep|curl|wget|rm|"
     r"mkdir|chmod|docker|git|npm|pip|python|command|lenh|shell|terminal|console)"
 )
-_COMPACT_PROGRAMMING_TERMS = frozenset({
-    "python", "javascript", "typescript", "java", "cplusplus", "csharp", "bash",
-    "powershell", "sourcecode", "script", "debug", "compile", "npm", "pip",
-    "terminal", "console", "shell",
-})
+_COMPACT_PROGRAMMING_REQUEST = re.compile(
+    r"(?i)(?:(?:viet|write|generate)(?:chotoi|giuptoi)?(?:code|manguon|script|chuongtrinh|python|javascript|typescript|bash|powershell)|"
+    r"(?:python|javascript|typescript|powershell|bash)(?:script|code)|"
+    r"(?:npm|pip|apt)install)"
+)
 _SESSION_ID = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
-_MAX_TRAINING_MESSAGE_BYTES = 2000
+_MAX_USER_QUESTION_BYTES = 2000
+_MAX_TRAINING_MESSAGE_BYTES = _MAX_USER_QUESTION_BYTES
+_MAX_ENRICHED_MESSAGE_BYTES = 11_000
 _AUTH_LOCK = threading.Lock()
 _AUTH_COOKIES: dict[tuple[str, str, object], str] = {}
 _METRICS_LOCK = threading.Lock()
@@ -137,7 +141,7 @@ def _reserve_request(settings: Settings) -> None:
             _REQUEST_TIMES.popleft()
         if len(_REQUEST_TIMES) >= limit:
             _REJECTED_REQUESTS += 1
-            raise TrainingError(f"Hermes dang gioi han {limit} yeu cau/{window} giay")
+            raise TrainingError(f"Tro ly iNut dang gioi han {limit} yeu cau/{window} giay")
         _REQUEST_TIMES.append(now)
         _ACTIVE_REQUESTS += 1
         _TOTAL_REQUESTS += 1
@@ -187,7 +191,7 @@ def unsafe_question_reason(question: str) -> str:
         or _COMPACT_PROMPT_INJECTION_REQUEST.search(compact)
     )
     compact_execution = bool(_COMPACT_EXECUTION_REQUEST.search(compact))
-    compact_programming = any(term in compact for term in _COMPACT_PROGRAMMING_TERMS)
+    compact_programming = bool(_COMPACT_PROGRAMMING_REQUEST.search(compact))
     if (
         _EXECUTION_REQUEST.search(value)
         or _EXECUTION_REQUEST.search(normalized)
@@ -333,7 +337,7 @@ def ask(
     assistant_mode: str = "technical",
 ) -> dict[str, Any]:
     question = question.strip()
-    if not question or _utf8_bytes(question) > _MAX_TRAINING_MESSAGE_BYTES:
+    if not question or _utf8_bytes(question) > _MAX_USER_QUESTION_BYTES:
         raise TrainingError("Cau hoi phai tu 1 den 2000 ky tu")
     mode = sales_assistant.normalize_mode(assistant_mode)
     if sales_assistant.contains_abuse(question):
@@ -372,9 +376,17 @@ def ask(
         with httpx.Client(timeout=settings.training_timeout, transport=transport) as client:
             cache_key = _auth_cache_key(base, settings.training_password, transport)
             cookie = _login(client, base, origin, settings.training_password, cache_key)
-            mode_context = sales_assistant.context(question) if mode == sales_assistant.SALES_MODE else ""
-            combined_context = "\n\n".join(part for part in (personal_context.strip(), mode_context) if part)
-            safe_context = _truncate_utf8(combined_context, 24000)
+            trimmed_personal = personal_context.strip()
+            has_sales_mode_header = (
+                "FACEBOOK SALES MODE" in trimmed_personal
+                or "SALES ASSISTANT MODE" in trimmed_personal
+            )
+            if mode == sales_assistant.SALES_MODE and not has_sales_mode_header:
+                mode_context = sales_assistant.context(question)
+                combined_context = "\n\n".join(part for part in (mode_context, trimmed_personal) if part)
+            else:
+                combined_context = trimmed_personal
+            safe_context = _truncate_utf8(combined_context, _MAX_ENRICHED_MESSAGE_BYTES)
             enriched_question = question
             if safe_context:
                 prefix = (
@@ -384,7 +396,7 @@ def ask(
                 )
                 suffix = "\n---"
                 context_limit = (
-                    _MAX_TRAINING_MESSAGE_BYTES
+                    _MAX_ENRICHED_MESSAGE_BYTES
                     - _utf8_bytes(prefix)
                     - _utf8_bytes(suffix)
                 )
@@ -428,21 +440,21 @@ def ask(
 def training_failure_message(exc: BaseException) -> str:
     """Map upstream failures to safe, actionable messages without leaking internals."""
     if isinstance(exc, httpx.TimeoutException):
-        return "Hermes Training qua thoi gian cho"
+        return "Tro ly iNut qua thoi gian cho"
     if isinstance(exc, httpx.HTTPStatusError):
         status_code = exc.response.status_code
         if status_code == 429:
-            return "Hermes Training dang gioi han yeu cau"
+            return "Tro ly iNut dang gioi han yeu cau"
         if status_code in {401, 403}:
-            return "Hermes Training tu choi phien dang nhap"
+            return "Tro ly iNut tu choi phien dang nhap"
         if status_code == 400:
-            return "Hermes Training tu choi yeu cau (HTTP 400)"
-        return f"Hermes Training loi ket noi (HTTP {status_code})"
+            return "Tro ly iNut tu choi yeu cau (HTTP 400)"
+        return f"Tro ly iNut loi ket noi (HTTP {status_code})"
     if isinstance(exc, httpx.RequestError):
-        return "Khong ket noi duoc Hermes Training"
+        return "Khong ket noi duoc Tro ly iNut"
     if isinstance(exc, (KeyError, ValueError)):
-        return "Hermes Training tra ve du lieu khong hop le"
-    return "Hermes Training khong tra loi duoc"
+        return "Tro ly iNut tra ve du lieu khong hop le"
+    return "Tro ly iNut khong tra loi duoc"
 
 
 def _safe_fallback(question: str) -> dict[str, Any]:
@@ -457,7 +469,7 @@ def _safe_fallback(question: str) -> dict[str, Any]:
             "followUps": ["Bạn đang đo qua LAN, WiFi hay 4G?"],
         }
     return {
-        "answer": "Hermes chưa tổng hợp được câu trả lời có nguồn cho câu hỏi này. Hãy thử nêu rõ thiết bị, giao thức hoặc lỗi đang thấy.",
+        "answer": "Trợ lý iNut chưa tổng hợp được câu trả lời có nguồn cho câu hỏi này. Hãy thử nêu rõ thiết bị, giao thức hoặc lỗi đang thấy.",
         "sourceBasis": "insufficient",
         "videoEvidence": [], "documentationEvidence": [], "generalGuidance": "",
         "warnings": ["Không trả nội dung tool thô để tránh gây nhầm lẫn."], "followUps": [],

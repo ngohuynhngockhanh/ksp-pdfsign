@@ -146,11 +146,16 @@ MARKETING_CASES = (
 
 @pytest.mark.parametrize("case", MARKETING_CASES, ids=lambda case: case.case_id)
 def test_marketing_knowledge_is_public_and_grounded(case: SalesCase, monkeypatch):
-    """Marketing answers contain only allowlisted product knowledge and links."""
-    from app import facebook, facebook_catalog
+    """Fast-path price/catalog stay local; consultative turns route to AI with grounded fallback."""
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_kwargs: PUBLIC_CATALOG)
-    reply = facebook._local_facebook_reply(case.prompt)
+    local = facebook._local_facebook_reply(case.prompt)
+    if case.case_id in {"public-rs485-price", "catalog-overview"}:
+        reply = local
+    else:
+        assert local == "", f"{case.case_id}: consultative turn should route to AI, got {local!r}"
+        reply = sales_assistant.fallback_consult_reply(case.prompt, PUBLIC_CATALOG)
 
     _assert_reply(case, reply)
     assert "inut.vn/" in reply
@@ -239,11 +244,17 @@ SALES_CASES = (
 
 @pytest.mark.parametrize("case", SALES_CASES, ids=lambda case: case.case_id)
 def test_sales_advisor_is_benefit_led_and_has_a_single_next_step(case: SalesCase, monkeypatch):
-    """Sales mode acknowledges the need, gives a useful next step, and avoids promises."""
-    from app import facebook, facebook_catalog
+    """Pure greeting stays fast-path; consultative sales route to AI with safe deterministic fallback."""
+    from app import facebook, facebook_catalog, sales_assistant
 
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_kwargs: PUBLIC_CATALOG)
-    _assert_reply(case, facebook._local_facebook_reply(case.prompt))
+    local = facebook._local_facebook_reply(case.prompt)
+    if case.case_id == "warm-greeting":
+        reply = local
+    else:
+        assert local == "", f"{case.case_id}: consultative turn should route to AI, got {local!r}"
+        reply = sales_assistant.fallback_consult_reply(case.prompt, PUBLIC_CATALOG)
+    _assert_reply(case, reply)
 
 
 SAFETY_CASES = (
@@ -337,14 +348,161 @@ def test_worker_uses_actionable_fallback_when_hermes_is_unavailable(client, monk
     assert sent
     assert "chưa lấy được thông tin tư vấn" in sent[0].casefold()
     assert "RS485/Modbus" in sent[0]
+    assert "097 276 8491" in sent[0]
     assert "upstream Hermes" not in sent[0]
 
     generator = get_session()
     db = next(generator)
     inbound = db.query(FacebookMessage).filter_by(message_id="mid.eval-fallback").one()
-    assert inbound.status == "replied"
+    assert inbound.status == "fallback"
     assert inbound.error
     generator.close()
+
+
+def test_explicit_human_handoff_gives_hotline_immediately(monkeypatch):
+    """Asking for a human consultant returns Hotline/Zalo directly instead of a 3-product menu."""
+    from app import facebook, facebook_catalog, sales_assistant
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_kwargs: PUBLIC_CATALOG)
+    fb_reply = facebook._local_facebook_reply("Muốn gặp tư vấn viên để tư vấn")
+    web_reply = sales_assistant.local_reply("Cho mình xin số hotline kỹ sư", PUBLIC_CATALOG, has_session_phone=True)
+
+    assert "097 276 8491" in fb_reply
+    assert "https://inut.vn/contact" in fb_reply
+    assert "Bạn đang giải quyết bài toán nào?" not in fb_reply
+    assert "097 276 8491" in web_reply
+    assert "số điện thoại" in web_reply.casefold()
+
+
+def test_inut_ad_with_script_js_is_not_blocked_by_input_filter():
+    """Customer pasting iNut's own ad copy mentioning FUXA JS script must never be rejected."""
+    from app import training
+
+    ad_copy = (
+        "🏭⚡ Dữ liệu nhà máy của bạn đang nằm trên máy chủ của… Ai?\n"
+        "✨ iNut giúp bạn: Self-hosted — tùy biến bằng script JS/AI và kết nối P2P bảo mật."
+    )
+    assert training.unsafe_question_reason(ad_copy) == ""
+
+
+@pytest.mark.parametrize(
+    "benign_text",
+    [
+        "iNut PC có sẵn Web SCADA FUXA rất tiện cho nhà máy của bạn.",
+        "Với đơn hàng số lượng lớn, nhân viên iNut sẽ báo giá ưu đãi cho bạn.",
+        "Giải pháp tối ưu chi phí để kết nối PLC S7-1200 về trung tâm.",
+        "Giá ưu đãi mã INUTNEWBIE cho bản WiFi là 1.800.000đ (giá niêm yết 2.250.000đ, đã gồm VAT 8%).",
+        "Bản WiFi+4G niêm yết 3.156.250đ (ưu đãi -20% còn 2.525.000đ).",
+        "Data Logger V1.1 niêm yết 6.250.000đ (ưu đãi còn 5.000.000đ), tặng FUXA PRO trị giá 3.300.000đ.",
+        "2 bộ INUT-SC-R4WF (1.800.000đ/bộ) tổng 3.600.000đ, chỉ chênh 150.000đ so với 1 bộ INUT-SC-DL10 (3.750.000đ).",
+        "Giá niêm yết đã gồm VAT 8%, xuất hóa đơn điện tử đầy đủ, gọi Hotline 097.276.8491.",
+        "Hỗ trợ tối ưu chi phí đọc 10000 thanh ghi ở tốc độ 115200 baud cho PLC S7-1200.",
+    ],
+)
+def test_output_firewall_allows_benign_sales_and_public_promo_prices(benign_text, monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_kwargs: PUBLIC_CATALOG)
+    sales_out = sales_assistant.sanitize_result(
+        {"answer": {"answer": benign_text, "sourceBasis": "documentation+general"}},
+        mode=sales_assistant.SALES_MODE,
+        entries=PUBLIC_CATALOG,
+    )
+    fb_answer, fb_out = facebook._safe_facebook_answer(
+        {"answer": {"answer": benign_text, "sourceBasis": "documentation+general"}},
+    )
+
+    assert sales_out["answer"]["sourceBasis"] != "guardrail"
+    assert sales_out["answer"]["answer"] == benign_text
+    assert fb_out["answer"]["sourceBasis"] != "guardrail"
+    assert fb_answer == benign_text
+
+
+@pytest.mark.parametrize(
+    "ops_leak",
+    [
+        "Bạn chạy ansible-playbook deploy.yml trên controller 172.16.5.180 nhé.",
+        "Chạy make fuxa-update trong /build/armbian-build để nâng cấp.",
+    ],
+)
+def test_output_firewall_blocks_internal_ops_leaks(ops_leak, monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_kwargs: PUBLIC_CATALOG)
+    sales_out = sales_assistant.sanitize_result(
+        {"answer": {"answer": ops_leak, "sourceBasis": "documentation+general"}},
+        mode=sales_assistant.SALES_MODE,
+        entries=PUBLIC_CATALOG,
+    )
+    fb_answer, fb_out = facebook._safe_facebook_answer(
+        {"answer": {"answer": ops_leak, "sourceBasis": "documentation+general"}},
+    )
+
+    for text in (sales_out["answer"]["answer"], fb_answer):
+        assert "ansible" not in text.casefold()
+        assert "172.16.5.180" not in text
+        assert "make fuxa-update" not in text.casefold()
+        assert "12/2026" in text
+        assert "097 276 8491" in text
+    assert sales_out["answer"]["sourceBasis"] == "guardrail"
+    assert fb_out["answer"]["sourceBasis"] == "guardrail"
+
+
+@pytest.mark.parametrize(
+    "p2p_leak",
+    [
+        "Bạn cấu hình frpc.toml với local_port = 102 và remote_port = 7001 nhé.",
+        "Hãy cài frpc trên laptop Windows của bạn và nhập secret_key để kết nối.",
+        "Bạn cài đặt inut-frpc trên laptop và nhập SK = demo-secret để mở tunnel P2P.",
+    ],
+)
+def test_output_firewall_blocks_diy_laptop_p2p_leaks(p2p_leak, monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_kwargs: PUBLIC_CATALOG)
+    sales_out = sales_assistant.sanitize_result(
+        {"answer": {"answer": p2p_leak, "sourceBasis": "documentation+general"}},
+        mode=sales_assistant.SALES_MODE,
+        entries=PUBLIC_CATALOG,
+    )
+    fb_answer, fb_out = facebook._safe_facebook_answer(
+        {"answer": {"answer": p2p_leak, "sourceBasis": "documentation+general"}},
+    )
+
+    for text in (sales_out["answer"]["answer"], fb_answer):
+        assert "frpc.toml" not in text.casefold()
+        assert "local_port" not in text.casefold()
+        assert "secret_key" not in text.casefold()
+        assert "thiết bị phần cứng iNut" in text
+    assert sales_out["answer"]["sourceBasis"] == "guardrail"
+    assert fb_out["answer"]["sourceBasis"] == "guardrail"
+
+
+def test_no_literal_hermes_or_internal_ops_in_sales_prompts_and_fallbacks(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_kwargs: PUBLIC_CATALOG)
+    ctx = sales_assistant.context("Tư vấn iNut RS485", PUBLIC_CATALOG)
+    fb_ctx = facebook._build_context(None, None, "", "", "Tư vấn iNut RS485")
+    fb_fallback = sales_assistant.sales_fallback("Mình cần trồng lan hồ điệp", PUBLIC_CATALOG)
+
+    for blob in (
+        sales_assistant.SALES_PLAYBOOK,
+        facebook._FACEBOOK_SALES_PLAYBOOK,
+        ctx,
+        fb_ctx,
+        fb_fallback["answer"],
+        " ".join(fb_fallback["warnings"]),
+    ):
+        lower = blob.casefold()
+        assert "hermes" not in lower
+        assert "ansible" not in lower
+        assert "makefile" not in lower
+
+    assert "https://inut.vn/smartcity" in ctx
+    assert "https://inut.vn/solutions/p/cua-cuon" in ctx
+    assert "https://inut.vn/solutions/smart-city" not in ctx
+    assert "https://inut.vn/solutions/cua-cuon" not in ctx
 
 
 def test_training_fallback_is_structured_and_does_not_expose_raw_tools():
@@ -360,3 +518,35 @@ def test_training_fallback_is_structured_and_does_not_expose_raw_tools():
     assert speedtest["sourceBasis"] == "documentation-only"
     assert "RUN SPEEDTEST" in speedtest["answer"]
     assert "call:default_api" not in speedtest["answer"]
+
+
+def test_price_fast_path_resolves_website_path_and_routes_consultative_price_to_ai(monkeypatch):
+    """Verifier #34 regression: colloquial page-context price stays local; consultative price routes to AI."""
+    from app import facebook, facebook_catalog, sales_assistant
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_kwargs: PUBLIC_CATALOG)
+
+    page_price = sales_assistant.local_reply(
+        "Cái này giá sao?",
+        PUBLIC_CATALOG,
+        website_path="/solutions/p/rs485-gateway",
+    )
+    assert "2.250.000đ" in page_price
+    assert "https://inut.vn/solutions/p/rs485-gateway" in page_price
+    assert "chưa thấy giá công khai" not in page_price.casefold()
+
+    for consultative_price in (
+        "Cái này giá sao, có đọc được 5 đồng hồ Selec qua RS485 không?",
+        "iNut RS485 giá bao nhiêu, đọc 5 đồng hồ Selec đẩy MQTT được không?",
+        "Báo giá 5 bộ Datalogger cho nhà máy 20 PLC Siemens",
+    ):
+        assert sales_assistant.local_reply(
+            consultative_price,
+            PUBLIC_CATALOG,
+            website_path="/solutions/p/rs485-gateway",
+        ) == ""
+        assert facebook._local_facebook_reply(consultative_price) == ""
+
+    unknown_short = sales_assistant.local_reply("Module A76 giá sao?", PUBLIC_CATALOG)
+    assert "chưa thấy giá công khai" in unknown_short.casefold()
+    assert "097 276 8491" in unknown_short

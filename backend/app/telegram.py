@@ -565,3 +565,63 @@ def _send_messenger_notification(
             client.close()
     finally:
         gen.close()
+
+
+def enqueue_assistant_error_alert(
+    channel: str,
+    error: str,
+    preview: str,
+    settings: Settings,
+    *,
+    ref: str = "",
+) -> None:
+    """Send a debounced, redacted ops alert to linked admin Telegram chats on AI errors."""
+    if not settings.telegram_enabled or not settings.telegram_notify_enabled or not settings.telegram_bot_token:
+        return
+    safe_channel = re.sub(r"[^a-z0-9_-]+", "", str(channel or "assistant").casefold()) or "assistant"
+    if not _take_notification_slot(f"ai-error:{safe_channel}"):
+        return
+    global _notify_executor
+    if _notify_executor is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _notify_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="telegram-notify")
+    _notify_executor.submit(_send_assistant_error_alert, safe_channel, error, preview, ref, settings)
+
+
+def _send_assistant_error_alert(
+    channel: str,
+    error: str,
+    preview: str,
+    ref: str,
+    settings: Settings,
+) -> None:
+    gen = get_session(); db = next(gen)
+    try:
+        rows = list(db.scalars(select(TelegramConnection).join(User).where(TelegramConnection.status == "active", User.role == "admin")))
+        if not rows:
+            return
+        safe_error = " ".join(str(error or "Unknown upstream error").split())[:240]
+        safe_preview = re.sub(r"\b(?:\+?84|0)[35789][\d\s.-]{7,11}\b", "[PHONE]", " ".join(str(preview or "").split()))[:200]
+        safe_ref = str(ref or "")[:64]
+        lines = [
+            f"⚠️ Lỗi trợ lý tư vấn AI ({channel})",
+            f"Lỗi: {safe_error}",
+        ]
+        if safe_ref:
+            lines.append(f"Mã phiên: {safe_ref}")
+        if safe_preview:
+            lines.append(f"Câu hỏi (rút gọn): {safe_preview}")
+        body = "\n".join(lines)
+        client = TelegramClient(settings)
+        try:
+            for row in rows:
+                try:
+                    client.send_message(row.chat_id, body, speak_tts=False)
+                except TelegramError:
+                    continue
+        finally:
+            client.close()
+    except Exception:  # noqa: BLE001 - alerting must never break caller worker
+        return
+    finally:
+        gen.close()
