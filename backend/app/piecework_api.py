@@ -1247,9 +1247,9 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
         app2_dt = datetime(2026, 11, 30, 16, 15, 0)
         app3_dt = datetime(2026, 12, 1, 9, 30, 0)
     elif is_kaly:
-        # HĐ Khoán cài đặt & cấu hình AI Camera từ xa cụm sân Kaly Pickleball ký 10/11/2026, hoàn thành nghiệm thu & thanh toán ngày 04/12/2026
+        # HĐ Khoán cài đặt & cấu hình AI Camera từ xa cụm sân Kaly Pickleball ký 10/11/2026, hoàn thành nghiệm thu & thanh toán ngày 04/12/2026 (chuyển khoản Techcombank lúc 15:17)
         app2_dt = datetime(2026, 12, 4, 14, 12, 37)
-        app3_dt = datetime(2026, 12, 4, 14, 21, 49)
+        app3_dt = datetime(2026, 12, 4, 15, 24, 37)
     else:
         app2_dt = datetime(2026, 9, 24, 16, 37, 42)
         now = datetime.now()
