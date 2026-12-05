@@ -582,10 +582,129 @@ def compute_stats_for_roots(db: Session, root_ids: set[int]) -> dict[int, dict[s
     return rolled
 
 
+def _build_item_thumb_url(
+    item: FolderItem,
+    *,
+    public_token: str | None = None,
+    size: str = "sm",
+) -> str:
+    if public_token is not None:
+        tok_q = quote(public_token, safe="")
+        base = f"/api/public/drive/{tok_q}/items/{item.id}/thumb"
+    else:
+        base = f"/api/drive/items/{item.id}/thumb"
+    params: list[str] = []
+    if size != "sm":
+        params.append(f"size={size}")
+    if item.thumb_doc_id:
+        params.append(f"v={item.thumb_doc_id[:8]}")
+    return f"{base}?{'&'.join(params)}" if params else base
+
+
+def compute_folder_preview_thumbs(
+    db: Session,
+    root_ids: set[int],
+    *,
+    public_token: str | None = None,
+    limit: int = 4,
+) -> dict[int, list[str]]:
+    """Collect up to ``limit`` representative image thumbnail URLs per folder in bulk queries."""
+    if not root_ids or limit <= 0:
+        return {}
+
+    all_folders = list(
+        db.scalars(
+            select(Folder)
+            .where(Folder.root_id.in_(root_ids), Folder.is_archived.is_(False))
+            .order_by(Folder.sort_order.asc(), Folder.name.asc(), Folder.id.asc())
+        ).all()
+    )
+    if not all_folders:
+        return {}
+
+    folder_by_id = {f.id: f for f in all_folders}
+    children_map: dict[int, list[int]] = defaultdict(list)
+    for f in all_folders:
+        if f.parent_id is not None and f.parent_id in folder_by_id:
+            children_map[f.parent_id].append(f.id)
+
+    item_rows = db.execute(
+        select(FolderItem, Document.filename)
+        .outerjoin(Document, FolderItem.document_id == Document.id)
+        .where(FolderItem.folder_id.in_(list(folder_by_id.keys())))
+        .order_by(FolderItem.is_pinned.desc(), FolderItem.sort_order.asc(), FolderItem.id.asc())
+    ).all()
+
+    direct_thumbs: dict[int, list[str]] = defaultdict(list)
+    item_url_by_id: dict[int, str] = {}
+    for it, doc_filename in item_rows:
+        ext = (it.file_ext or "").lower()
+        if not ext and doc_filename:
+            ext = Path(doc_filename).suffix.lower()
+        if ext in storage_drive.IMAGE_EXTS:
+            u = _build_item_thumb_url(it, public_token=public_token, size="sm")
+            item_url_by_id[it.id] = u
+            if len(direct_thumbs[it.folder_id]) < limit:
+                direct_thumbs[it.folder_id].append(u)
+
+    rolled: dict[int, list[str]] = {}
+
+    def _collect(fid: int, visiting: set[int]) -> list[str]:
+        if fid in rolled:
+            return rolled[fid]
+        if fid in visiting:
+            return []
+        visiting.add(fid)
+
+        picked: list[str] = []
+        seen_urls: set[str] = set()
+
+        def _add(url: str) -> None:
+            if len(picked) < limit and url not in seen_urls:
+                seen_urls.add(url)
+                picked.append(url)
+
+        folder_obj = folder_by_id.get(fid)
+        if folder_obj is not None:
+            cover_item_id = parse_json_dict(folder_obj.cover_meta).get("cover_item_id")
+            if isinstance(cover_item_id, int) and cover_item_id in item_url_by_id:
+                _add(item_url_by_id[cover_item_id])
+
+        for u in direct_thumbs.get(fid, []):
+            _add(u)
+            if len(picked) >= limit:
+                break
+
+        if len(picked) < limit:
+            child_lists = [_collect(cid, visiting) for cid in children_map.get(fid, [])]
+            # Round-robin 1st image across child folders before taking multiples from one day
+            max_len = max((len(lst) for lst in child_lists), default=0)
+            for round_idx in range(max_len):
+                for lst in child_lists:
+                    if round_idx < len(lst):
+                        _add(lst[round_idx])
+                        if len(picked) >= limit:
+                            break
+                if len(picked) >= limit:
+                    break
+
+        visiting.remove(fid)
+        rolled[fid] = picked
+        return picked
+
+    for f in all_folders:
+        _collect(f.id, set())
+
+    return rolled
+
+
 def serialize_folder_summary(
     folder: Folder,
     stats: dict[str, int] | None = None,
+    *,
+    preview_thumbs: list[str] | None = None,
 ) -> dict[str, Any]:
+    thumbs = list(preview_thumbs or [])
     return {
         "id": folder.id,
         "parent_id": folder.parent_id,
@@ -604,13 +723,18 @@ def serialize_folder_summary(
         "created_at": iso_or_none(folder.created_at),
         "updated_at": iso_or_none(folder.updated_at),
         "stats": stats if stats is not None else empty_stats(),
+        "cover_thumb_url": thumbs[0] if thumbs else None,
+        "preview_thumbs": thumbs,
     }
 
 
 def serialize_public_folder_summary(
     folder: Folder,
     stats: dict[str, int] | None = None,
+    *,
+    preview_thumbs: list[str] | None = None,
 ) -> dict[str, Any]:
+    thumbs = list(preview_thumbs or [])
     return {
         "id": folder.id,
         "parent_id": folder.parent_id,
@@ -624,6 +748,8 @@ def serialize_public_folder_summary(
         "created_at": iso_or_none(folder.created_at),
         "updated_at": iso_or_none(folder.updated_at),
         "stats": stats if stats is not None else empty_stats(),
+        "cover_thumb_url": thumbs[0] if thumbs else None,
+        "preview_thumbs": thumbs,
     }
 
 
@@ -655,10 +781,13 @@ def serialize_item(
 
     has_thumb = bool(item.thumb_doc_id) or (category == "image")
 
+    v_suffix = f"?v={item.thumb_doc_id[:8]}" if item.thumb_doc_id else ""
+    v_amp = f"&v={item.thumb_doc_id[:8]}" if item.thumb_doc_id else ""
     if public_token is not None:
         tok_q = quote(public_token, safe="")
         base = f"/api/public/drive/{tok_q}/items/{item.id}"
-        thumb_url = f"{base}/thumb" if has_thumb else None
+        thumb_url = f"{base}/thumb{v_suffix}" if has_thumb else None
+        preview_url = f"{base}/thumb?size=md{v_amp}" if category == "image" else None
         view_url = f"{base}/view"
         download_url = f"{base}/download" if allow_download else None
         verify_neac_url = (
@@ -666,7 +795,8 @@ def serialize_item(
         )
     else:
         base = f"/api/drive/items/{item.id}"
-        thumb_url = f"{base}/thumb" if has_thumb else None
+        thumb_url = f"{base}/thumb{v_suffix}" if has_thumb else None
+        preview_url = f"{base}/thumb?size=md{v_amp}" if category == "image" else None
         view_url = f"{base}/file"
         download_url = f"{base}/file?download=1"
         verify_neac_url = None
@@ -693,6 +823,7 @@ def serialize_item(
         "doc_type": doc_type,
         "has_thumb": has_thumb,
         "thumb_url": thumb_url,
+        "preview_url": preview_url,
         "view_url": view_url,
         "download_url": download_url,
         "verify_neac_url": verify_neac_url,
@@ -729,6 +860,109 @@ def serialize_share(share: FolderShare, settings: Settings) -> dict[str, Any]:
         "revoked_at": iso_or_none(share.revoked_at),
         "created_at": iso_or_none(share.created_at),
         "last_accessed_at": iso_or_none(share.last_accessed_at),
+    }
+
+
+def collect_album_payload(
+    db: Session,
+    *,
+    root_folder: Folder,
+    target_folder: Folder,
+    include_subfolders: bool,
+    public_token: str | None,
+    allow_download: bool,
+    allow_neac_verify: bool,
+) -> dict[str, Any]:
+    """Collect subtree folders (with cover collages) and flat ordered visual media in bulk queries."""
+    stats_map = compute_stats_for_roots(db, {root_folder.root_id})
+    thumbs_map = compute_folder_preview_thumbs(
+        db, {root_folder.root_id}, public_token=public_token, limit=4
+    )
+
+    all_folders = list(
+        db.scalars(
+            select(Folder)
+            .where(Folder.root_id == root_folder.root_id, Folder.is_archived.is_(False))
+            .order_by(Folder.sort_order.asc(), Folder.name.asc(), Folder.id.asc())
+        ).all()
+    )
+    folder_by_id = {f.id: f for f in all_folders}
+    children_map: dict[int, list[Folder]] = defaultdict(list)
+    for f in all_folders:
+        if f.parent_id is not None and f.parent_id in folder_by_id:
+            children_map[f.parent_id].append(f)
+
+    ordered_folders: list[tuple[Folder, int]] = []
+    if include_subfolders:
+        seen_ids: set[int] = set()
+
+        def _walk(node: Folder, depth: int) -> None:
+            if node.id in seen_ids:
+                return
+            seen_ids.add(node.id)
+            ordered_folders.append((node, depth))
+            for ch in children_map.get(node.id, []):
+                _walk(ch, depth + 1)
+
+        _walk(folder_by_id.get(target_folder.id, target_folder), 0)
+    else:
+        ordered_folders.append((folder_by_id.get(target_folder.id, target_folder), 0))
+
+    target_folder_ids = [f.id for f, _ in ordered_folders]
+    folder_rank = {fid: idx for idx, fid in enumerate(target_folder_ids)}
+
+    rows = db.execute(
+        select(FolderItem, Document)
+        .outerjoin(Document, FolderItem.document_id == Document.id)
+        .where(FolderItem.folder_id.in_(target_folder_ids))
+        .order_by(FolderItem.is_pinned.desc(), FolderItem.sort_order.asc(), FolderItem.id.asc())
+    ).all()
+
+    media_rows: list[tuple[int, int, FolderItem, dict[str, Any]]] = []
+    for item_idx, (it, doc) in enumerate(rows):
+        serialized = serialize_item(
+            it,
+            doc=doc,
+            public_token=public_token,
+            allow_download=allow_download,
+            allow_neac_verify=allow_neac_verify,
+        )
+        if serialized.get("file_category") not in {"image", "video"}:
+            continue
+        f_obj = folder_by_id.get(it.folder_id)
+        parent_obj = folder_by_id.get(f_obj.parent_id) if f_obj and f_obj.parent_id else None
+        meta = serialized.get("media_meta") or {}
+        serialized["folder_name"] = f_obj.name if f_obj else ""
+        serialized["parent_folder_id"] = f_obj.parent_id if f_obj else None
+        serialized["parent_folder_name"] = parent_obj.name if parent_obj else ""
+        serialized["folder_description"] = (f_obj.description or "") if f_obj else ""
+        serialized["width"] = meta.get("width")
+        serialized["height"] = meta.get("height")
+        media_rows.append((folder_rank.get(it.folder_id, 999999), item_idx, it, serialized))
+
+    media_rows.sort(key=lambda row: (row[0], row[1]))
+
+    serializer = (
+        serialize_public_folder_summary
+        if public_token is not None
+        else serialize_folder_summary
+    )
+    folders_out: list[dict[str, Any]] = []
+    for f, depth in ordered_folders:
+        entry = serializer(
+            f,
+            stats_map.get(f.id),
+            preview_thumbs=thumbs_map.get(f.id),
+        )
+        entry["depth"] = depth
+        folders_out.append(entry)
+
+    return {
+        "folders": folders_out,
+        "media": [row[3] for row in media_rows],
+        "stats": stats_map.get(target_folder.id, empty_stats()),
+        "root_stats": stats_map.get(root_folder.id, empty_stats()),
+        "preview_thumbs": thumbs_map,
     }
 
 

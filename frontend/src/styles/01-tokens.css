@@ -264,6 +264,23 @@
   --print-muted: #475569;
   --print-border: #cbd5e1;
   --print-subtle: #f1f5f9;
+
+  /* ── Immersive Photo Album & Lightbox Tokens ───────────────────────────── */
+  --lb-bg: #070d0c;
+  --lb-surface: rgba(16, 31, 29, 0.78);
+  --lb-surface-strong: rgba(10, 20, 19, 0.92);
+  --lb-border: rgba(238, 247, 244, 0.16);
+  --lb-ink: #f4faf8;
+  --lb-ink-muted: rgba(238, 247, 244, 0.72);
+  --lb-scrim-top: linear-gradient(180deg, rgba(4, 11, 10, 0.84) 0%, rgba(4, 11, 10, 0) 100%);
+  --lb-scrim-bottom: linear-gradient(
+    0deg,
+    rgba(4, 11, 10, 0.94) 0%,
+    rgba(4, 11, 10, 0.64) 68%,
+    rgba(4, 11, 10, 0) 100%
+  );
+  --lb-tile-placeholder: rgba(16, 46, 44, 0.08);
+  --lb-scrim-card: linear-gradient(180deg, rgba(4, 11, 10, 0) 42%, rgba(4, 11, 10, 0.78) 100%);
 }
 
 /* ========================================================================== */
@@ -431,4 +448,5 @@
   --shadow-mark: 0 6px 16px rgba(0, 0, 0, 0.38);
   --ring: 0 0 0 3px rgba(94, 234, 212, 0.3);
   --ring-danger: 0 0 0 3px rgba(248, 113, 113, 0.32);
+  --lb-tile-placeholder: rgba(238, 247, 244, 0.08);
 }

@@ -3,11 +3,13 @@ import {
   useId,
   useRef,
   type ReactNode,
+  type Ref,
   type RefObject,
 } from "react";
 import { AppIcon } from "./Icon";
 
 export type AppModalSize = "sm" | "md" | "lg" | "full";
+export type AppModalVariant = "default" | "immersive";
 
 export interface AppModalProps {
   open: boolean;
@@ -15,6 +17,9 @@ export interface AppModalProps {
   title: ReactNode;
   subtitle?: ReactNode;
   size?: AppModalSize;
+  variant?: AppModalVariant;
+  ariaLabel?: string;
+  backdropRef?: Ref<HTMLDivElement>;
   footer?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -90,6 +95,9 @@ export function AppModal({
   title,
   subtitle,
   size = "md",
+  variant = "default",
+  ariaLabel,
+  backdropRef,
   footer,
   children,
   className = "",
@@ -196,6 +204,31 @@ export function AppModal({
   }, [open, modalId, initialFocusRef]);
 
   if (!open) return null;
+
+  if (variant === "immersive") {
+    const immersiveCls = ["ui-modal-immersive", className].filter(Boolean).join(" ");
+    return (
+      <div
+        ref={backdropRef}
+        className="ui-modal-backdrop ui-modal-backdrop--immersive"
+        onClick={() => {
+          if (dismissible) onClose();
+        }}
+      >
+        <div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={ariaLabel || (typeof title === "string" ? title : "Trình xem ảnh")}
+          tabIndex={-1}
+          className={immersiveCls}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {children}
+        </div>
+      </div>
+    );
+  }
 
   const dialogCls = [
     "ui-modal",

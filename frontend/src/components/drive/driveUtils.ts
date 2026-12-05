@@ -1,4 +1,4 @@
-import { api, type DriveItem } from "../../api";
+import { api, type DriveFolderStats, type DriveItem } from "../../api";
 import type { IconName, StatusBadgeTone } from "../ui";
 
 export type DriveItemCategory = "pdf" | "image" | "video" | "office" | "other";
@@ -74,7 +74,49 @@ export function isItemSignedPdf(item: DriveItem): boolean {
   return false;
 }
 
-export function getDriveItemBadge(item: DriveItem): {
+export function shouldDefaultToAlbumMode(
+  stats: DriveFolderStats | null | undefined,
+  coverMeta?: Record<string, unknown> | null,
+): boolean {
+  const pref = coverMeta?.default_view;
+  if (pref === "album") return true;
+  if (pref === "files") return false;
+  if (!stats || stats.images <= 0) return false;
+  if (stats.signed_pdfs > 0) return false;
+  return stats.images / Math.max(1, stats.total_items) >= 0.7;
+}
+
+export function parseAlbumDayFolderName(name: string): {
+  isoDate: string;
+  dateLabel: string;
+  title: string;
+} {
+  const raw = (name || "").trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:\s*[—–\-:]+\s*(.*))?$/.exec(raw);
+  if (m) {
+    const [, yr, mo, da, rest] = m;
+    return {
+      isoDate: `${yr}-${mo}-${da}`,
+      dateLabel: `${da}/${mo}/${yr}`,
+      title: (rest || "").trim() || `Hoạt động ngày ${da}/${mo}/${yr}`,
+    };
+  }
+  return { isoDate: "", dateLabel: "", title: raw };
+}
+
+export function shortMonthLabel(name: string): string {
+  const raw = (name || "").trim();
+  const m = /^Tháng\s*(\d{1,2})[-/](\d{4})$/i.exec(raw);
+  if (m) {
+    return `Thg ${m[1].padStart(2, "0")}/${m[2]}`;
+  }
+  return raw;
+}
+
+export function getDriveItemBadge(
+  item: DriveItem,
+  albumContext = false,
+): {
   label: string;
   tone: StatusBadgeTone;
   icon: IconName;
@@ -87,7 +129,7 @@ export function getDriveItemBadge(item: DriveItem): {
     return { label: "Chờ ký", tone: "warning", icon: "file-text" };
   }
   if (cat === "image") {
-    return { label: "Ảnh trạm", tone: "info", icon: "image" };
+    return { label: albumContext ? "Ảnh" : "Ảnh trạm", tone: "info", icon: "image" };
   }
   if (cat === "video") {
     return { label: "Video MP4", tone: "brand", icon: "video" };

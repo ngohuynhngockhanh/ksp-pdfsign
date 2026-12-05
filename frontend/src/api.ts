@@ -4867,12 +4867,22 @@ export const api = {
       `/api/public/drive/${encodeURIComponent(token)}/folders/${subId}`,
     );
   },
-  publicDriveItemViewUrl(token: string, itemId: number, format?: string) {
-    const qs = format ? `?format=${encodeURIComponent(format)}` : "";
-    return `/api/public/drive/${encodeURIComponent(token)}/items/${itemId}/view${qs}`;
+  async publicDriveAlbum(token: string, subfolderId?: number | null) {
+    const qs = subfolderId != null ? `?subfolder_id=${subfolderId}` : "";
+    return reqDrive<DrivePublicAlbumResponse>(
+      `/api/public/drive/${encodeURIComponent(token)}/album${qs}`,
+    );
   },
-  publicDriveItemThumbUrl(token: string, itemId: number) {
-    return `/api/public/drive/${encodeURIComponent(token)}/items/${itemId}/thumb`;
+  publicDriveItemViewUrl(token: string, itemId: number, format?: string, preload?: boolean) {
+    const params = new URLSearchParams();
+    if (format) params.set("format", format);
+    if (preload) params.set("preload", "1");
+    const qs = params.toString();
+    return `/api/public/drive/${encodeURIComponent(token)}/items/${itemId}/view${qs ? `?${qs}` : ""}`;
+  },
+  publicDriveItemThumbUrl(token: string, itemId: number, size: "sm" | "md" = "sm") {
+    const qs = size === "md" ? "?size=md" : "";
+    return `/api/public/drive/${encodeURIComponent(token)}/items/${itemId}/thumb${qs}`;
   },
   publicDriveItemDownloadUrl(token: string, itemId: number) {
     return `/api/public/drive/${encodeURIComponent(token)}/items/${itemId}/download`;
@@ -6401,6 +6411,8 @@ export interface DriveFolderSummary {
   created_at: string;
   updated_at: string;
   stats: DriveFolderStats;
+  cover_thumb_url?: string | null;
+  preview_thumbs?: string[];
 }
 
 export interface DriveTreeNode {
@@ -6451,6 +6463,7 @@ export interface DriveItem {
   doc_type?: string;
   has_thumb?: boolean;
   thumb_url?: string | null;
+  preview_url?: string | null;
   view_url?: string | null;
   download_url?: string | null;
   verify_neac_url?: string | null;
@@ -6620,12 +6633,38 @@ export interface DrivePublicUnlockedResponse {
   has_passcode: boolean;
   share: DrivePublicShareMeta;
   branding?: DrivePublicBranding;
+  root_folder?: DriveFolderSummary;
   folder: DriveFolderSummary;
   breadcrumbs: DriveBreadcrumb[];
   subfolders: DriveFolderSummary[];
   items: DriveItem[];
   stats: DriveFolderStats;
   telemetry_nonce?: string;
+}
+
+export interface DriveAlbumFolder extends DriveFolderSummary {
+  depth: number;
+}
+
+export interface DriveAlbumMediaItem extends DriveItem {
+  folder_name: string;
+  parent_folder_id: number | null;
+  parent_folder_name: string;
+  folder_description: string;
+  width: number | null;
+  height: number | null;
+}
+
+export interface DrivePublicAlbumResponse {
+  locked: false;
+  has_passcode: boolean;
+  share: DrivePublicShareMeta;
+  branding?: DrivePublicBranding;
+  root_folder: DriveFolderSummary;
+  folder: DriveFolderSummary;
+  stats: DriveFolderStats;
+  folders: DriveAlbumFolder[];
+  media: DriveAlbumMediaItem[];
 }
 
 export type DrivePublicResponse = DrivePublicLockedResponse | DrivePublicUnlockedResponse;

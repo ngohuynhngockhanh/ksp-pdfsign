@@ -10,7 +10,7 @@ import html
 import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import (
@@ -199,6 +199,9 @@ def _render_folder_detail(
     settings: Settings,
 ) -> dict[str, Any]:
     stats_map = drive.compute_stats_for_roots(db, {folder.root_id})
+    thumbs_map = drive.compute_folder_preview_thumbs(
+        db, {folder.root_id}, public_token=None, limit=4
+    )
     subfolders = list(
         db.scalars(
             select(Folder)
@@ -221,9 +224,16 @@ def _render_folder_detail(
         ).all()
     )
     return {
-        "folder": drive.serialize_folder_summary(folder, stats_map.get(folder.id)),
+        "folder": drive.serialize_folder_summary(
+            folder, stats_map.get(folder.id), preview_thumbs=thumbs_map.get(folder.id)
+        ),
         "breadcrumbs": drive.build_breadcrumbs(db, folder),
-        "subfolders": [drive.serialize_folder_summary(sf, stats_map.get(sf.id)) for sf in subfolders],
+        "subfolders": [
+            drive.serialize_folder_summary(
+                sf, stats_map.get(sf.id), preview_thumbs=thumbs_map.get(sf.id)
+            )
+            for sf in subfolders
+        ],
         "items": [drive.serialize_item(it) for it in items],
         "shares": [drive.serialize_share(sh, settings) for sh in shares],
     }
@@ -385,15 +395,60 @@ def _serve_item_file_or_preview(
     return FileResponse(fpath, media_type=mime, headers=headers)
 
 
-def _serve_item_thumb(item: FolderItem) -> FileResponse:
+def _thumb_response(
+    tp: Path,
+    *,
+    thumb_key: str,
+    size: str,
+    request: Request | None,
+) -> Response:
+    etag = f'"{thumb_key}-{size}"'
+    has_version = bool(request and request.query_params.get("v"))
+    cache_ctrl = "private, max-age=604800, immutable" if has_version else "private, max-age=86400"
+    if request is not None:
+        raw_inm = (request.headers.get("if-none-match") or "").strip()
+        if raw_inm and (
+            raw_inm == etag
+            or any(tag.strip().removeprefix("W/") == etag for tag in raw_inm.split(","))
+        ):
+            return Response(
+                status_code=status.HTTP_304_NOT_MODIFIED,
+                headers={"ETag": etag, "Cache-Control": cache_ctrl},
+            )
+    return FileResponse(
+        tp,
+        media_type="image/webp",
+        headers={"ETag": etag, "Cache-Control": cache_ctrl},
+    )
+
+
+def _serve_item_thumb(
+    item: FolderItem,
+    *,
+    request: Request | None = None,
+    size: str = "sm",
+) -> Response:
+    tp: Path | None = None
+    if size == "md":
+        if item.thumb_doc_id:
+            tp = storage_drive.find_preview_path(item.thumb_doc_id)
+        if tp is None:
+            resolved = drive.resolve_item_physical_file(item)
+            if resolved:
+                fpath, ext, _ = resolved
+                if ext in storage_drive.IMAGE_EXTS:
+                    tp = storage_drive.ensure_preview_for_existing_image(
+                        fpath, f"{item.id}:{fpath.name}", thumb_doc_id=item.thumb_doc_id
+                    )
+        if tp is not None:
+            return _thumb_response(
+                tp, thumb_key=item.thumb_doc_id or tp.stem, size="md", request=request
+            )
+
     if item.thumb_doc_id:
         tp = storage_drive.find_thumb_path(item.thumb_doc_id)
         if tp:
-            return FileResponse(
-                tp,
-                media_type="image/webp",
-                headers={"Cache-Control": "private, max-age=3600"},
-            )
+            return _thumb_response(tp, thumb_key=item.thumb_doc_id, size="sm", request=request)
     resolved = drive.resolve_item_physical_file(item)
     if resolved:
         fpath, ext, _ = resolved
@@ -402,11 +457,7 @@ def _serve_item_thumb(item: FolderItem) -> FileResponse:
                 fpath, f"{item.id}:{fpath.name}"
             )
             if tp:
-                return FileResponse(
-                    tp,
-                    media_type="image/webp",
-                    headers={"Cache-Control": "private, max-age=3600"},
-                )
+                return _thumb_response(tp, thumb_key=tp.stem, size="sm", request=request)
     raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có ảnh thu nhỏ cho tệp này")
 
 
@@ -554,6 +605,37 @@ def admin_get_folder_tree(
     if not folder:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy thư mục")
     return drive.build_folder_tree_node(db, folder, include_archived=folder.is_archived)
+
+
+@router.get("/api/drive/folders/{folder_id}/album")
+def admin_get_folder_album(
+    folder_id: int,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    folder = db.get(Folder, folder_id)
+    if not folder or folder.is_archived:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy thư mục")
+    root = db.get(Folder, folder.root_id) or folder
+    payload = drive.collect_album_payload(
+        db,
+        root_folder=root,
+        target_folder=folder,
+        include_subfolders=True,
+        public_token=None,
+        allow_download=True,
+        allow_neac_verify=False,
+    )
+    thumbs_map = payload.pop("preview_thumbs", {})
+    return {
+        "root_folder": drive.serialize_folder_summary(
+            root, payload["root_stats"], preview_thumbs=thumbs_map.get(root.id)
+        ),
+        "folder": drive.serialize_folder_summary(
+            folder, payload["stats"], preview_thumbs=thumbs_map.get(folder.id)
+        ),
+        **payload,
+    }
 
 
 @router.patch("/api/drive/folders/{folder_id}")
@@ -1017,13 +1099,15 @@ def admin_get_item_file(
 @router.get("/api/drive/items/{item_id}/thumb")
 def admin_get_item_thumb(
     item_id: int,
+    request: Request,
+    size: Literal["sm", "md"] = Query(default="sm"),
     user: CurrentUser = Depends(require_admin),
     db: Session = Depends(get_session),
 ):
     item = db.get(FolderItem, item_id)
     if not item:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy tệp")
-    return _serve_item_thumb(item)
+    return _serve_item_thumb(item, request=request, size=size)
 
 
 @router.get("/api/drive/folders/{folder_id}/download.zip")
@@ -1321,6 +1405,9 @@ def _render_public_folder_payload(
     settings: Settings,
 ) -> dict[str, Any]:
     stats_map = drive.compute_stats_for_roots(db, {share.folder.root_id})
+    thumbs_map = drive.compute_folder_preview_thumbs(
+        db, {share.folder.root_id}, public_token=share.token, limit=4
+    )
     subfolders: list[Folder] = []
     if share.include_subfolders:
         subfolders = list(
@@ -1352,14 +1439,22 @@ def _render_public_folder_payload(
         "share": _public_share_info(share),
         "branding": _public_branding(settings),
         "root_folder": drive.serialize_public_folder_summary(
-            share.folder, stats_map.get(share.folder.id)
+            share.folder,
+            stats_map.get(share.folder.id),
+            preview_thumbs=thumbs_map.get(share.folder.id),
         ),
-        "folder": drive.serialize_public_folder_summary(current_folder, cur_stats),
+        "folder": drive.serialize_public_folder_summary(
+            current_folder,
+            cur_stats,
+            preview_thumbs=thumbs_map.get(current_folder.id),
+        ),
         "breadcrumbs": drive.build_breadcrumbs(
             db, current_folder, stop_at_folder_id=share.folder_id
         ),
         "subfolders": [
-            drive.serialize_public_folder_summary(sf, stats_map.get(sf.id))
+            drive.serialize_public_folder_summary(
+                sf, stats_map.get(sf.id), preview_thumbs=thumbs_map.get(sf.id)
+            )
             for sf in subfolders
         ],
         "items": [
@@ -1414,6 +1509,43 @@ def public_get_drive_root(
     share.last_accessed_at = drive.utc_now().replace(tzinfo=None)
     db.commit()
     return _render_public_folder_payload(db, request, share, share.folder, settings)
+
+
+@router.get("/api/public/drive/{token}/album")
+def public_get_album(
+    token: str,
+    request: Request,
+    subfolder_id: int | None = Query(default=None),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_session),
+):
+    share = drive.load_active_share(db, token, strict_max_views=False)
+    _require_public_unlocked(request, share, settings)
+    target = drive.resolve_authorized_folder(db, share, subfolder_id or share.folder_id)
+    payload = drive.collect_album_payload(
+        db,
+        root_folder=share.folder,
+        target_folder=target,
+        include_subfolders=bool(share.include_subfolders),
+        public_token=share.token,
+        allow_download=share.permission != "view_only",
+        allow_neac_verify=bool(share.allow_neac_verify),
+    )
+    thumbs_map = payload.pop("preview_thumbs", {})
+    root_stats = payload.pop("root_stats", drive.empty_stats())
+    return {
+        "locked": False,
+        "has_passcode": bool(share.passcode_hash),
+        "share": _public_share_info(share),
+        "branding": _public_branding(settings),
+        "root_folder": drive.serialize_public_folder_summary(
+            share.folder, root_stats, preview_thumbs=thumbs_map.get(share.folder.id)
+        ),
+        "folder": drive.serialize_public_folder_summary(
+            target, payload["stats"], preview_thumbs=thumbs_map.get(target.id)
+        ),
+        **payload,
+    }
 
 
 @router.post("/api/public/drive/{token}/unlock")
@@ -1554,6 +1686,7 @@ def public_view_item(
     item_id: int,
     request: Request,
     format: str = Query(default=""),
+    preload: bool = Query(default=False),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_session),
 ):
@@ -1561,9 +1694,9 @@ def public_view_item(
     _require_public_unlocked(request, share, settings)
     item, _folder = drive.resolve_authorized_item(db, share, item_id)
 
-    # Avoid spamming access log on mid-stream video Range seeks
+    # Avoid spamming access log on mid-stream video Range seeks or adjacent lightbox preloads
     range_hdr = (request.headers.get("range") or "").strip().lower()
-    if not range_hdr or range_hdr.startswith("bytes=0-"):
+    if not preload and (not range_hdr or range_hdr.startswith("bytes=0-")):
         client_ip = drive.extract_client_ip(request)
         ua = request.headers.get("user-agent", "")
         geo = drive.enrich_geo_from_cache(share.id, client_ip, ua)
@@ -1664,13 +1797,14 @@ def public_item_thumb(
     token: str,
     item_id: int,
     request: Request,
+    size: Literal["sm", "md"] = Query(default="sm"),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_session),
 ):
     share = drive.load_active_share(db, token, strict_max_views=False)
     _require_public_unlocked(request, share, settings)
     item, _folder = drive.resolve_authorized_item(db, share, item_id)
-    return _serve_item_thumb(item)
+    return _serve_item_thumb(item, request=request, size=size)
 
 
 @router.get("/api/public/drive/{token}/items/{item_id}/download")

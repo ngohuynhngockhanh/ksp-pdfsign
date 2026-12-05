@@ -45,6 +45,8 @@ MAX_ZIP_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 
 THUMB_MAX_DIM = 480
 THUMB_WEBP_QUALITY = 82
+PREVIEW_MAX_DIM = 1440
+PREVIEW_WEBP_QUALITY = 84
 
 _HEX_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _SAFE_ARC_SEGMENT_RE = re.compile(r"[^A-Za-z0-9À-ỹ._() -]+")
@@ -347,6 +349,28 @@ def find_thumb_path(thumb_doc_id: str) -> Path | None:
     return p if p.is_file() else None
 
 
+def preview_path_for(thumb_doc_id: str) -> Path:
+    """Resolve and strictly confine a Drive medium preview path under data_path/drive_thumbs/."""
+    clean_id = _validate_hex_id(thumb_doc_id, "thumb_doc_id")
+    base = _thumbs_dir().resolve()
+    target = (base / f"{clean_id}_md.webp").resolve()
+    try:
+        target.relative_to(base)
+    except ValueError as exc:
+        raise ValueError("duong dan preview khong hop le") from exc
+    return target
+
+
+def find_preview_path(thumb_doc_id: str) -> Path | None:
+    if not thumb_doc_id:
+        return None
+    try:
+        p = preview_path_for(thumb_doc_id)
+    except ValueError:
+        return None
+    return p if p.is_file() else None
+
+
 def delete_asset_file(storage_doc_id: str) -> bool:
     """Safely delete all Drive asset files matching storage_doc_id."""
     try:
@@ -368,15 +392,17 @@ def delete_asset_file(storage_doc_id: str) -> bool:
 
 
 def delete_thumb_file(thumb_doc_id: str) -> bool:
-    """Safely delete a Drive WebP thumbnail file."""
-    p = find_thumb_path(thumb_doc_id)
-    if not p:
-        return False
-    try:
-        p.unlink()
-        return True
-    except OSError:
-        return False
+    """Safely delete a Drive WebP thumbnail and any cached medium preview file."""
+    removed = False
+    for finder in (find_thumb_path, find_preview_path):
+        p = finder(thumb_doc_id)
+        if p:
+            try:
+                p.unlink()
+                removed = True
+            except OSError:
+                continue
+    return removed
 
 
 def generate_webp_thumbnail(src_path: Path, thumb_doc_id: str | None = None) -> tuple[str, dict]:
@@ -410,6 +436,52 @@ def generate_webp_thumbnail(src_path: Path, thumb_doc_id: str | None = None) -> 
             status.HTTP_400_BAD_REQUEST,
             "Không thể đọc dữ liệu ảnh (tệp ảnh bị lỗi hoặc không hợp lệ)",
         ) from exc
+
+
+def generate_webp_preview(src_path: Path, thumb_doc_id: str) -> Path | None:
+    """Lazily generate a <=1440px WebP preview from an original image for fast mobile lightbox."""
+    try:
+        tid = _validate_hex_id(thumb_doc_id, "thumb_doc_id")
+    except ValueError:
+        return None
+    dest = preview_path_for(tid)
+    tmp_dest = dest.with_suffix(".webp.part")
+    try:
+        with Image.open(src_path) as img:
+            img = ImageOps.exif_transpose(img)
+            preview = img.copy()
+            preview.thumbnail((PREVIEW_MAX_DIM, PREVIEW_MAX_DIM), Image.Resampling.LANCZOS)
+            if preview.mode not in ("RGB", "RGBA"):
+                preview = preview.convert("RGBA" if "A" in preview.getbands() else "RGB")
+            preview.save(tmp_dest, format="WEBP", quality=PREVIEW_WEBP_QUALITY, method=4)
+        os.replace(tmp_dest, dest)
+        return dest
+    except (UnidentifiedImageError, OSError, ValueError):
+        try:
+            if tmp_dest.exists():
+                tmp_dest.unlink()
+        except OSError:
+            pass
+        return None
+
+
+def ensure_preview_for_existing_image(
+    src_path: Path,
+    cache_seed: str,
+    thumb_doc_id: str | None = None,
+) -> Path | None:
+    """Return cached <=1440px WebP preview for an image item, generating it lazily on first request."""
+    tid = thumb_doc_id or ""
+    try:
+        tid = _validate_hex_id(tid, "thumb_doc_id") if tid else hashlib.sha256(f"doc_thumb:{cache_seed}".encode("utf-8")).hexdigest()[:32]
+    except ValueError:
+        tid = hashlib.sha256(f"doc_thumb:{cache_seed}".encode("utf-8")).hexdigest()[:32]
+    existing = find_preview_path(tid)
+    if existing:
+        return existing
+    if not src_path.is_file():
+        return None
+    return generate_webp_preview(src_path, tid)
 
 
 def ensure_thumbnail_for_existing_image(src_path: Path, cache_seed: str) -> Path | None:

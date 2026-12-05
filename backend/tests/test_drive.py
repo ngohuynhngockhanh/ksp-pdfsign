@@ -1068,3 +1068,153 @@ def test_passcode_ok_and_fail_notify_telegram(client, monkeypatch):
     actions_notified = {(row["action"], row["notified"]) for row in logs}
     assert ("passcode_fail", True) in actions_notified
     assert ("passcode_ok", True) in actions_notified
+
+
+def test_public_album_timeline_and_collage_thumbs(client):
+    _login(client)
+
+    root_id = client.post(
+        "/api/drive/folders",
+        json={"name": "Album Bé Tin", "cover_meta": {"default_view": "album"}},
+    ).json()["folder"]["id"]
+    month_id = client.post(
+        "/api/drive/folders",
+        json={"name": "Tháng 12-2026", "parent_id": root_id, "sort_order": 1},
+    ).json()["folder"]["id"]
+    day_id = client.post(
+        "/api/drive/folders",
+        json={
+            "name": "2026-12-04 — Montessori",
+            "parent_id": month_id,
+            "description": "Lời cô giáo: Hôm nay bé rất ngoan",
+            "sort_order": 1,
+        },
+    ).json()["folder"]["id"]
+    other_root_id = client.post(
+        "/api/drive/folders",
+        json={"name": "Thư mục khác (cách ly IDOR)"},
+    ).json()["folder"]["id"]
+
+    up1 = client.post(
+        f"/api/drive/folders/{day_id}/upload",
+        files={"files": ("anh_01.png", _make_png(1200, 900), "image/png")},
+        data={"section_tag": "2026-12-04", "note": "Ghi chú ảnh 1"},
+    )
+    assert up1.status_code == 200, up1.text
+    up2 = client.post(
+        f"/api/drive/folders/{day_id}/upload",
+        files={"files": ("anh_02.jpg", _make_jpeg(900, 1200), "image/jpeg")},
+        data={"section_tag": "2026-12-04", "note": "Ghi chú ảnh 2"},
+    )
+    assert up2.status_code == 200, up2.text
+
+    sh_nested = client.post(
+        f"/api/drive/folders/{root_id}/shares",
+        json={
+            "label": "Album Share",
+            "passcode": "1234",
+            "include_subfolders": True,
+            "notify_telegram": False,
+        },
+    ).json()
+    tok = sh_nested["token"]
+
+    sh_flat = client.post(
+        f"/api/drive/folders/{root_id}/shares",
+        json={
+            "label": "Flat Share",
+            "include_subfolders": False,
+            "notify_telegram": False,
+        },
+    ).json()
+    flat_tok = sh_flat["token"]
+
+    anon = _anon()
+    # Passcode-locked share must return 401 on /album before unlock
+    assert anon.get(f"/api/public/drive/{tok}/album").status_code == 401
+    assert anon.post(f"/api/public/drive/{tok}/unlock", json={"passcode": "1234"}).status_code == 200
+
+    # Root public payload includes collage thumbnails on month subfolder
+    pub_root = anon.get(f"/api/public/drive/{tok}").json()
+    assert len(pub_root["subfolders"]) == 1
+    assert len(pub_root["subfolders"][0]["preview_thumbs"]) == 2
+    assert pub_root["subfolders"][0]["cover_thumb_url"]
+
+    # Full /album endpoint returns subtree folders + enriched flat media list
+    alb = anon.get(f"/api/public/drive/{tok}/album").json()
+    assert [f["depth"] for f in alb["folders"]] == [0, 1, 2]
+    assert len(alb["media"]) == 2
+    m0 = alb["media"][0]
+    assert m0["folder_name"] == "2026-12-04 — Montessori"
+    assert m0["parent_folder_name"] == "Tháng 12-2026"
+    assert m0["folder_description"] == "Lời cô giáo: Hôm nay bé rất ngoan"
+    assert m0["width"] == 1200 and m0["height"] == 900
+    assert "size=md" in m0["preview_url"]
+    assert m0["thumb_url"] and m0["view_url"] and m0["download_url"]
+
+    # Scoped to month_id
+    alb_month = anon.get(f"/api/public/drive/{tok}/album?subfolder_id={month_id}").json()
+    assert [f["depth"] for f in alb_month["folders"]] == [0, 1]
+    assert len(alb_month["media"]) == 2
+
+    # IDOR guard on unrelated folder
+    assert anon.get(f"/api/public/drive/{tok}/album?subfolder_id={other_root_id}").status_code == 404
+
+    # Share with include_subfolders=False returns 0 descendant photos
+    anon_flat = _anon()
+    flat_alb = anon_flat.get(f"/api/public/drive/{flat_tok}/album").json()
+    assert len(flat_alb["folders"]) == 1
+    assert flat_alb["media"] == []
+
+    # Admin mirror endpoint works too
+    adm_alb = client.get(f"/api/drive/folders/{root_id}/album")
+    assert adm_alb.status_code == 200
+    assert len(adm_alb.json()["media"]) == 2
+
+
+def test_thumb_size_md_304_and_preload_no_log(client):
+    _login(client)
+    fid = client.post("/api/drive/folders", json={"name": "HiRes Preview Test"}).json()["folder"]["id"]
+    up = client.post(
+        f"/api/drive/folders/{fid}/upload",
+        files={"files": ("hires.jpg", _make_jpeg(2000, 1500), "image/jpeg")},
+    )
+    assert up.status_code == 200, up.text
+    item = up.json()["items"][0]
+    item_id = item["id"]
+    tok = client.post(
+        f"/api/drive/folders/{fid}/shares",
+        json={"label": "Preview Test", "notify_telegram": False},
+    ).json()["token"]
+
+    anon = _anon()
+    r_md = anon.get(f"/api/public/drive/{tok}/items/{item_id}/thumb?size=md&v=abc12345")
+    assert r_md.status_code == 200
+    assert r_md.headers["content-type"] == "image/webp"
+    assert "immutable" in r_md.headers.get("cache-control", "")
+    etag = r_md.headers.get("etag")
+    assert etag
+    with Image.open(io.BytesIO(r_md.content)) as im:
+        assert max(im.size) == 1440
+
+    # Conditional GET returns 304 Not Modified with empty body
+    r_304 = anon.get(
+        f"/api/public/drive/{tok}/items/{item_id}/thumb?size=md&v=abc12345",
+        headers={"If-None-Match": etag},
+    )
+    assert r_304.status_code == 304
+    assert r_304.content == b""
+
+    # preload=1 must NOT write item_view access log, whereas normal view MUST log
+    assert anon.get(f"/api/public/drive/{tok}/items/{item_id}/view?preload=1").status_code == 200
+    logs_after_preload = client.get(f"/api/drive/folders/{fid}/access-logs").json()["items"]
+    assert all(row["action"] != "item_view" for row in logs_after_preload)
+
+    assert anon.get(f"/api/public/drive/{tok}/items/{item_id}/view").status_code == 200
+    logs_after_view = client.get(f"/api/drive/folders/{fid}/access-logs").json()["items"]
+    assert any(row["action"] == "item_view" for row in logs_after_view)
+
+    # Deleting folder cleans up BOTH sm (.webp) and md (_md.webp) cached thumbs
+    assert list((get_settings().data_path / "drive_thumbs").glob("*_md.webp"))
+    assert client.delete(f"/api/drive/folders/{fid}").status_code == 200
+    assert list((get_settings().data_path / "drive_thumbs").glob("*.webp")) == []

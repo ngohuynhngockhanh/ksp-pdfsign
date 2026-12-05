@@ -10,6 +10,7 @@
 
 /* Disjoint per-domain module stylesheets (0 file overlap across Waves 2-4) */
 @import "./styles/modules/mod-ops-docs.css";
+@import "./styles/modules/mod-drive-album.css";
 @import "./styles/modules/mod-inventory-trade.css";
 @import "./styles/modules/mod-trade-sales.css";
 @import "./styles/modules/mod-spx-trademarks.css";
