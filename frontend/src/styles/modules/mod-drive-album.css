@@ -95,6 +95,8 @@
 
 .alb-search-wrap {
   position: relative;
+  display: flex;
+  align-items: center;
   flex: 1 1 240px;
   min-width: 0;
   max-width: 380px;
@@ -809,6 +811,8 @@
   }
 
   .alb-search-wrap {
+    flex: 0 0 auto;
+    width: 100%;
     max-width: none;
   }
 
