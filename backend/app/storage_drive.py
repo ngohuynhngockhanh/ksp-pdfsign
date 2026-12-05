@@ -10,12 +10,14 @@ Security & performance invariants:
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import math
 import os
 import re
 import shutil
+import subprocess
 import time
 import uuid
 import zipfile
@@ -482,6 +484,65 @@ def ensure_preview_for_existing_image(
     if not src_path.is_file():
         return None
     return generate_webp_preview(src_path, tid)
+
+
+def ensure_video_poster_thumbnail(src_path: Path, cache_seed: str) -> Path | None:
+    """Extract and cache a 640px WebP poster frame for an MP4 video using ffmpeg."""
+    if not src_path.is_file():
+        return None
+    tid = hashlib.sha256(f"vid_thumb:{cache_seed}".encode("utf-8")).hexdigest()[:32]
+    existing = find_thumb_path(tid)
+    if existing:
+        return existing
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return None
+    dest = thumb_path_for(tid)
+    tmp_dest = dest.with_suffix(".webp.part")
+    try:
+        png_bytes = b""
+        for seek_ts in ("2.0", "0.1"):
+            proc = subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-y",
+                    "-ss",
+                    seek_ts,
+                    "-i",
+                    str(src_path),
+                    "-frames:v",
+                    "1",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "png",
+                    "-",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                png_bytes = proc.stdout
+                break
+        if not png_bytes:
+            return None
+        with Image.open(io.BytesIO(png_bytes)) as img:
+            thumb = img.copy()
+            thumb.thumbnail((640, 640), Image.Resampling.LANCZOS)
+            if thumb.mode != "RGB":
+                thumb = thumb.convert("RGB")
+            thumb.save(tmp_dest, format="WEBP", quality=84, method=4)
+        os.replace(tmp_dest, dest)
+        return dest
+    except Exception:
+        try:
+            if tmp_dest.exists():
+                tmp_dest.unlink()
+        except OSError:
+            pass
+        return None
 
 
 def ensure_thumbnail_for_existing_image(src_path: Path, cache_seed: str) -> Path | None:

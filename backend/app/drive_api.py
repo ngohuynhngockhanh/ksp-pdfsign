@@ -458,6 +458,12 @@ def _serve_item_thumb(
             )
             if tp:
                 return _thumb_response(tp, thumb_key=tp.stem, size="sm", request=request)
+        elif ext == ".mp4":
+            tp = storage_drive.ensure_video_poster_thumbnail(
+                fpath, f"{item.id}:{fpath.name}"
+            )
+            if tp:
+                return _thumb_response(tp, thumb_key=tp.stem, size="sm", request=request)
     raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có ảnh thu nhỏ cho tệp này")
 
 

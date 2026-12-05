@@ -113,6 +113,63 @@ export function shortMonthLabel(name: string): string {
   return raw;
 }
 
+export function formatAlbumMediaCount(images: number, videos: number): string {
+  const parts: string[] = [];
+  if (images > 0) parts.push(`${images} ảnh`);
+  if (videos > 0) parts.push(`${videos} video`);
+  return parts.length > 0 ? parts.join(" · ") : "0 tệp";
+}
+
+export function formatAlbumDayLabel(isoDate: string, fallback: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((isoDate || "").trim());
+  if (m) {
+    return `${m[3]} Thg ${m[2]}, ${m[1]}`;
+  }
+  return fallback || "";
+}
+
+function _normMatchText(raw: string): string {
+  return raw
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+export function cleanAlbumNote(description: string, title: string): string {
+  const lines = (description || "")
+    .split(/\r?\n/)
+    .map((ln) => ln.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return "";
+  const normTitle = _normMatchText(title);
+  if (normTitle) {
+    const normFirst = _normMatchText(lines[0]);
+    if (normFirst === normTitle || normFirst.startsWith(normTitle) || normTitle.startsWith(normFirst)) {
+      lines.shift();
+    }
+  }
+  return lines.join("\n").trim();
+}
+
+export function cleanVideoDisplayTitle(filename: string, note?: string): string {
+  const firstNote = (note || "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .find(Boolean);
+  if (firstNote) {
+    const beforeParen = firstNote.split("(")[0].trim();
+    const candidate = beforeParen || firstNote;
+    if (candidate.length <= 84) return candidate;
+    return `${candidate.slice(0, 78).trimEnd()}…`;
+  }
+  const stem = (filename || "")
+    .replace(/\.[a-z0-9]{2,5}$/i, "")
+    .replace(/[_-]+/g, " ")
+    .trim();
+  return stem || "Video kỷ niệm";
+}
+
 export function getDriveItemBadge(
   item: DriveItem,
   albumContext = false,

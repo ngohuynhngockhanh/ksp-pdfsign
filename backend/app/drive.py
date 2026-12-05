@@ -779,7 +779,7 @@ def serialize_item(
         signed = bool(meta.get("sig_valid"))
         signer_name = str(meta.get("signer_summary") or "")
 
-    has_thumb = bool(item.thumb_doc_id) or (category == "image")
+    has_thumb = bool(item.thumb_doc_id) or (category in {"image", "video"})
 
     v_suffix = f"?v={item.thumb_doc_id[:8]}" if item.thumb_doc_id else ""
     v_amp = f"&v={item.thumb_doc_id[:8]}" if item.thumb_doc_id else ""

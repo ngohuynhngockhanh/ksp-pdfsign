@@ -6,7 +6,15 @@ import {
   type DrivePublicAlbumResponse,
 } from "../../api";
 import { AppButton, AppIcon, EmptyState, StatusBadge } from "../ui";
-import { classifyDriveItem, parseAlbumDayFolderName, shortMonthLabel } from "./driveUtils";
+import {
+  classifyDriveItem,
+  cleanAlbumNote,
+  cleanVideoDisplayTitle,
+  formatAlbumDayLabel,
+  formatAlbumMediaCount,
+  parseAlbumDayFolderName,
+  shortMonthLabel,
+} from "./driveUtils";
 
 export type AlbumSubTab = "timeline" | "albums";
 
@@ -57,7 +65,6 @@ function AlbumCollage({
           key={`${src}-${idx}`}
           src={src}
           alt={idx === 0 ? altPrefix : ""}
-          loading="lazy"
           decoding="async"
         />
       ))}
@@ -81,6 +88,7 @@ export function PublicAlbumView({
   const [search, setSearch] = useState("");
   const [timelineMonthId, setTimelineMonthId] = useState<number | null>(null);
   const [expandedNotes, setExpandedNotes] = useState<Record<number, boolean>>({});
+  const [failedThumbs, setFailedThumbs] = useState<Record<number, boolean>>({});
 
   const foldersById = useMemo(() => {
     const map = new Map<number, DriveAlbumFolder>();
@@ -94,7 +102,6 @@ export function PublicAlbumView({
   );
   const hasHierarchy = depth1Folders.length > 0;
 
-  // Build parent -> subtree folder ID set for instant month filtering in Timeline
   const descendantMap = useMemo(() => {
     const childrenByParent = new Map<number, number[]>();
     for (const f of album.folders) {
@@ -181,33 +188,69 @@ export function PublicAlbumView({
   }
 
   function renderPhotoGrid(items: DriveAlbumMediaItem[], scopeImages: DriveAlbumMediaItem[]) {
+    const count = items.length;
+    const allVideos = count > 0 && items.every((it) => classifyDriveItem(it) === "video");
+    let variantCls = "alb-photo-grid--many";
+    if (count === 1) {
+      variantCls = allVideos ? "alb-photo-grid--video-solo" : "alb-photo-grid--1";
+    } else if (count === 2) {
+      variantCls = "alb-photo-grid--2";
+    } else if (count === 3) {
+      variantCls = "alb-photo-grid--3";
+    } else if (count === 4) {
+      variantCls = "alb-photo-grid--4";
+    }
+
     return (
-      <div className="alb-photo-grid">
+      <div className={`alb-photo-grid ${variantCls}`}>
         {items.map((item) => {
           const isVideo = classifyDriveItem(item) === "video";
           const thumbUrl =
-            item.thumb_url ||
-            (isVideo ? null : api.publicDriveItemThumbUrl(token, item.id, "sm"));
-          const label = item.display_name || item.original_filename || "Ảnh";
+            item.thumb_url || api.publicDriveItemThumbUrl(token, item.id, "sm");
+          const label = isVideo
+            ? cleanVideoDisplayTitle(item.display_name || item.original_filename, item.note)
+            : item.display_name || item.original_filename || "Ảnh";
+          const isPortrait = (item.height ?? 0) > (item.width ?? 0);
+          const orientCls =
+            count === 1 && !isVideo
+              ? isPortrait
+                ? "alb-tile--portrait"
+                : "alb-tile--landscape"
+              : "";
+          const isFailed = Boolean(failedThumbs[item.id]);
           return (
             <AppButton
               key={item.id}
               variant="ghost"
-              className="alb-tile"
+              className={`alb-tile ${orientCls}`.trim()}
               aria-label={isVideo ? `Phát video ${label}` : `Xem ảnh ${label}`}
               onClick={() => openMediaTile(scopeImages, item)}
             >
-              {thumbUrl ? (
-                <img src={thumbUrl} alt={label} loading="lazy" decoding="async" />
+              {thumbUrl && !isFailed ? (
+                <img
+                  src={thumbUrl}
+                  alt={label}
+                  className="alb-tile-img"
+                  loading="lazy"
+                  decoding="async"
+                  onError={() =>
+                    setFailedThumbs((prev) => ({ ...prev, [item.id]: true }))
+                  }
+                />
               ) : (
-                <span className="alb-tile-fallback">
-                  <AppIcon name="film" size={26} />
+                <span className="alb-tile-fallback" aria-hidden="true">
+                  <AppIcon name={isVideo ? "film" : "image"} size={28} />
                 </span>
               )}
               {isVideo && (
-                <span className="alb-tile-play" aria-hidden="true">
-                  <AppIcon name="play" size={16} />
-                </span>
+                <>
+                  <span className="alb-tile-play alb-tile-play--center" aria-hidden="true">
+                    <AppIcon name="play" size={22} />
+                  </span>
+                  <span className="alb-video-tag" aria-hidden="true">
+                    VIDEO
+                  </span>
+                </>
               )}
             </AppButton>
           );
@@ -358,52 +401,70 @@ export function PublicAlbumView({
           ) : (
             <div className="alb-timeline-list">
               {dayGroups.map((group) => {
+                const imgCount = group.items.filter(
+                  (it) => classifyDriveItem(it) === "image",
+                ).length;
+                const vidCount = group.items.length - imgCount;
+                const isSoloVideo = group.items.length === 1 && vidCount === 1;
                 const parsed = parseAlbumDayFolderName(group.folderName);
-                const desc = group.folderDescription.trim();
-                const showDesc = Boolean(
-                  desc && desc.toLowerCase() !== parsed.title.toLowerCase(),
-                );
+                const soloVideoItem = isSoloVideo ? group.items[0] : null;
+                const displayTitle = soloVideoItem
+                  ? cleanVideoDisplayTitle(
+                      soloVideoItem.display_name || soloVideoItem.original_filename,
+                      soloVideoItem.note,
+                    )
+                  : parsed.title;
+                const dateBadgeText = formatAlbumDayLabel(parsed.isoDate, parsed.dateLabel);
+                const cleanStory = soloVideoItem
+                  ? (soloVideoItem.note || "").trim()
+                  : cleanAlbumNote(group.folderDescription, parsed.title);
+                const countLabel = formatAlbumMediaCount(imgCount, vidCount);
                 const isExpanded = Boolean(expandedNotes[group.folderId]);
+
                 return (
-                  <article key={group.folderId} className="alb-day-section">
+                  <article key={group.folderId} className="alb-day-card">
                     <header className="alb-day-head">
                       <div className="alb-day-head-main">
                         <div className="alb-day-kicker">
-                          {parsed.dateLabel && (
-                            <StatusBadge tone="brand" icon="calendar" size="sm" className="num">
-                              {parsed.dateLabel}
+                          {isSoloVideo ? (
+                            <StatusBadge tone="brand" icon="film" size="sm">
+                              Video kỷ niệm
                             </StatusBadge>
+                          ) : (
+                            dateBadgeText && (
+                              <StatusBadge tone="brand" icon="calendar" size="sm" className="num">
+                                {dateBadgeText}
+                              </StatusBadge>
+                            )
                           )}
-                          {group.parentFolderName && (
+                          {group.parentFolderName && group.parentFolderName !== album.folder.name && (
                             <span className="alb-day-month ui-muted">
                               {shortMonthLabel(group.parentFolderName)}
                             </span>
                           )}
-                          <span className="alb-day-count ui-muted num">
-                            {group.items.length} ảnh
-                          </span>
+                          <span className="alb-day-count ui-muted num">{countLabel}</span>
                         </div>
-                        <h3 className="alb-day-title">{parsed.title}</h3>
+                        <h3 className="alb-day-title">{displayTitle}</h3>
                       </div>
 
-                      {canZip && (
+                      {canZip && !isSoloVideo && (
                         <a
                           className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon-only"
                           href={api.publicDriveZipUrl(token, group.folderId)}
-                          title={`Tải ảnh ngày ${parsed.dateLabel || parsed.title} (.zip)`}
-                          aria-label={`Tải album ngày ${parsed.dateLabel || parsed.title}`}
+                          title={`Tải mục ${dateBadgeText || displayTitle} (.zip)`}
+                          aria-label={`Tải album ${dateBadgeText || displayTitle}`}
                         >
                           <AppIcon name="download" size={16} />
                         </a>
                       )}
                     </header>
 
-                    {showDesc && (
+                    {cleanStory && (
                       <div className="alb-day-story">
                         <p className={isExpanded ? "alb-day-note is-open" : "alb-day-note"}>
-                          {desc}
+                          {cleanStory}
                         </p>
-                        {desc.length > 110 && (
+                        {cleanStory.length > 105 && (
                           <AppButton
                             variant="ghost"
                             size="sm"
@@ -415,7 +476,7 @@ export function PublicAlbumView({
                               }))
                             }
                           >
-                            {isExpanded ? "Thu gọn" : "Xem lời cô"}
+                            {isExpanded ? "Thu gọn" : "Xem thêm"}
                           </AppButton>
                         )}
                       </div>
@@ -445,6 +506,8 @@ export function PublicAlbumView({
                 const dayImages = dayDirectMedia.filter(
                   (it) => classifyDriveItem(it) === "image",
                 );
+                const dayVidCount = dayDirectMedia.length - dayImages.length;
+                const cleanDesc = cleanAlbumNote(activeDay.description || "", parsed.title);
                 return (
                   <>
                     <div className="alb-sub-nav">
@@ -457,8 +520,12 @@ export function PublicAlbumView({
                         {parentMonth ? shortMonthLabel(parentMonth.name) : "Quay lại"}
                       </AppButton>
                       <div className="alb-sub-nav-title">
-                        <strong>{parsed.dateLabel || activeDay.name}</strong>
-                        <span className="ui-muted num">{dayDirectMedia.length} ảnh</span>
+                        <strong>
+                          {formatAlbumDayLabel(parsed.isoDate, parsed.dateLabel) || activeDay.name}
+                        </strong>
+                        <span className="ui-muted num">
+                          {formatAlbumMediaCount(dayImages.length, dayVidCount)}
+                        </span>
                       </div>
                       {canZip && (
                         <a
@@ -473,9 +540,7 @@ export function PublicAlbumView({
 
                     <div className="alb-story-banner">
                       <h3 className="alb-day-title">{parsed.title}</h3>
-                      {activeDay.description && (
-                        <p className="alb-day-note is-open">{activeDay.description}</p>
-                      )}
+                      {cleanDesc && <p className="alb-day-note is-open">{cleanDesc}</p>}
                     </div>
 
                     {dayDirectMedia.length === 0 ? (
@@ -506,9 +571,8 @@ export function PublicAlbumView({
                 <div className="alb-sub-nav-title">
                   <strong>{activeMonth.name}</strong>
                   <span className="ui-muted num">
-                    {monthChildDays.length > 0
-                      ? `${monthChildDays.length} ngày · ${activeMonth.stats.images} ảnh`
-                      : `${activeMonth.stats.images} ảnh`}
+                    {monthChildDays.length > 0 ? `${monthChildDays.length} ngày · ` : ""}
+                    {formatAlbumMediaCount(activeMonth.stats.images, activeMonth.stats.videos)}
                   </span>
                 </div>
                 {canZip && (
@@ -522,10 +586,31 @@ export function PublicAlbumView({
                 )}
               </div>
 
+              {monthDirectMedia.length > 0 && (
+                <div className="alb-day-card">
+                  <div className="alb-day-kicker">
+                    <StatusBadge tone="brand" icon="film" size="sm">
+                      Video tháng này
+                    </StatusBadge>
+                    <span className="ui-muted num">
+                      {formatAlbumMediaCount(
+                        monthDirectMedia.filter((m) => classifyDriveItem(m) === "image").length,
+                        monthDirectMedia.filter((m) => classifyDriveItem(m) === "video").length,
+                      )}
+                    </span>
+                  </div>
+                  {renderPhotoGrid(
+                    monthDirectMedia,
+                    monthDirectMedia.filter((it) => classifyDriveItem(it) === "image"),
+                  )}
+                </div>
+              )}
+
               {monthChildDays.length > 0 && (
                 <div className="alb-story-grid">
                   {monthChildDays.map((day) => {
                     const parsed = parseAlbumDayFolderName(day.name);
+                    const storySnippet = cleanAlbumNote(day.description || "", parsed.title);
                     return (
                       <AppButton
                         key={day.id}
@@ -547,24 +632,18 @@ export function PublicAlbumView({
                                 {parsed.dateLabel}
                               </StatusBadge>
                             )}
-                            <span className="ui-muted num">{day.stats.images} ảnh</span>
+                            <span className="ui-muted num">
+                              {formatAlbumMediaCount(day.stats.images, day.stats.videos)}
+                            </span>
                           </div>
                           <strong className="alb-story-title">{parsed.title}</strong>
-                          {day.description && (
-                            <span className="alb-story-desc">{day.description}</span>
-                          )}
+                          {storySnippet && <span className="alb-story-desc">{storySnippet}</span>}
                         </div>
                       </AppButton>
                     );
                   })}
                 </div>
               )}
-
-              {monthDirectMedia.length > 0 &&
-                renderPhotoGrid(
-                  monthDirectMedia,
-                  monthDirectMedia.filter((it) => classifyDriveItem(it) === "image"),
-                )}
             </div>
           ) : (
             /* Level 0: Month Collage Grid */
@@ -591,7 +670,7 @@ export function PublicAlbumView({
                       <strong className="alb-folder-name">{mf.name}</strong>
                       <span className="ui-muted num">
                         {mf.stats.subfolder_count > 0 ? `${mf.stats.subfolder_count} ngày · ` : ""}
-                        {mf.stats.images} ảnh
+                        {formatAlbumMediaCount(mf.stats.images, mf.stats.videos)}
                       </span>
                     </div>
                   </AppButton>

@@ -651,7 +651,7 @@ export function MediaLightbox({
               leftIcon="message-square"
               onClick={() => setSheetOpen(true)}
             >
-              <span className="ui-truncate">{noteText}</span>
+              <span className="alb-lb-caption-txt ui-truncate">{noteText}</span>
             </AppButton>
           )}
 

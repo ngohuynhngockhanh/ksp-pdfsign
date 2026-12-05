@@ -483,12 +483,20 @@ export function PublicDrive({ token }: { token: string }) {
         typeFilter !== "all"),
   );
 
+  const heroThumbs = useMemo(() => {
+    const raw =
+      albumData?.root_folder?.preview_thumbs ||
+      rootFolder?.preview_thumbs ||
+      [];
+    return raw.slice(0, 4);
+  }, [albumData?.root_folder?.preview_thumbs, rootFolder?.preview_thumbs]);
+
   return (
     <div className="drive-pub ui-stack--xs" data-page="public-drive">
       <header className="drive-pub-bar ui-row-between">
-        <div className="ui-row ui-row--md ui-flex-1">
+        <div className="ui-row ui-row--md ui-flex-1 drive-pub-brand">
           {renderBrandLogo()}
-          <div className="ui-stack--xs ui-flex-1">
+          <div className="ui-stack--xs ui-flex-1 drive-pub-brand-text">
             <strong className="ui-text-semibold ui-truncate">
               {isAlbumContext ? "Thư viện ảnh" : "Cổng Hồ Sơ Khách Hàng"}
             </strong>
@@ -642,39 +650,45 @@ export function PublicDrive({ token }: { token: string }) {
         <main className="ui-flex-1">
           <PageShell>
             <div className="ui-stack--sm">
-              <section className="alb-hero" aria-label="Thông tin album">
-                <div className="alb-hero-top">
-                  <div className="ui-stack--xs ui-flex-1">
-                    <h1 className="alb-hero-title">{rootFolder?.name || data.folder.name}</h1>
-                    {rootFolder?.description && (
-                      <p className="alb-hero-desc">{rootFolder.description}</p>
+              <section className="alb-hero-cover" aria-label="Thông tin album">
+                {heroThumbs.length > 0 && (
+                  <div
+                    className={`alb-hero-bg alb-hero-bg--${Math.min(heroThumbs.length, 4)}`}
+                    aria-hidden="true"
+                  >
+                    {heroThumbs.map((src, idx) => (
+                      <img key={`${src}-${idx}`} src={src} alt="" decoding="async" />
+                    ))}
+                  </div>
+                )}
+                <div className="alb-hero-scrim" aria-hidden="true" />
+                <div className="alb-hero-content">
+                  {rootFolder?.customer_name && (
+                    <span className="alb-hero-eyebrow">{rootFolder.customer_name}</span>
+                  )}
+                  <h1 className="alb-hero-cover-title">
+                    {rootFolder?.name || data.folder.name}
+                  </h1>
+                  <div className="alb-hero-badges">
+                    <StatusBadge tone="info" icon="image" size="sm" className="num">
+                      {rootStats?.images ?? 0} ảnh
+                    </StatusBadge>
+                    {(rootStats?.videos ?? 0) > 0 && (
+                      <StatusBadge tone="brand" icon="video" size="sm" className="num">
+                        {rootStats?.videos} video
+                      </StatusBadge>
+                    )}
+                    {monthCount > 0 && (
+                      <StatusBadge tone="neutral" icon="calendar" size="sm" className="num">
+                        {monthCount} tháng
+                      </StatusBadge>
+                    )}
+                    {!canDownload && (
+                      <StatusBadge tone="neutral" icon="eye" size="sm">
+                        Chế độ chỉ xem
+                      </StatusBadge>
                     )}
                   </div>
-                </div>
-                <div className="alb-hero-badges">
-                  {rootFolder?.customer_name && (
-                    <StatusBadge tone="brand" icon="heart" size="sm">
-                      {rootFolder.customer_name}
-                    </StatusBadge>
-                  )}
-                  <StatusBadge tone="info" icon="image" size="sm" className="num">
-                    {rootStats?.images ?? 0} ảnh
-                  </StatusBadge>
-                  {(rootStats?.videos ?? 0) > 0 && (
-                    <StatusBadge tone="brand" icon="video" size="sm" className="num">
-                      {rootStats?.videos} video
-                    </StatusBadge>
-                  )}
-                  {monthCount > 0 && (
-                    <StatusBadge tone="neutral" icon="calendar" size="sm" className="num">
-                      {monthCount} tháng
-                    </StatusBadge>
-                  )}
-                  {!canDownload && (
-                    <StatusBadge tone="neutral" icon="eye" size="sm">
-                      Chế độ chỉ xem
-                    </StatusBadge>
-                  )}
                 </div>
               </section>
 
