@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import mimetypes
 import re
 import secrets
 import threading
@@ -126,31 +127,66 @@ class TelegramClient:
             except Exception:
                 pass
         return result if isinstance(result, dict) else {}
-    def send_document(self, chat_id: str, content: bytes, filename: str, caption: str = "") -> dict[str, Any]:
+    def _send_media(
+        self,
+        *,
+        method: str,
+        field_name: str,
+        chat_id: str,
+        content: bytes,
+        filename: str,
+        caption: str,
+        mime_type: str,
+        parse_mode: str,
+        speak_tts: bool,
+        max_bytes: int,
+        err_label: str,
+    ) -> dict[str, Any]:
         chat = str(chat_id or "").strip()
         if not _CHAT_ID_RE.fullmatch(chat):
             raise TelegramError("Telegram chat id khong hop le")
         raw = bytes(content or b"")
-        if not raw or len(raw) > 2 * 1024 * 1024:
-            raise TelegramError("Tai lieu Telegram khong hop le")
-        name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(filename or "captcha.svg"))[:120] or "captcha.svg"
-        url = f"{self._base}/bot{self._token}/sendDocument"
+        if not raw or len(raw) > max_bytes:
+            raise TelegramError(f"{err_label} Telegram khong hop le")
+        default_name = "image.png" if field_name == "photo" else "document.bin"
+        name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(filename or default_name))[:120] or default_name
+        ct = mime_type.strip()
+        if not ct:
+            if name.lower().endswith(".svg"):
+                ct = "image/svg+xml"
+            elif raw.startswith(b"\x89PNG\r\n\x1a\n"):
+                ct = "image/png"
+            elif raw.startswith(b"\xff\xd8\xff"):
+                ct = "image/jpeg"
+            elif len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+                ct = "image/webp"
+            else:
+                ct = mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+        data: dict[str, str] = {"chat_id": chat, "caption": str(caption or "")[:1024]}
+        if parse_mode:
+            data["parse_mode"] = parse_mode
+
+        url = f"{self._base}/bot{self._token}/{method}"
         try:
             response = self._http.post(
                 url,
-                data={"chat_id": chat, "caption": str(caption or "")[:1024]},
-                files={"document": (name, raw, "image/svg+xml")},
-                timeout=self._timeout,
+                data=data,
+                files={field_name: (name, raw, ct)},
+                timeout=max(self._timeout, 30.0),
             )
-            response.raise_for_status()
-            body = response.json()
+            try:
+                body = response.json()
+            except ValueError:
+                response.raise_for_status()
+                raise
         except (httpx.HTTPError, ValueError) as exc:
-            raise TelegramError("Khong gui duoc CAPTCHA qua Telegram") from exc
+            raise TelegramError(f"Khong gui duoc {err_label.lower()} qua Telegram") from exc
         if not isinstance(body, dict) or body.get("ok") is not True:
-            description = str(body.get("description", "Telegram tu choi tai lieu")) if isinstance(body, dict) else "Telegram tra ve du lieu khong hop le"
+            description = str(body.get("description", f"Telegram tu choi {err_label.lower()}")) if isinstance(body, dict) else "Telegram tra ve du lieu khong hop le"
             raise TelegramError(description[:240])
         result = body.get("result")
-        if caption and not self._has_custom_transport:
+        if caption and speak_tts and not self._has_custom_transport:
             try:
                 from . import tts
 
@@ -158,6 +194,58 @@ class TelegramClient:
             except Exception:
                 pass
         return result if isinstance(result, dict) else {}
+
+    def send_document(
+        self,
+        chat_id: str,
+        content: bytes,
+        filename: str,
+        caption: str = "",
+        *,
+        mime_type: str = "",
+        parse_mode: str = "",
+        speak_tts: bool = True,
+    ) -> dict[str, Any]:
+        """Send a binary document (<= 20 MiB) to Telegram."""
+        return self._send_media(
+            method="sendDocument",
+            field_name="document",
+            chat_id=chat_id,
+            content=content,
+            filename=filename,
+            caption=caption,
+            mime_type=mime_type,
+            parse_mode=parse_mode,
+            speak_tts=speak_tts,
+            max_bytes=20 * 1024 * 1024,
+            err_label="Tai lieu",
+        )
+
+    def send_photo(
+        self,
+        chat_id: str,
+        content: bytes,
+        filename: str = "image.png",
+        caption: str = "",
+        *,
+        mime_type: str = "",
+        parse_mode: str = "",
+        speak_tts: bool = False,
+    ) -> dict[str, Any]:
+        """Send a photo (<= 10 MiB) to Telegram."""
+        return self._send_media(
+            method="sendPhoto",
+            field_name="photo",
+            chat_id=chat_id,
+            content=content,
+            filename=filename,
+            caption=caption,
+            mime_type=mime_type,
+            parse_mode=parse_mode,
+            speak_tts=speak_tts,
+            max_bytes=10 * 1024 * 1024,
+            err_label="Hinh anh",
+        )
     def get_updates(self, offset: int | None, timeout: int) -> list[dict[str, Any]]:
         payload: dict[str, Any] = {"timeout": max(1, min(int(timeout), 50)), "allowed_updates": ["message"]}
         if offset is not None:

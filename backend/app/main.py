@@ -26,6 +26,7 @@ from fastapi import (
     Depends,
     FastAPI,
     File,
+    Form,
     HTTPException,
     Query,
     Request,
@@ -730,6 +731,143 @@ def telegram_send_message(
 
     audit.record(db, user.username, user.role, ip, "telegram_send", f"chats={delivered}", (payload.message or "")[:120])
     return {"ok": True, "delivered_count": delivered, "message": payload.message}
+
+
+async def _relay_telegram_upload(
+    *,
+    kind: str,
+    file: UploadFile,
+    caption: str,
+    chat_id: str | None,
+    parse_mode: str,
+    speak_tts: bool,
+    max_bytes: int,
+    request: Request,
+    user: CurrentUser,
+    settings: Settings,
+    db: Session,
+):
+    ip = request.client.host if request.client else ""
+    _check_telegram_rate_limit(f"{user.username}:{ip}")
+
+    if not telegram.is_configured(settings):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Telegram chưa được cấu hình trên máy chủ")
+
+    raw = await file.read()
+    if not raw or len(raw) > max_bytes:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Tệp rỗng hoặc vượt quá giới hạn {max_bytes // (1024 * 1024)} MiB",
+        )
+
+    raw_chat = (chat_id or "").strip()
+    chats = [raw_chat] if raw_chat else telegram.admin_chat_ids(db)
+    if not chats:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Chưa có tài khoản Telegram Admin nào được liên kết")
+
+    valid_chats = [str(cid).strip() for cid in chats if cid and str(cid).strip().lstrip("-").isdigit()]
+    if not valid_chats:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Telegram chat_id không hợp lệ")
+
+    filename = (file.filename or ("image.png" if kind == "photo" else "document.bin")).strip()
+    mime_type = (file.content_type or "").strip()
+    client = telegram.TelegramClient(settings)
+    delivered = 0
+    last_err = ""
+    try:
+        for cid in valid_chats:
+            try:
+                if kind == "photo":
+                    client.send_photo(
+                        cid,
+                        raw,
+                        filename=filename,
+                        caption=caption,
+                        mime_type=mime_type,
+                        parse_mode=parse_mode,
+                        speak_tts=speak_tts,
+                    )
+                else:
+                    client.send_document(
+                        cid,
+                        raw,
+                        filename=filename,
+                        caption=caption,
+                        mime_type=mime_type,
+                        parse_mode=parse_mode,
+                        speak_tts=speak_tts,
+                    )
+                delivered += 1
+            except Exception as e:
+                last_err = str(e)
+                logger.warning("Lỗi gửi %s Telegram tới chat %s: %s", kind, cid, e)
+    finally:
+        client.close()
+
+    if delivered == 0:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            f"Không gửi được {kind} qua Telegram ({last_err[:160] or 'lỗi kết nối Telegram API'})",
+        )
+
+    audit.record(db, user.username, user.role, ip, f"telegram_send_{kind}", f"chats={delivered}", filename[:120])
+    return {"ok": True, "delivered_count": delivered, "filename": filename}
+
+
+@app.post("/api/telegram/send-photo")
+async def telegram_send_photo(
+    request: Request,
+    file: UploadFile = File(...),
+    caption: str = Form(""),
+    chat_id: str | None = Form(None),
+    parse_mode: str = Form("HTML"),
+    speak_tts: bool = Form(False),
+    user: CurrentUser = Depends(require_telegram_send_access),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_session),
+):
+    """Gửi ảnh (<= 10 MiB) qua Telegram Admin chat hoặc chat_id chỉ định."""
+    return await _relay_telegram_upload(
+        kind="photo",
+        file=file,
+        caption=caption,
+        chat_id=chat_id,
+        parse_mode=parse_mode,
+        speak_tts=speak_tts,
+        max_bytes=10 * 1024 * 1024,
+        request=request,
+        user=user,
+        settings=settings,
+        db=db,
+    )
+
+
+@app.post("/api/telegram/send-document")
+async def telegram_send_document(
+    request: Request,
+    file: UploadFile = File(...),
+    caption: str = Form(""),
+    chat_id: str | None = Form(None),
+    parse_mode: str = Form("HTML"),
+    speak_tts: bool = Form(False),
+    user: CurrentUser = Depends(require_telegram_send_access),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_session),
+):
+    """Gửi tài liệu (<= 20 MiB) qua Telegram Admin chat hoặc chat_id chỉ định."""
+    return await _relay_telegram_upload(
+        kind="document",
+        file=file,
+        caption=caption,
+        chat_id=chat_id,
+        parse_mode=parse_mode,
+        speak_tts=speak_tts,
+        max_bytes=20 * 1024 * 1024,
+        request=request,
+        user=user,
+        settings=settings,
+        db=db,
+    )
 
 
 class TtsSpeakIn(BaseModel):

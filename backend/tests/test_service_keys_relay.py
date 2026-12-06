@@ -103,6 +103,8 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
 
     # Telegram relay succeeds via Service API Key (X-API-Key header) with parse_mode=HTML & speak_tts=False
     tg_sent: list[tuple] = []
+    tg_photos: list[tuple] = []
+    tg_docs: list[tuple] = []
 
     class FakeTGClient:
         def __init__(self, settings):
@@ -111,6 +113,14 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
         def send_message(self, chat_id, text, *, speak_tts=True, parse_mode=""):
             tg_sent.append((chat_id, text, speak_tts, parse_mode))
             return {"message_id": 42}
+
+        def send_photo(self, chat_id, content, *, filename="image.png", caption="", mime_type="", parse_mode="", speak_tts=False):
+            tg_photos.append((chat_id, len(content), filename, caption, mime_type, parse_mode, speak_tts))
+            return {"message_id": 43}
+
+        def send_document(self, chat_id, content, filename, caption="", *, mime_type="", parse_mode="", speak_tts=True):
+            tg_docs.append((chat_id, len(content), filename, caption, mime_type, parse_mode, speak_tts))
+            return {"message_id": 44}
 
         def close(self):
             pass
@@ -137,7 +147,28 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
     assert r_tg2.status_code == 200, r_tg2.text
     assert tg_sent[-1][0] == "-100999888"
 
-    # Mail-only scoped key MUST be rejected on /api/telegram/send (401)
+    # Photo & Document relays succeed via telegram:send key, reject anon & mail-only key
+    png_stub = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+    r_photo = anon.post(
+        "/api/telegram/send-photo",
+        headers={"X-API-Key": raw_key},
+        files={"file": ("who.png", png_stub, "image/png")},
+        data={"caption": "<b>WHO</b> chart", "parse_mode": "HTML", "speak_tts": "false"},
+    )
+    assert r_photo.status_code == 200, r_photo.text
+    assert tg_photos[-1][:4] == ("123456789", len(png_stub), "who.png", "<b>WHO</b> chart")
+    assert tg_photos[-1][-1] is False
+
+    r_doc = anon.post(
+        "/api/telegram/send-document",
+        headers={"Authorization": f"Bearer {raw_key}"},
+        files={"file": ("fees.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"caption": "Fee report", "speak_tts": "false"},
+    )
+    assert r_doc.status_code == 200, r_doc.text
+    assert tg_docs[-1][:3] == ("123456789", len(xlsx_bytes), "fees.xlsx")
+
+    # Mail-only scoped key MUST be rejected on /api/telegram/send, send-photo, send-document (401)
     r_mail_only = client.post(
         "/api/service-keys",
         json={"name": "mail-only-app", "scopes": ["mail:send"]},
@@ -148,6 +179,16 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
         "/api/telegram/send",
         headers={"Authorization": f"Bearer {mail_only_key}"},
         json={"message": "should fail"},
+    ).status_code == 401
+    assert anon.post(
+        "/api/telegram/send-photo",
+        headers={"Authorization": f"Bearer {mail_only_key}"},
+        files={"file": ("who.png", png_stub, "image/png")},
+    ).status_code == 401
+    assert anon.post(
+        "/api/telegram/send-document",
+        headers={"Authorization": f"Bearer {mail_only_key}"},
+        files={"file": ("fees.pdf", pdf_bytes, "application/pdf")},
     ).status_code == 401
     assert anon.post(
         "/api/mail/send",
@@ -180,6 +221,8 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
         assert "service_key_revoke" in actions
         assert "mail_send" in actions
         assert "telegram_send" in actions
+        assert "telegram_send_photo" in actions
+        assert "telegram_send_document" in actions
     finally:
         gen.close()
 
