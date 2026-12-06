@@ -20,6 +20,23 @@ Thư mục này lưu trữ trọn bộ tài liệu kỹ thuật, quy trình sả
 
 ## 2. Danh mục Tài liệu, Script & Link Chia sẻ (`ksp-pdfsign`)
 
+### 2.0. Chứng Nhận Hợp Quy 2026 Đã Cấp (`PGC-ICT-T447-261030`, Hiệu lực `26/11/2026` – `25/11/2031`)
+- **Trạng thái:** Đã được **Công ty Cổ phần Phòng thử nghiệm Phúc Gia (`VICAS 123 - PRO`)** cấp Giấy chứng nhận Hợp quy số **`PGC-ICT-T447-261030`** (Quyết định **`26112601/QĐ-PGL`** ngày `26/11/2026`, hiệu lực 05 năm đến **`25/11/2031`**) theo **Phương thức 3 (`TT 14/2026/TT-BKHCN`)** cho **Thiết bị thu phát vô tuyến** nhãn hiệu **`VNMAP®.AI`**, kiểu loại **`VNMAP ONE AI`** (xuất xứ **Việt Nam**, cơ sở sản xuất **Số 28 Cao Thắng, P. Hạc Thành, tỉnh Thanh Hóa**), đạt trọn bộ 05 QCVN (`QCVN 54:2020/BTTTT`, `QCVN 65:2021/BTTTT`, `QCVN 112:2017/BTTTT`, **`QCVN 86:2025/BKHCN`**, **`QCVN 117:2023/BTTTT`** — 292/292 phép đo đạt).
+- **Tra cứu QR chính thức Phúc Gia:** https://tracuu.phucgia.com.vn/pgc-ict-t447-261030.html
+- **Hồ sơ tổng hợp & đối chiếu SHA-256:** [`HO_SO_HOP_QUY_VNMAP_ONE_AI_2026.md`](./HO_SO_HOP_QUY_VNMAP_ONE_AI_2026.md) (`KSP Vault #498`, `tracking.enabled=true`)
+- **Tệp nhẹ lưu trữ trực tiếp trên Git ([`hop-quy-2026/`](./hop-quy-2026/)):**
+  - Giấy chứng nhận Hợp quy ký số nguyên bản (`1.24 MB`, SHA-256 `5af0400f...a84ce2`): [`hop-quy-2026/Certificate_PGC-ICT-T447-261030_VNMAP_ONE_AI.pdf`](./hop-quy-2026/Certificate_PGC-ICT-T447-261030_VNMAP_ONE_AI.pdf)
+  - Dấu hợp quy CR vector (`PHUC GIA CERT | CR | ICT - T447`, `370 KB`): [`hop-quy-2026/CR-ICT-T447.pdf`](./hop-quy-2026/CR-ICT-T447.pdf)
+  - Dấu hợp quy CR ảnh PNG (`13 KB`): [`hop-quy-2026/CR-ICT-T447-01.png`](./hop-quy-2026/CR-ICT-T447-01.png)
+  - *Lưu ý dung lượng Git:* Toàn bộ 05 báo cáo thử nghiệm scan gốc (`~65 MB`, ký số PKCS#7 nguyên vẹn không nén lại) được lưu trữ tập trung trên **KSP Vault & KSP Drive** (không đưa vào Git).
+- **KSP Vault IDs (`customer_id = 3`, đã bật theo dõi `milestone_date = 2026-11-26`):**
+  - GCN Hợp quy: `#492` · Dấu CR PDF: `#493` · Báo cáo `QCVN 54`: `#494` · `QCVN 65`: `#495` · `QCVN 112`: `#496` · `QCVN 86:2025/BKHCN`: `#497` · Hồ sơ tổng hợp `.md`: `#498` · Báo cáo `QCVN 117:2023/BTTTT` (`31.32 MB` > ngưỡng 25 MB của Vault, giữ nguyên chữ ký số không nén lại): lưu luồng trực tiếp trên KSP Drive Item `#519` (Folder `#107`).
+- **Link chia sẻ trực tuyến (`ksp-pdfsign`, đã bật theo dõi truy cập & xác thực NEAC):**
+  - **KSP Drive — Bộ Hồ Sơ Hợp Quy 2026 (`TTP-HOPQUY-2026`, Folder `#105`, Share `#20`, `notify_telegram=true`):** https://ksp-pdf-signer.p2p.inut.io.vn/d/yHqrpwS8_5c3i0qpCcaVqryhBDwn8JIy
+  - **Đọc trực tuyến Hồ sơ Tổng hợp 2026 (`/report`):** https://ksp-pdf-signer.p2p.inut.io.vn/d/yHqrpwS8_5c3i0qpCcaVqryhBDwn8JIy/report
+  - **Link riêng Giấy chứng nhận Hợp quy (`Vault #492`, 365 ngày đến `06/12/2027`):** https://ksp-pdf-signer.p2p.inut.io.vn/s/n7NEUOSbzzqPzwg3TxNsyQ
+  - **Minh chứng liên kết sang Bộ Hồ sơ Đề xuất Thanh Hóa (Folder `#104` / Subfolder `#108` `02_Minh_Chung_Hop_Quy_2026`):** https://ksp-pdf-signer.p2p.inut.io.vn/d/OGZIaoLzpXea35dsH-lAFT9SYZ8oyg1g
+
 ### 2.1. Bộ Hồ sơ Quy trình Sản xuất, Lắp ráp theo Order & Kiểm soát Chất lượng Nhà máy (`Lean ISO 9001 & 27001`)
 - **File Markdown gốc:** [`Ho-So-Quy-Trinh-San-Xuat-Nha-May-ISO-VNMAP-AI-ONE-Tan-Thanh-Phuong.md`](./Ho-So-Quy-Trinh-San-Xuat-Nha-May-ISO-VNMAP-AI-ONE-Tan-Thanh-Phuong.md)
 - **File PDF xuất bản (4 trang A4):** [`Ho-So-Quy-Trinh-San-Xuat-Nha-May-ISO-VNMAP-AI-ONE-Tan-Thanh-Phuong.pdf`](./Ho-So-Quy-Trinh-San-Xuat-Nha-May-ISO-VNMAP-AI-ONE-Tan-Thanh-Phuong.pdf)
@@ -43,6 +60,25 @@ Thư mục này lưu trữ trọn bộ tài liệu kỹ thuật, quy trình sả
   - Link KSP: https://ksp-pdf-signer.p2p.inut.io.vn/s/ho-so-ky-thuat-hop-quy-vnmap-ai-one-rlm1GQ
 - **Script render 2 file Hợp quy:** [`build_dossier.py`](./build_dossier.py)
 
+
+### 2.2b. Bộ 06 — Hồ sơ Đánh giá Nhà máy & Kiểm soát Chất lượng Lô Sản xuất (`Word .docx` — Bản v3)
+- **File Word chuẩn hóa (`v3`):** [`Bo_06_Ho_so_Danh_gia_Nha_may_VNMAP_AI_ONE_TTP_v3.docx`](./Bo_06_Ho_so_Danh_gia_Nha_may_VNMAP_AI_ONE_TTP_v3.docx)
+- **File Word đối chiếu gốc (`v2`):** [`refs/Bo_06_Ho_so_Danh_gia_Nha_may_VNMAP_AI_ONE_TTP_v2_vnmap_raw.docx`](./refs/Bo_06_Ho_so_Danh_gia_Nha_may_VNMAP_AI_ONE_TTP_v2_vnmap_raw.docx)
+- **Script cập nhật tự động (tái lập 100%):** [`update_bo_06_docx.py`](./update_bo_06_docx.py)
+- **Các điểm cập nhật chính trên bản `v3` (pháp nhân đứng tên: Tân Thanh Phương):**
+  - Chuẩn hóa CPU/SoC bo mạch chủ sang **`Rockchip RK3518`** (thay toàn bộ `RK3588`); bổ sung **Công ty Cổ phần Đầu tư và Phát triển Công nghệ INUT (`INUT JSC`)** là nhà cung cấp bo mạch điều khiển chính `RK3518` đã nạp sẵn Firmware cơ sở & mã định danh `inut_x_y`.
+  - Chuẩn hóa nguồn cung ứng cụm màn hình cảm ứng công nghiệp đa kích thước (`21.5" / 22" / 27" / 32" / 43" / 51"`) từ **`BOE` / `Tomko` / `Hoshenda`** theo hình thức **nhập khẩu trực tiếp hoặc gián tiếp (thông qua nhà phân phối ủy quyền trong nước)** tùy từng đơn hàng kèm `CO/CQ` hoặc tờ khai thông quan.
+  - Đồng bộ mã đơn hàng tham chiếu `ORD-2026-TT-K16-174` (hoặc `ORD-2026-TT-K16-100` tùy cấu hình lô), mã định danh `inut_x_y`, và quy tắc kiểm tra điện áp nguồn DC bằng `01` đồng hồ `VOM` hiệu chuẩn duy nhất.
+  - Cập nhật chuẩn hóa module 4G LTE sang **`SIMCom A7680C`** (`SIMCom Wireless Solutions` / `SIMCom VN`, số lô `SC-78422`) thay thế Quectel theo kiến trúc module phần cứng iNut/VNMAP.
+  - Chuẩn hóa tên đơn vị gia công SMT bo mạch truyền thanh sang **`Công ty ZenoPCB`** (thay thế lỗi chính tả `zenobcb`).
+  - Chuẩn hóa nhà cung cấp cụm camera/webcam/scanner quét tài liệu sang **`Shenzhen Hengfeng Information Technology Co., Ltd.`** (thay thế ScanMaster).
+- **KSP Document ID / Storage:** `id = 356` (bản gốc cập nhật `doc_id = e381eb3ca56642f2bb66bc3bbb21b983`) & `id = 409` (`doc_id = 63219b8921e1419b93325e2dc845ba7f`)
+- **Link xem trước trực tuyến & tải file Word (`ksp-pdfsign`):**
+  - Trang xem trực tuyến A4 trên KSP: https://ksp-pdf-signer.p2p.inut.io.vn/s/bo-06-ho-so-nha-may-vnmap-ttp-v3-I7RhMA
+  - Link bản lưu trữ mới (`Doc #409`): https://ksp-pdf-signer.p2p.inut.io.vn/s/bo-06-ho-so-nha-may-vnmap-ttp-v3-simcom-bedf44ae
+  - Xem toàn màn hình HTML A4: https://ksp-pdf-signer.p2p.inut.io.vn/api/share/bo-06-ho-so-nha-may-vnmap-ttp-v3-I7RhMA/view
+  - Xem / in bản PDF kết xuất từ Word: https://ksp-pdf-signer.p2p.inut.io.vn/api/share/bo-06-ho-so-nha-may-vnmap-ttp-v3-I7RhMA/view?format=pdf
+  - Tải file gốc `.docx`: https://ksp-pdf-signer.p2p.inut.io.vn/api/share/bo-06-ho-so-nha-may-vnmap-ttp-v3-I7RhMA/download
 ### 2.3. Thư mục Tài liệu Tham chiếu Gốc (`refs/`)
 - [`refs/Brochure_VNMAP_AI_ONE_Tan_Thanh_Phuong.pdf`](./refs/Brochure_VNMAP_AI_ONE_Tan_Thanh_Phuong.pdf): Brochure giới thiệu giải pháp Kiosk AI Hành chính công `VNMAP AI ONE`.
 - [`refs/ISO_9001_2015_QUACERT_HT4620_HetHan_03-07-2026.jpeg`](./refs/ISO_9001_2015_QUACERT_HT4620_HetHan_03-07-2026.jpeg): Ảnh chụp Giấy chứng nhận `TCVN ISO 9001:2015` số `HT 4620.23.17` của Tân Thanh Phương (cơ sở để chuẩn bị hồ sơ đánh giá tái chứng nhận / giám sát nhà máy).
