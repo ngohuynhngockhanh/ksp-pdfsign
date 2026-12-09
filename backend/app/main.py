@@ -746,6 +746,7 @@ async def _relay_telegram_upload(
     user: CurrentUser,
     settings: Settings,
     db: Session,
+    supports_streaming: bool = True,
 ):
     ip = request.client.host if request.client else ""
     _check_telegram_rate_limit(f"{user.username}:{ip}")
@@ -754,10 +755,12 @@ async def _relay_telegram_upload(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Telegram chưa được cấu hình trên máy chủ")
 
     raw = await file.read()
-    if not raw or len(raw) > max_bytes:
+    if not raw:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Tệp tải lên đang rỗng")
+    if len(raw) > max_bytes:
         raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Tệp rỗng hoặc vượt quá giới hạn {max_bytes // (1024 * 1024)} MiB",
+            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            f"Tệp vượt quá giới hạn {max_bytes // (1024 * 1024)} MiB",
         )
 
     raw_chat = (chat_id or "").strip()
@@ -769,7 +772,8 @@ async def _relay_telegram_upload(
     if not valid_chats:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Telegram chat_id không hợp lệ")
 
-    filename = (file.filename or ("image.png" if kind == "photo" else "document.bin")).strip()
+    default_name = "image.png" if kind == "photo" else ("clip.mp4" if kind == "video" else "document.bin")
+    filename = (file.filename or default_name).strip()
     mime_type = (file.content_type or "").strip()
     client = telegram.TelegramClient(settings)
     delivered = 0
@@ -785,6 +789,17 @@ async def _relay_telegram_upload(
                         caption=caption,
                         mime_type=mime_type,
                         parse_mode=parse_mode,
+                        speak_tts=speak_tts,
+                    )
+                elif kind == "video":
+                    client.send_video(
+                        cid,
+                        raw,
+                        filename=filename,
+                        caption=caption,
+                        mime_type=mime_type,
+                        parse_mode=parse_mode,
+                        supports_streaming=supports_streaming,
                         speak_tts=speak_tts,
                     )
                 else:
@@ -861,6 +876,36 @@ async def telegram_send_document(
         caption=caption,
         chat_id=chat_id,
         parse_mode=parse_mode,
+        speak_tts=speak_tts,
+        max_bytes=20 * 1024 * 1024,
+        request=request,
+        user=user,
+        settings=settings,
+        db=db,
+    )
+
+
+@app.post("/api/telegram/send-video")
+async def telegram_send_video(
+    request: Request,
+    file: UploadFile = File(...),
+    caption: str = Form(""),
+    chat_id: str | None = Form(None),
+    parse_mode: str = Form("HTML"),
+    supports_streaming: bool = Form(True),
+    speak_tts: bool = Form(False),
+    user: CurrentUser = Depends(require_telegram_send_access),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_session),
+):
+    """Gửi video phát trực tiếp (<= 20 MiB) qua Telegram Admin chat hoặc chat_id chỉ định."""
+    return await _relay_telegram_upload(
+        kind="video",
+        file=file,
+        caption=caption,
+        chat_id=chat_id,
+        parse_mode=parse_mode,
+        supports_streaming=supports_streaming,
         speak_tts=speak_tts,
         max_bytes=20 * 1024 * 1024,
         request=request,

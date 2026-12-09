@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import httpx
 from fastapi.testclient import TestClient
 
 from app import main as main_mod
@@ -105,6 +106,7 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
     tg_sent: list[tuple] = []
     tg_photos: list[tuple] = []
     tg_docs: list[tuple] = []
+    tg_videos: list[tuple] = []
 
     class FakeTGClient:
         def __init__(self, settings):
@@ -121,6 +123,23 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
         def send_document(self, chat_id, content, filename, caption="", *, mime_type="", parse_mode="", speak_tts=True):
             tg_docs.append((chat_id, len(content), filename, caption, mime_type, parse_mode, speak_tts))
             return {"message_id": 44}
+
+        def send_video(
+            self,
+            chat_id,
+            content,
+            filename="clip.mp4",
+            caption="",
+            *,
+            mime_type="",
+            parse_mode="",
+            supports_streaming=True,
+            speak_tts=False,
+        ):
+            tg_videos.append(
+                (chat_id, len(content), filename, caption, mime_type, parse_mode, supports_streaming, speak_tts)
+            )
+            return {"message_id": 45}
 
         def close(self):
             pass
@@ -168,7 +187,60 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
     assert r_doc.status_code == 200, r_doc.text
     assert tg_docs[-1][:3] == ("123456789", len(xlsx_bytes), "fees.xlsx")
 
-    # Mail-only scoped key MUST be rejected on /api/telegram/send, send-photo, send-document (401)
+    # Video relay succeeds via telegram:send key (inline streaming default, speak_tts=false default)
+    mp4_stub = b"\x00\x00\x00\x20ftypisom" + b"\x00" * 32
+    assert anon.post(
+        "/api/telegram/send-video",
+        files={"file": ("clip.mp4", mp4_stub, "video/mp4")},
+    ).status_code == 401
+
+    r_vid = anon.post(
+        "/api/telegram/send-video",
+        headers={"X-API-Key": raw_key},
+        files={"file": ("ep_001.mp4", mp4_stub, "video/mp4")},
+        data={"caption": "<b>Clip 12s</b>"},
+    )
+    assert r_vid.status_code == 200, r_vid.text
+    assert tg_videos[-1] == (
+        "123456789",
+        len(mp4_stub),
+        "ep_001.mp4",
+        "<b>Clip 12s</b>",
+        "video/mp4",
+        "HTML",
+        True,
+        False,
+    )
+
+    # Explicit supports_streaming=false and chat_id override
+    r_vid2 = anon.post(
+        "/api/telegram/send-video",
+        headers={"Authorization": f"Bearer {raw_key}"},
+        files={"file": ("ep_002.mp4", mp4_stub, "video/mp4")},
+        data={"caption": "Clip 2", "chat_id": "-100999888", "supports_streaming": "false"},
+    )
+    assert r_vid2.status_code == 200, r_vid2.text
+    assert tg_videos[-1][0] == "-100999888"
+    assert tg_videos[-1][6] is False
+    assert tg_videos[-1][7] is False
+
+    # Empty video rejected with 400; > 20 MiB video rejected with 413
+    r_empty_vid = anon.post(
+        "/api/telegram/send-video",
+        headers={"X-API-Key": raw_key},
+        files={"file": ("empty.mp4", b"", "video/mp4")},
+    )
+    assert r_empty_vid.status_code == 400
+
+    oversized_stub = b"\x00" * (20 * 1024 * 1024 + 1)
+    r_big_vid = anon.post(
+        "/api/telegram/send-video",
+        headers={"X-API-Key": raw_key},
+        files={"file": ("huge.mp4", oversized_stub, "video/mp4")},
+    )
+    assert r_big_vid.status_code == 413
+
+    # Mail-only scoped key MUST be rejected on /api/telegram/send, send-photo, send-document, send-video (401)
     r_mail_only = client.post(
         "/api/service-keys",
         json={"name": "mail-only-app", "scopes": ["mail:send"]},
@@ -189,6 +261,11 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
         "/api/telegram/send-document",
         headers={"Authorization": f"Bearer {mail_only_key}"},
         files={"file": ("fees.pdf", pdf_bytes, "application/pdf")},
+    ).status_code == 401
+    assert anon.post(
+        "/api/telegram/send-video",
+        headers={"Authorization": f"Bearer {mail_only_key}"},
+        files={"file": ("clip.mp4", mp4_stub, "video/mp4")},
     ).status_code == 401
     assert anon.post(
         "/api/mail/send",
@@ -223,8 +300,49 @@ def test_service_key_crud_scopes_and_revocation(client, monkeypatch):
         assert "telegram_send" in actions
         assert "telegram_send_photo" in actions
         assert "telegram_send_document" in actions
+        assert "telegram_send_video" in actions
     finally:
         gen.close()
+
+
+def test_telegram_client_send_video_multipart_and_streaming():
+    captured: list[tuple[str, bytes]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        captured.append((str(req.url), req.read()))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 77}})
+
+    stub_bot_tok = ":".join(["123456789", "test_stub_" + "x" * 24])
+    s = get_settings().model_copy(
+        update={
+            "telegram_enabled": True,
+            "telegram_bot_token": stub_bot_tok,
+            "telegram_bot_username": "ksp_test_bot",
+            "telegram_api_base_url": "http://127.0.0.1",
+        }
+    )
+    client = telegram.TelegramClient(s, transport=httpx.MockTransport(handler))
+    try:
+        res = client.send_video(
+            "123456789",
+            b"\x00\x00\x00\x20ftypisomdemo",
+            filename="clip12s.mp4",
+            caption="<b>Demo</b>",
+            parse_mode="HTML",
+            supports_streaming=True,
+            speak_tts=False,
+        )
+    finally:
+        client.close()
+
+    assert res == {"message_id": 77}
+    assert len(captured) == 1
+    url, body = captured[0]
+    assert url.endswith("/sendVideo")
+    assert b'name="video"; filename="clip12s.mp4"' in body
+    assert b"Content-Type: video/mp4" in body
+    assert b'name="supports_streaming"\r\n\r\ntrue' in body
+    assert b'name="parse_mode"\r\n\r\nHTML' in body
 
 
 def test_mail_send_rejects_invalid_base64_and_too_many_attachments(client, monkeypatch):

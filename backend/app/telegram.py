@@ -141,6 +141,7 @@ class TelegramClient:
         speak_tts: bool,
         max_bytes: int,
         err_label: str,
+        extra_data: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         chat = str(chat_id or "").strip()
         if not _CHAT_ID_RE.fullmatch(chat):
@@ -148,7 +149,11 @@ class TelegramClient:
         raw = bytes(content or b"")
         if not raw or len(raw) > max_bytes:
             raise TelegramError(f"{err_label} Telegram khong hop le")
-        default_name = "image.png" if field_name == "photo" else "document.bin"
+        default_name = (
+            "image.png"
+            if field_name == "photo"
+            else ("clip.mp4" if field_name == "video" else "document.bin")
+        )
         name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(filename or default_name))[:120] or default_name
         ct = mime_type.strip()
         if not ct:
@@ -160,12 +165,16 @@ class TelegramClient:
                 ct = "image/jpeg"
             elif len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
                 ct = "image/webp"
+            elif len(raw) >= 12 and raw[4:8] == b"ftyp":
+                ct = "video/mp4"
             else:
                 ct = mimetypes.guess_type(name)[0] or "application/octet-stream"
 
         data: dict[str, str] = {"chat_id": chat, "caption": str(caption or "")[:1024]}
         if parse_mode:
             data["parse_mode"] = parse_mode
+        if extra_data:
+            data.update(extra_data)
 
         url = f"{self._base}/bot{self._token}/{method}"
         try:
@@ -245,6 +254,34 @@ class TelegramClient:
             speak_tts=speak_tts,
             max_bytes=10 * 1024 * 1024,
             err_label="Hinh anh",
+        )
+
+    def send_video(
+        self,
+        chat_id: str,
+        content: bytes,
+        filename: str = "clip.mp4",
+        caption: str = "",
+        *,
+        mime_type: str = "",
+        parse_mode: str = "",
+        supports_streaming: bool = True,
+        speak_tts: bool = False,
+    ) -> dict[str, Any]:
+        """Send a video (<= 20 MiB) to Telegram with inline streaming."""
+        return self._send_media(
+            method="sendVideo",
+            field_name="video",
+            chat_id=chat_id,
+            content=content,
+            filename=filename,
+            caption=caption,
+            mime_type=mime_type or "video/mp4",
+            parse_mode=parse_mode,
+            speak_tts=speak_tts,
+            max_bytes=20 * 1024 * 1024,
+            err_label="Video",
+            extra_data={"supports_streaming": "true" if supports_streaming else "false"},
         )
     def get_updates(self, offset: int | None, timeout: int) -> list[dict[str, Any]]:
         payload: dict[str, Any] = {"timeout": max(1, min(int(timeout), 50)), "allowed_updates": ["message"]}
