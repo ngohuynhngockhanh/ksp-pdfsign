@@ -2515,10 +2515,19 @@ def ihoadon_drafts(
 
 def _vat_value(name: str) -> str:
     low = (name or "").strip().lower()
+    if "không kê khai" in low or "khong ke khai" in low or low in ("kkknt", "-2"):
+        return "-2"
     if "không chịu" in low or "khong chiu" in low or low in ("kct", "-1"):
         return "-1"
+    m_ratio = re.match(r"(\d+(?:[.,]\d+)?)\s*%?\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*%", low)
+    if m_ratio:
+        val = float(m_ratio.group(1).replace(",", ".")) * float(m_ratio.group(2).replace(",", ".")) / 100.0
+        return f"{val:g}"
     m = re.match(r"(\d+(?:[.,]\d+)?)", low)
-    return m.group(1).replace(",", ".") if m else "0"
+    if not m:
+        return "0"
+    norm = m.group(1).replace(",", ".")
+    return norm[:-2] if norm.endswith(".0") else norm
 
 
 def _build_ihoadon_draft(body: IhoadonDraftIn, db: Session) -> tuple[dict, list[str]]:
@@ -2539,22 +2548,35 @@ def _build_ihoadon_draft(body: IhoadonDraftIn, db: Session) -> tuple[dict, list[
         code = item_codes.get(row.item_id, "")
         if code:
             stock_by_code[code] = stock_by_code.get(code, 0.0) + row.ton
-    amount = total_vat = 0.0
     for pos, ln in enumerate(lines, 1):
         base = ln.thanh_tien or (ln.so_luong * ln.don_gia)
-        vat_amount = ln.tien_thue if ln.tien_thue is not None else 0
-        amount += base
-        total_vat += vat_amount
+        vat_code = _vat_value(ln.vat_name)
+        if vat_code in ("-1", "-2"):
+            vat_amount: float | None = None
+            after_vat = round(base)
+        elif vat_code == "0":
+            vat_amount = 0
+            after_vat = round(base)
+        elif ln.tien_thue is not None:
+            vat_amount = round(ln.tien_thue)
+            after_vat = round(base) + vat_amount
+        else:
+            try:
+                rate_val = float(vat_code)
+            except ValueError:
+                rate_val = 0.0
+            vat_amount = round(base * rate_val / 100.0)
+            after_vat = round(base) + vat_amount
         products.append({
             "product_code": ln.ma_hang or None,
             "product_name": ln.ten.strip(),
             "unit_name": ln.dvt.strip(),
             "quantity": ln.so_luong,
             "price": ln.don_gia,
-            "vat": _vat_value(ln.vat_name),
-            "amount": base,
+            "vat": vat_code,
+            "amount": round(base),
             "amount_vat": vat_amount,
-            "amount_after_vat": base + vat_amount,
+            "amount_after_vat": after_vat,
             "view_order": pos,
             "is_promotion": False,
             "is_promotion_new": False,
@@ -2570,7 +2592,7 @@ def _build_ihoadon_draft(body: IhoadonDraftIn, db: Session) -> tuple[dict, list[
                     f"{ln.ma_hang}: cần {ln.so_luong:g}, tồn {stock_by_code[ln.ma_hang]:g}"
                 )
     other_id = f"ksp-{_uuid.uuid4().hex}"
-    invoice = {
+    invoice = ihoadon.populate_vat_summary({
         "other_id": other_id,
         "customer_object_code": "DOANH_NGHIEP" if body.buyer_tax_code.strip() else "CA_NHAN",
         "customer_name": body.customer_name.strip(),
@@ -2582,13 +2604,9 @@ def _build_ihoadon_draft(body: IhoadonDraftIn, db: Session) -> tuple[dict, list[
         "payment_method_view_name": body.payment_method_name.strip() or "TM/CK",
         "note": body.note.strip(),
         "currency_code": "VND",
-        "amount": round(amount),
-        "total_amount_vat": round(total_vat),
-        "amount_after_vat": round(amount + total_vat),
-        "total_payment": round(amount + total_vat),
-        "total_payment_in_word": money.so_tien_bang_chu(round(amount + total_vat)),
         "invoice_products": products,
-    }
+    })
+    invoice["total_payment_in_word"] = money.so_tien_bang_chu(round(invoice["total_payment"]))
     return invoice, stock_warnings
 
 
@@ -2740,6 +2758,27 @@ def ihoadon_create_draft(
     if isinstance(result, dict):
         result["stock_warnings"] = stock_warnings
     _audit(db, user, "ihoadon_create_draft", body.customer_name, f"{other_id}; cảnh báo kho={len(stock_warnings)}")
+    return result
+
+
+@router.put("/ihoadon/drafts/{invoice_id}")
+def ihoadon_update_draft(
+    invoice_id: str,
+    body: IhoadonDraftIn,
+    user: CurrentUser = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_session),
+):
+    invoice, stock_warnings = _build_ihoadon_draft(body, db)
+    try:
+        with _ihoadon_client(settings) as client:
+            result = client.update_draft(invoice_id, invoice)
+    except ihoadon.IhoadonError as e:
+        status_code = status.HTTP_409_CONFLICT if "GHI_TAM" in str(e) else status.HTTP_502_BAD_GATEWAY
+        raise HTTPException(status_code, f"iHOADON: {e}")
+    if isinstance(result, dict):
+        result["stock_warnings"] = stock_warnings
+    _audit(db, user, "ihoadon_update_draft", body.customer_name, f"{invoice_id}; cảnh báo kho={len(stock_warnings)}")
     return result
 
 

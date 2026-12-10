@@ -213,3 +213,110 @@ def test_sync_ihoadon_draft_to_crm_is_idempotent_and_preserves_share(client, mon
     shared = client.get(first.json()["share_url"].split("/s/")[-1].join(["/api/share/", "/download"]))
     assert shared.status_code == 200
     assert "234/48 Lê Đức Thọ" in _text(shared.content)
+
+
+def test_create_and_update_ihoadon_draft_populates_vat_buckets(client, monkeypatch):
+    login = client.post(
+        "/api/login", json={"username": "admin", "password": "NhapHang123@"}
+    )
+    assert login.status_code == 200
+
+    created_payloads = []
+    updated_payloads = []
+
+    class FakeIhoadon:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def create_draft(self, invoice):
+            created_payloads.append(invoice)
+            return {
+                "id": "draft-multi-1",
+                "status": "GHI_TAM",
+                "template_code": "1",
+                "invoice_series": "C26TPK",
+                "web_url": "https://example.test/system/vat-invoice",
+            }
+
+        def update_draft(self, invoice_id, invoice):
+            if invoice_id == "issued-1":
+                from app import ihoadon as ihd_mod
+                raise ihd_mod.IhoadonError("Chỉ được cập nhật hóa đơn đang ở trạng thái GHI_TAM")
+            updated_payloads.append((invoice_id, invoice))
+            return {
+                "id": invoice_id,
+                "status": "GHI_TAM",
+                "template_code": "1",
+                "invoice_series": "C26TPK",
+                "web_url": "https://example.test/system/vat-invoice",
+            }
+
+    from app import inv_api
+    monkeypatch.setattr(inv_api, "_ihoadon_client", lambda _settings: FakeIhoadon())
+
+    # 1. Create multi-VAT draft (10% + 8%, with tien_thue omitted on line 2 to verify auto-calc)
+    res = client.post(
+        "/api/inv/ihoadon/drafts",
+        json={
+            "customer_name": "CÔNG TY TÂN THANH PHƯƠNG",
+            "buyer_tax_code": "2800817718",
+            "buyer_address": "Thanh Hóa",
+            "lines": [
+                {"ten": "Ăng ten 4G", "dvt": "Cái", "so_luong": 350, "don_gia": 57000, "thanh_tien": 19950000, "vat_name": "10%", "tien_thue": 1995000},
+                {"ten": "USB 4G", "dvt": "Cái", "so_luong": 350, "don_gia": 198200, "thanh_tien": 69370000, "vat_name": "8%"},
+            ],
+        },
+    )
+    assert res.status_code == 200, res.text
+    sent = created_payloads[0]
+    assert sent["amount"] == 89320000
+    assert sent["total_amount_product_vat10"] == 19950000
+    assert sent["amount_vat10"] == 1995000
+    assert sent["amount_after_vat10"] == 21945000
+    assert sent["total_amount_product_vat8"] == 69370000
+    assert sent["amount_vat8"] == 5549600
+    assert sent["amount_after_vat8"] == 74919600
+    assert sent["amount_vat5"] is None
+    assert sent["amount_vat_other"] is None
+    assert sent["total_amount_vat"] == 7544600
+    assert sent["total_payment"] == 96864600
+    assert sent["vat"] is None
+
+    # 2. Update GHI_TAM draft
+    upd = client.put(
+        "/api/inv/ihoadon/drafts/draft-multi-1",
+        json={
+            "customer_name": "CÔNG TY TÂN THANH PHƯƠNG",
+            "buyer_tax_code": "2800817718",
+            "buyer_address": "Thanh Hóa",
+            "lines": [
+                {"ten": "Phần mềm", "dvt": "Gói", "so_luong": 1, "don_gia": 1000000, "thanh_tien": 1000000, "vat_name": "Không chịu thuế"},
+                {"ten": "Hàng giảm thuế", "dvt": "Cái", "so_luong": 1, "don_gia": 1000000, "thanh_tien": 1000000, "vat_name": "10%x70%"},
+            ],
+        },
+    )
+    assert upd.status_code == 200, upd.text
+    upd_id, upd_sent = updated_payloads[0]
+    assert upd_id == "draft-multi-1"
+    assert upd_sent["total_amount_product_vatx"] == 1000000
+    assert upd_sent["amount_vatx"] is None
+    assert upd_sent["total_amount_product_vat_other"] == 1000000
+    assert upd_sent["amount_vat_other"] == 70000
+    assert upd_sent["amount_vat8"] is None
+    assert upd_sent["amount_vat10"] is None
+    assert upd_sent["total_payment"] == 2070000
+
+    # 3. Updating non-GHI_TAM invoice returns 409
+    bad = client.put(
+        "/api/inv/ihoadon/drafts/issued-1",
+        json={
+            "customer_name": "CÔNG TY TÂN THANH PHƯƠNG",
+            "buyer_tax_code": "2800817718",
+            "buyer_address": "Thanh Hóa",
+            "lines": [{"ten": "SP", "dvt": "Cái", "so_luong": 1, "don_gia": 100000, "vat_name": "8%"}],
+        },
+    )
+    assert bad.status_code == 409

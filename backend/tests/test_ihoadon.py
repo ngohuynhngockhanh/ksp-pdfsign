@@ -24,8 +24,10 @@ class FakeResponse:
 
 
 class FakeHTTP:
-    def __init__(self):
+    def __init__(self, existing_status: str = "GHI_TAM"):
         self.posted = []
+        self.put_calls = []
+        self.existing_status = existing_status
 
     def close(self):
         pass
@@ -38,6 +40,12 @@ class FakeHTTP:
             return FakeResponse({"invoice": {"id": "draft-1", "status": "GHI_TAM"}})
         raise AssertionError(url)
 
+    def put(self, url, json=None, headers=None):
+        self.put_calls.append((url, json))
+        if url.endswith("/api/new/invoices/draft-1"):
+            return FakeResponse({"invoice": {"id": "draft-1", "status": "GHI_TAM"}})
+        raise AssertionError(url)
+
     def get(self, url, params=None, headers=None):
         params = dict(params or [])
         if url.endswith("/api/templates"):
@@ -45,6 +53,15 @@ class FakeHTTP:
                 "id": "tpl-1", "template_code": "1", "invoice_series": "C26TPK",
                 "status": "HOAT_DONG", "is_decree_new": True,
             }]})
+        if url.endswith("/api/invoices/draft-1"):
+            return FakeResponse({"invoice": {
+                "id": "draft-1",
+                "status": self.existing_status,
+                "template_id": "tpl-1",
+                "template_code": "1",
+                "invoice_series": "C26TPK",
+                "adjustment_type": "1",
+            }})
         if url.endswith("/api/invoices"):
             status = params.get("filter_groups[0][filters][0][value]", "")
             totals = {"": 238, "GHI_TAM": 3, "DA_XUAT": 22, "GIU_SO": 0}
@@ -76,3 +93,88 @@ def test_create_draft_uses_current_template():
     }
     assert fake.posted[-1][0].endswith("/api/new/invoices")
     assert "other_id" not in fake.posted[-1][1]["invoice"]
+
+
+def test_populate_vat_summary_multi_rate_and_all_buckets():
+    summary = ihoadon.populate_vat_summary({
+        "invoice_products": [
+            {"product_name": "Anten 4G", "quantity": 350, "price": 57000, "vat": "10", "amount": 19950000, "amount_vat": 1995000},
+            {"product_name": "USB 4G", "quantity": 350, "price": 198200, "vat": "8", "amount": 69370000, "amount_vat": 5549600},
+            {"product_name": "Data Logger", "quantity": 20, "price": 2850000, "vat": "8", "amount": 57000000, "amount_vat": 4560000},
+            {"product_name": "Giao Lo", "quantity": 1, "price": 3333472, "vat": "8", "amount": 3333472, "amount_vat": 266678},
+        ]
+    })
+    assert summary["amount"] == 149653472
+    assert summary["total_amount_vat"] == 12371278
+    assert summary["total_payment"] == 162024750
+    assert summary["vat"] is None
+    assert summary["total_amount_product_vat10"] == 19950000
+    assert summary["amount_vat10"] == 1995000
+    assert summary["amount_after_vat10"] == 21945000
+    assert summary["total_amount_product_vat8"] == 129703472
+    assert summary["amount_vat8"] == 10376278
+    assert summary["amount_after_vat8"] == 140079750
+    assert summary["amount_vat5"] is None
+    assert summary["amount_vat_other"] is None
+    assert summary["amount_vatx"] is None
+
+    # Test 5%, 0%, KCT (-1), KKKNT (-2), and Other (7%) + auto-calc when amount_vat omitted
+    mixed = ihoadon.populate_vat_summary({
+        "amount_vat10": 999999,  # stale value must be cleared
+        "invoice_products": [
+            {"product_name": "Vat 5", "amount": 1000000, "vat": "5"},
+            {"product_name": "Vat 0", "amount": 500000, "vat": "0"},
+            {"product_name": "Phan mem", "amount": 2000000, "vat": "-1"},
+            {"product_name": "Khong ke khai", "amount": 300000, "vat": "-2"},
+            {"product_name": "Thue khac 7%", "amount": 1000000, "vat": "7"},
+        ],
+    })
+    assert mixed["amount_vat10"] is None
+    assert mixed["total_amount_product_vat5"] == 1000000
+    assert mixed["amount_vat5"] == 50000
+    assert mixed["amount_after_vat5"] == 1050000
+    assert mixed["total_amount_product_vat0"] == 500000
+    assert mixed["amount_vat0"] == 0
+    assert mixed["total_amount_product_vatx"] == 2000000
+    assert mixed["amount_vatx"] is None
+    assert mixed["amount_after_vatx"] == 2000000
+    assert mixed["total_amount_product_vat_kkknt"] == 300000
+    assert mixed["amount_vat_kkknt"] is None
+    assert mixed["total_amount_product_vat_other"] == 1000000
+    assert mixed["amount_vat_other"] == 70000
+    assert mixed["amount_after_vat_other"] == 1070000
+    assert mixed["amount"] == 4800000
+    assert mixed["total_amount_vat"] == 120000
+    assert mixed["total_payment"] == 4920000
+
+
+def test_update_draft_populates_vat_and_rejects_issued():
+    client = ihoadon.Client(_settings())
+    client._http.close()
+    fake = FakeHTTP(existing_status="GHI_TAM")
+    client._http = fake
+    res = client.update_draft("draft-1", {
+        "invoice_products": [
+            {"product_name": "SP A", "quantity": 2, "price": 500000, "vat": "8", "amount": 1000000},
+        ],
+    })
+    assert res["id"] == "draft-1"
+    assert res["status"] == "GHI_TAM"
+    assert fake.put_calls[-1][0].endswith("/api/new/invoices/draft-1")
+    sent = fake.put_calls[-1][1]["invoice"]
+    assert sent["vat"] == "8"
+    assert sent["total_amount_product_vat8"] == 1000000
+    assert sent["amount_vat8"] == 80000
+    assert sent["amount_after_vat8"] == 1080000
+    assert sent["total_payment"] == 1080000
+
+    # Must refuse to touch DA_XUAT invoices
+    client_issued = ihoadon.Client(_settings())
+    client_issued._http.close()
+    client_issued._http = FakeHTTP(existing_status="DA_XUAT")
+    try:
+        client_issued.update_draft("draft-1", {"invoice_products": []})
+    except ihoadon.IhoadonError as exc:
+        assert "GHI_TAM" in str(exc)
+    else:
+        raise AssertionError("Expected IhoadonError when updating DA_XUAT invoice")

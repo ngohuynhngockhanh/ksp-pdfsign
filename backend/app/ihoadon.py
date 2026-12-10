@@ -15,6 +15,125 @@ class IhoadonError(RuntimeError):
     pass
 
 
+_VAT_BUCKET_KEYS = (
+    ("0", "total_amount_product_vat0", "amount_vat0", "amount_after_vat0"),
+    ("5", "total_amount_product_vat5", "amount_vat5", "amount_after_vat5"),
+    ("8", "total_amount_product_vat8", "amount_vat8", "amount_after_vat8"),
+    ("10", "total_amount_product_vat10", "amount_vat10", "amount_after_vat10"),
+    ("-1", "total_amount_product_vatx", "amount_vatx", "amount_after_vatx"),
+    ("-2", "total_amount_product_vat_kkknt", "amount_vat_kkknt", "amount_after_vat_kkknt"),
+    ("other", "total_amount_product_vat_other", "amount_vat_other", "amount_after_vat_other"),
+)
+
+
+def _normalize_vat_code(raw: Any) -> str:
+    if raw is None:
+        return "0"
+    s = str(raw).strip()
+    if not s:
+        return "0"
+    if s.endswith(".0"):
+        s = s[:-2]
+    return s
+
+
+def populate_vat_summary(invoice: dict[str, Any]) -> dict[str, Any]:
+    """Tổng hợp đủ các trường thuế GTGT theo từng nhóm thuế suất cho iHOADON API.
+
+    API /new/invoices của iHOADON không tự cộng lại các trường amount_vat5, amount_vat8,
+    amount_vat10, amount_vat_other, total_amount_product_vat* từ invoice_products;
+    nếu để trống thì form xem/sửa GHI_TAM trên web iHOADON hiển thị trống tiền thuế từng mức.
+    """
+    out = dict(invoice)
+    raw_products = out.get("invoice_products")
+    if not isinstance(raw_products, list) or not raw_products:
+        return out
+
+    # Xóa sạch bucket cũ để tránh sót số liệu khi cập nhật (PUT) hóa đơn nháp đổi thuế suất
+    for _code, prod_key, vat_key, after_key in _VAT_BUCKET_KEYS:
+        out[prod_key] = None
+        out[vat_key] = None
+        out[after_key] = None
+
+    normalized_products: list[dict[str, Any]] = []
+    buckets: dict[str, list[float]] = {}
+    distinct_rates: set[str] = set()
+
+    for raw_p in raw_products:
+        p = dict(raw_p)
+        base_raw = p.get("amount")
+        if base_raw is None:
+            base_raw = float(p.get("quantity") or 0) * float(p.get("price") or 0)
+        base = float(base_raw or 0)
+        vat_code = _normalize_vat_code(p.get("vat"))
+        p["vat"] = vat_code
+        distinct_rates.add(vat_code)
+
+        if vat_code in ("-1", "-2"):
+            p_vat = 0.0
+            p["amount"] = round(base)
+            p["amount_vat"] = None
+            p["amount_after_vat"] = round(base)
+            bucket_code = vat_code
+        elif vat_code == "0":
+            p_vat = 0.0
+            p["amount"] = round(base)
+            p["amount_vat"] = 0
+            p["amount_after_vat"] = round(base)
+            bucket_code = "0"
+        else:
+            if p.get("amount_vat") is not None:
+                p_vat = float(p["amount_vat"])
+            else:
+                try:
+                    rate_val = float(vat_code)
+                except ValueError:
+                    rate_val = 0.0
+                p_vat = round(base * rate_val / 100.0)
+            p["amount"] = round(base)
+            p["amount_vat"] = round(p_vat)
+            p["amount_after_vat"] = round(base + p_vat)
+            bucket_code = vat_code if vat_code in ("5", "8", "10") else "other"
+
+        acc = buckets.setdefault(bucket_code, [0.0, 0.0])
+        acc[0] += base
+        acc[1] += p_vat
+        normalized_products.append(p)
+
+    bucket_map = {code: (pk, vk, ak) for code, pk, vk, ak in _VAT_BUCKET_KEYS}
+    grand_pre = 0
+    grand_vat = 0
+    for code, (b_pre, b_vat) in buckets.items():
+        prod_key, vat_key, after_key = bucket_map[code]
+        pre_i = round(b_pre)
+        grand_pre += pre_i
+        if code in ("-1", "-2"):
+            out[prod_key] = pre_i
+            out[vat_key] = None
+            out[after_key] = pre_i
+        elif code == "0":
+            out[prod_key] = pre_i
+            out[vat_key] = 0
+            out[after_key] = pre_i
+        else:
+            vat_i = round(b_vat)
+            grand_vat += vat_i
+            out[prod_key] = pre_i
+            out[vat_key] = vat_i
+            out[after_key] = pre_i + vat_i
+
+    out["invoice_products"] = normalized_products
+    out["amount"] = grand_pre
+    out["total_amount_vat"] = grand_vat
+    out["amount_after_vat"] = grand_pre + grand_vat
+    out["total_payment"] = grand_pre + grand_vat
+    out["vat"] = next(iter(distinct_rates)) if len(distinct_rates) == 1 else None
+    out.setdefault("money_decimal_format", False)
+    out.setdefault("is_multiple_rate", False)
+    out.setdefault("display_vat_symbol", False)
+    return out
+
+
 class Client:
     def __init__(self, settings):
         self.base_url = settings.ihoadon_base_url.rstrip("/")
@@ -80,6 +199,11 @@ class Client:
     def post(self, path: str, body: dict) -> Any:
         return self._response(
             self._http.post(f"{self.base_url}/api{path}", json=body, headers=self._headers())
+        )
+
+    def put(self, path: str, body: dict) -> Any:
+        return self._response(
+            self._http.put(f"{self.base_url}/api{path}", json=body, headers=self._headers())
         )
 
     @staticmethod
@@ -188,6 +312,7 @@ class Client:
 
     def create_draft(self, invoice: dict) -> dict:
         template = self.active_template()
+        invoice = populate_vat_summary(invoice)
         invoice = {
             **invoice,
             "template_id": template.get("id"),
@@ -211,6 +336,38 @@ class Client:
             "status": created.get("status") or "GHI_TAM",
             "template_code": template.get("template_code"),
             "invoice_series": template.get("invoice_series"),
+            "web_url": f"{self.base_url}/system/vat-invoice",
+        }
+
+    def update_draft(self, invoice_id: str, invoice: dict) -> dict:
+        """Cập nhật hóa đơn đang ở trạng thái GHI_TAM (không bao giờ sửa HĐ đã cấp số/ký)."""
+        existing = self.invoice_detail(invoice_id)
+        if str(existing.get("status") or "") != "GHI_TAM":
+            raise IhoadonError("Chỉ được cập nhật hóa đơn đang ở trạng thái GHI_TAM")
+        template = self.active_template()
+        invoice = populate_vat_summary(invoice)
+        invoice = {
+            **invoice,
+            "template_id": existing.get("template_id") or template.get("id"),
+            "template_code": existing.get("template_code") or template.get("template_code"),
+            "invoice_series": existing.get("invoice_series") or template.get("invoice_series"),
+            "adjustment_type": existing.get("adjustment_type") or "1",
+        }
+        endpoint = f"/new/invoices/{invoice_id}" if template.get("is_decree_new") else f"/invoices/{invoice_id}"
+        payload = {
+            key: value for key, value in invoice.items()
+            if key not in {"other_id", "is_decree_new"}
+        }
+        data = self.put(endpoint, {"invoice": payload})
+        updated = data.get("invoice") if isinstance(data, dict) and data.get("invoice") else data
+        if not isinstance(updated, dict):
+            updated = {}
+        return {
+            "id": updated.get("id") or invoice_id,
+            "other_id": updated.get("other_id") or invoice.get("other_id"),
+            "status": updated.get("status") or "GHI_TAM",
+            "template_code": invoice.get("template_code"),
+            "invoice_series": invoice.get("invoice_series"),
             "web_url": f"{self.base_url}/system/vat-invoice",
         }
 

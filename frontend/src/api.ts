@@ -3604,6 +3604,12 @@ export const api = {
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
     );
   },
+  async ihoadonUpdateDraft(invoiceId: string, body: IhoadonDraftCreate) {
+    return req<{ id: string; other_id: string; status: string; template_code: string; invoice_series: string; web_url: string }>(
+      `/api/inv/ihoadon/drafts/${encodeURIComponent(invoiceId)}`,
+      { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    );
+  },
   async ihoadonCreateDraftDelivery(body: IhoadonDraftDelivery) {
     return req<IhoadonDraftDeliveryResult>("/api/inv/ihoadon/drafts/deliver", {
       method: "POST",
