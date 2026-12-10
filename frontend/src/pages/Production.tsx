@@ -102,6 +102,7 @@ export function Production() {
     mode: "create" | "view";
     defaultValue: string;
     title: string;
+    description?: string;
   } | null>(null);
   const [listLoaded, setListLoaded] = useState(false);
   const autoLsxRef = useRef(false);
@@ -307,13 +308,30 @@ export function Production() {
     setRecipeId(r.id);
   }
 
+  function buildRecipePreviewNote(perSp: number, consumesList: { label?: string; ma_hang?: string; ten?: string; so_luong: number }[]) {
+    const safePerSp = perSp || 1;
+    const tinyLines = consumesList.filter((l) => l.so_luong / safePerSp > 0 && l.so_luong / safePerSp < 0.1);
+    const preview = consumesList
+      .slice(0, 5)
+      .map((l) => `${l.ma_hang || l.label || l.ten || "NVL"} × ${Math.round((l.so_luong / safePerSp) * 10000) / 10000}`)
+      .join(", ");
+    const more = consumesList.length > 5 ? ` (+${consumesList.length - 5} dòng)` : "";
+    const base = `Định mức lưu cho 1 SP (chia theo SL ra = ${safePerSp}): ${preview}${more}.`;
+    if (safePerSp > 1 && tinyLines.length > 0) {
+      return `${base}\n⚠️ Cảnh báo: có ${tinyLines.length} dòng NVL bị chia rất nhỏ (< 0,1/SP) — kiểm tra lại xem đã nhân SL NVL theo ${safePerSp} SP trước khi lưu công thức chưa!`;
+    }
+    return base;
+  }
+
   function saveRecipe() {
     const out = lines.find((l) => l.chieu === "ra");
     if (!out) return;
+    const consumesList = lines.filter((l) => l.chieu === "vao");
     setRecipePrompt({
       mode: "create",
       defaultValue: out.label,
       title: "Lưu công thức sản xuất",
+      description: buildRecipePreviewNote(out.so_luong || 1, consumesList),
     });
   }
 
@@ -336,7 +354,7 @@ export function Production() {
             .map((l) => ({
               item_id: l.item_id,
               warehouse_id: l.warehouse_id,
-              so_luong: l.so_luong / perSp,
+              so_luong: Math.round((l.so_luong / perSp) * 10000) / 10000,
             })),
         });
         setRecipes(await api.invRecipes());
@@ -358,7 +376,7 @@ export function Production() {
         lines: vConsumes.map((l) => ({
           item_id: l.item_id,
           warehouse_id: l.warehouse_id,
-          so_luong: l.so_luong / perSp,
+          so_luong: Math.round((l.so_luong / perSp) * 10000) / 10000,
         })),
       });
       setRecipes(await api.invRecipes());
@@ -753,6 +771,7 @@ export function Production() {
       mode: "view",
       defaultValue: `${out.ma_hang || out.ten} (thay thế)`,
       title: "Lưu công thức (BOM) mới",
+      description: buildRecipePreviewNote(out.so_luong || 1, vConsumes),
     });
   }
 
@@ -2050,6 +2069,13 @@ export function Production() {
       <PromptDialog
         open={!!recipePrompt}
         title={recipePrompt?.title || "Lưu công thức"}
+        description={
+          recipePrompt?.description ? (
+            <div style={{ whiteSpace: "pre-line", color: recipePrompt.description.includes("⚠️") ? "var(--danger, #b45309)" : "var(--muted)" }}>
+              {recipePrompt.description}
+            </div>
+          ) : undefined
+        }
         label="Tên công thức (BOM)"
         defaultValue={recipePrompt?.defaultValue || ""}
         placeholder="Nhập tên công thức…"

@@ -1045,6 +1045,7 @@ def generate_from_sale(db: Session, sale) -> dict:
         scale = shortfall / (recipe.output_qty or 1.0)
         prod = InvProduction(
             ngay=sale.ngay, status="draft", sale_id=sale.id, sale_line_id=ln.id,
+            recipe_id=recipe.id,
             note=f"SX cho HĐ bán {sale.ky_hieu} {sale.so_hd} · {ln.ten_raw[:50]}",
         )
         db.add(prod)
@@ -1052,15 +1053,27 @@ def generate_from_sale(db: Session, sale) -> dict:
             production=prod, chieu="ra", item_id=ln.item_id,
             warehouse_id=ln.warehouse_id, so_luong=shortfall,
         ))
+        _INT_UNITS = {"cái", "bộ", "chiếc", "hộp", "con", "bo", "thanh", "sợi", "cuộn", "tấm", "viên"}
         for rl in recipe.lines:
             nvl_need = round(rl.so_luong * scale, 4)
             db.add(InvProductionLine(
                 production=prod, chieu="vao", item_id=rl.item_id,
                 warehouse_id=rl.warehouse_id, so_luong=nvl_need,
             ))
+            it = db.get(InvItem, rl.item_id)
+            unit_norm = (it.dvt or "").strip().lower() if it else ""
+            if (
+                0 < rl.so_luong < 1.0 - EPS
+                and unit_norm in _INT_UNITS
+                and abs(nvl_need - round(nvl_need)) > 1e-3
+            ):
+                warnings.append(
+                    f"⚠️ Công thức '{recipe.name[:40]}' có định mức lẻ {_fmt_qty(rl.so_luong)} {it.dvt}/SP "
+                    f"cho '{(it.ma_hang if it else rl.item_id)}' → sinh {_fmt_qty(nvl_need)} "
+                    f"(kiểm tra lại định mức tại tab Công thức)"
+                )
             nvl_kd = avail.get((rl.item_id, rl.warehouse_id), 0.0)
             if nvl_kd < nvl_need - EPS:
-                it = db.get(InvItem, rl.item_id)
                 warnings.append(
                     f"⚠️ NVL '{(it.ten[:40] if it else rl.item_id)}' thiếu tại ngày HĐ "
                     f"(cần {_fmt_qty(nvl_need)}, khả dụng {_fmt_qty(nvl_kd)}) — phải NHẬP trước "

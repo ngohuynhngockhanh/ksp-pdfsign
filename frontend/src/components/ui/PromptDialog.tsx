@@ -13,6 +13,7 @@ import { FormField } from "./FormGrid";
 export interface PromptDialogProps {
   open: boolean;
   title: ReactNode;
+  description?: ReactNode;
   label?: ReactNode;
   defaultValue?: string;
   placeholder?: string;
@@ -25,6 +26,7 @@ export interface PromptDialogProps {
 export function PromptDialog({
   open,
   title,
+  description,
   label,
   defaultValue = "",
   placeholder = "",
@@ -68,6 +70,7 @@ export function PromptDialog({
       }
     >
       <form id={formId} className="ui-prompt-form" onSubmit={handleSubmit}>
+        {description && <div style={{ marginBottom: 10, fontSize: 13 }}>{description}</div>}
         <FormField label={label} htmlFor={inputId}>
           <input
             id={inputId}

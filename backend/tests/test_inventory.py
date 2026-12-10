@@ -966,3 +966,66 @@ def test_pdf_fallback_string_amounts_no_crash(client, monkeypatch):
     assert r.status_code == 200, r.text
     res = r.json()["results"][0]
     assert res["ok"], res
+
+
+def test_generate_from_sale_links_recipe_and_warns_fractional_bom(client):
+    """Regression: generate_from_sale links recipe_id and warns if an integer-unit BOM line is < 1 (e.g. 0.01 * 16 = 0.16)."""
+    import app.db as app_db
+    from app import inventory
+    from app.db import InvItem, InvProduction, InvRecipe, InvRecipeLine, InvSale, InvSaleLine, InvWarehouse
+    from sqlalchemy import select
+
+    with app_db._SessionLocal() as db:
+        wh_tp = db.scalar(select(InvWarehouse).where(InvWarehouse.code == "TP"))
+        wh_nvl = db.scalar(select(InvWarehouse).where(InvWarehouse.code == "NVL"))
+        assert wh_tp and wh_nvl
+
+        tp = InvItem(ma_hang="TEST_RK_TP", ten="iNut RK Test", ten_norm="inut rk test", dvt="Bộ")
+        nvl = InvItem(ma_hang="TEST_RK_PCB", ten="Bo mạch RK Test", ten_norm="bo mach rk test", dvt="Cái")
+        db.add_all([tp, nvl])
+        db.flush()
+
+        # 1. Suspicious fractional BOM (0.01 Cái / 1 Bộ) -> produces 0.16 + clear warning
+        rec_bad = InvRecipe(name="BOM RK Lỗi 0.01", output_item_id=tp.id, output_qty=1.0)
+        db.add(rec_bad)
+        db.add(InvRecipeLine(recipe=rec_bad, item_id=nvl.id, warehouse_id=wh_nvl.id, so_luong=0.01))
+        sale1 = InvSale(
+            so_hd="9001", ky_hieu="C26TPK", mst_mua="2802975029", ten_mua="Test KH",
+            ngay="2026-11-13", tong_truoc_thue=56000000, tong_thue=4480000, tong_tien=60480000, status="reviewed",
+        )
+        db.add(sale1)
+        db.add(InvSaleLine(
+            invoice=sale1, stt=1, ten_raw="iNut RK Test", dvt="Bộ", so_luong=16.0,
+            don_gia_ban=3500000, thanh_tien=56000000, item_id=tp.id, warehouse_id=wh_tp.id, fulfil_kind="sx",
+        ))
+        db.commit()
+
+        res_bad = inventory.generate_from_sale(db, sale1)
+        assert len(res_bad["productions"]) == 1
+        prod_bad = db.get(InvProduction, res_bad["productions"][0])
+        assert prod_bad.recipe_id == rec_bad.id
+        vao_bad = [l for l in prod_bad.lines if l.chieu == "vao"]
+        assert vao_bad[0].so_luong == pytest.approx(0.16)
+        assert any("định mức lẻ" in w and "TEST_RK_PCB" in w for w in res_bad["warnings"])
+
+        # 2. Fixed integer BOM (1.0 Cái / 1 Bộ) -> produces exact 16.0 and no fractional-BOM warning
+        rec_good = InvRecipe(name="BOM RK Chuẩn 1", output_item_id=tp.id, output_qty=1.0)
+        db.add(rec_good)
+        db.add(InvRecipeLine(recipe=rec_good, item_id=nvl.id, warehouse_id=wh_nvl.id, so_luong=1.0))
+        sale2 = InvSale(
+            so_hd="9002", ky_hieu="C26TPK", mst_mua="2802975029", ten_mua="Test KH",
+            ngay="2026-11-13", tong_truoc_thue=56000000, tong_thue=4480000, tong_tien=60480000, status="reviewed",
+        )
+        db.add(sale2)
+        db.add(InvSaleLine(
+            invoice=sale2, stt=1, ten_raw="iNut RK Test", dvt="Bộ", so_luong=16.0,
+            don_gia_ban=3500000, thanh_tien=56000000, item_id=tp.id, warehouse_id=wh_tp.id, fulfil_kind="sx",
+        ))
+        db.commit()
+
+        res_good = inventory.generate_from_sale(db, sale2)
+        prod_good = db.get(InvProduction, res_good["productions"][0])
+        assert prod_good.recipe_id == rec_good.id
+        vao_good = [l for l in prod_good.lines if l.chieu == "vao"]
+        assert vao_good[0].so_luong == pytest.approx(16.0)
+        assert not any("định mức lẻ" in w for w in res_good["warnings"])
