@@ -3623,6 +3623,18 @@ export const api = {
       { method: "POST" },
     );
   },
+  async ihoadonSignCheckDraft(invoiceId: string, body: { host_ip?: string; run_token_self_test?: boolean } = {}) {
+    return req<Record<string, unknown>>(
+      `/api/inv/ihoadon/drafts/${encodeURIComponent(invoiceId)}/sign-check`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dry_run: true, ...body }) },
+    );
+  },
+  async ihoadonSignIssueDraft(invoiceId: string, body: { confirm: boolean; dry_run?: boolean; host_ip?: string }) {
+    return req<Record<string, unknown>>(
+      `/api/inv/ihoadon/drafts/${encodeURIComponent(invoiceId)}/sign`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    );
+  },
   async invSaleDraftSuggestStart(mo_ta: string, context = "") {
     return req<{ job_id: string }>("/api/inv/sale-draft/suggest-lines/start", {
       method: "POST",

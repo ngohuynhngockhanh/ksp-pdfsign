@@ -1,7 +1,7 @@
 """Client cho phan quan ly hoa don ban ra tren ihoadon.com.vn.
 
-Chi thao tac voi hoa don GHI_TAM va cac API doc. Module nay khong co ham ky,
-giu so hay phat hanh de tranh vo tinh bien ban nhap thanh hoa don phap ly.
+Hỗ trợ thao tác đọc, tạo/sửa bản GHI_TAM, và các bước cấp số + gửi XML đã ký
+(chỉ được gọi thông qua ihoadon_sign sau khi vượt qua đầy đủ 7 cổng kiểm định).
 """
 from __future__ import annotations
 
@@ -370,6 +370,38 @@ class Client:
             "invoice_series": invoice.get("invoice_series"),
             "web_url": f"{self.base_url}/system/vat-invoice",
         }
+
+    def reserve_for_sign(self, invoice_id: str, invoice: dict) -> dict:
+        """Cấp số hóa đơn & lấy XML TT78 chưa ký (PUT /new/invoices/{id}?options[invoice_number]=1)."""
+        existing = self.invoice_detail(invoice_id)
+        if str(existing.get("status") or "") not in ("GHI_TAM", "GIU_SO"):
+            raise IhoadonError("Chỉ được cấp số cho hóa đơn GHI_TAM hoặc GIU_SO")
+        template = self.active_template()
+        invoice = populate_vat_summary(invoice)
+        invoice = {
+            **invoice,
+            "template_id": existing.get("template_id") or template.get("id"),
+            "template_code": existing.get("template_code") or template.get("template_code"),
+            "invoice_series": existing.get("invoice_series") or template.get("invoice_series"),
+            "adjustment_type": existing.get("adjustment_type") or "1",
+        }
+        base_ep = f"/new/invoices/{invoice_id}" if template.get("is_decree_new") else f"/invoices/{invoice_id}"
+        payload = {
+            key: value for key, value in invoice.items()
+            if key not in {"other_id", "is_decree_new", "template"}
+        }
+        data = self.put(f"{base_ep}?options[invoice_number]=1", {"invoice": payload})
+        return data if isinstance(data, dict) else {}
+
+    def export_signed_invoice(self, invoice_id: str, xml_string_b64: str) -> dict:
+        """Gửi XML TT78 đã ký số CKS lên iHOADON để phát hành & nhận mã CQT."""
+        if not (xml_string_b64 or "").strip():
+            raise IhoadonError("Thiếu xml_string đã ký")
+        data = self.post(
+            "/invoices-export",
+            {"invoice": {"id": invoice_id, "xml_string": xml_string_b64}},
+        )
+        return data if isinstance(data, dict) else {"status": "success"}
 
     def send_invoice_email(self, invoice_id: str, emails: str | list[str]) -> dict:
         """Gửi email hóa đơn điện tử cho khách hàng qua iHOADON API.

@@ -716,6 +716,14 @@ class IhoadonDraftDeliveryIn(IhoadonDraftIn):
 class IhoadonSendEmailIn(BaseModel):
     emails: str
 
+
+class IhoadonSignIn(BaseModel):
+    confirm: bool = False
+    dry_run: bool = True
+    host_ip: str = ""
+    pin: str = ""
+    run_token_self_test: bool = True
+
 class SuggestInvoiceLinesIn(BaseModel):
     mo_ta: str = ""  # mo ta noi dung can ban
     context: str = ""  # huong dan them cho AI

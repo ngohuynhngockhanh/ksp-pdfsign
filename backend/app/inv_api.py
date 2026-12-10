@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import ai, audit, customs, email_sync, ihoadon, ihoadon_delivery, ihoadon_sync, inv_export, inv_import, inventory, money, nas, storage, tax
+from . import ai, audit, customs, email_sync, ihoadon, ihoadon_delivery, ihoadon_sign, ihoadon_sync, inv_export, inv_import, inventory, money, nas, storage, tax
 from .auth import CurrentUser, require_admin
 from .config import Settings, get_settings
 from .db import (
@@ -59,6 +59,7 @@ from .schemas import (
     IhoadonDraftIn,
     IhoadonDraftDeliveryIn,
     IhoadonSendEmailIn,
+    IhoadonSignIn,
     InvIssueIn,
     InvIssueLineOut,
     InvIssueOut,
@@ -2780,6 +2781,80 @@ def ihoadon_update_draft(
         result["stock_warnings"] = stock_warnings
     _audit(db, user, "ihoadon_update_draft", body.customer_name, f"{invoice_id}; cảnh báo kho={len(stock_warnings)}")
     return result
+
+
+@router.post("/ihoadon/drafts/{invoice_id}/sign-check")
+def ihoadon_sign_check_draft(
+    invoice_id: str,
+    body: IhoadonSignIn = Body(default_factory=IhoadonSignIn),
+    user: CurrentUser = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_session),
+):
+    """Kiểm định 7 lớp (READ-ONLY trên iHOADON) + tự thử ký offline bằng USB Token CKS."""
+    try:
+        with _ihoadon_client(settings) as client:
+            res = ihoadon_sign.sign_and_issue_draft(
+                client,
+                invoice_id,
+                settings,
+                dry_run=True,
+                host_ip=body.host_ip,
+                pin=body.pin,
+                run_token_self_test=body.run_token_self_test,
+            )
+    except ihoadon_sign.IhoadonSignError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail={"message": str(e), **e.details})
+    except ihoadon.IhoadonError as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"iHOADON: {e}")
+    _audit(db, user, "ihoadon_sign_check", invoice_id, "dry_run=True; ok=True")
+    return res
+
+
+@router.post("/ihoadon/drafts/{invoice_id}/sign")
+def ihoadon_sign_issue_draft(
+    invoice_id: str,
+    body: IhoadonSignIn,
+    user: CurrentUser = Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_session),
+):
+    """Ký số tự động bằng USB Token CKS & phát hành hóa đơn TT78 trên iHOADON.
+
+    Bắt buộc gửi {confirm: true, dry_run: false} để tránh vô tình phát hành hóa đơn pháp lý.
+    """
+    is_dry = body.dry_run or (not body.confirm)
+    if not body.dry_run and not body.confirm:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Phải truyền confirm=true và dry_run=false để ký số phát hành hóa đơn pháp lý",
+        )
+    try:
+        with _ihoadon_client(settings) as client:
+            res = ihoadon_sign.sign_and_issue_draft(
+                client,
+                invoice_id,
+                settings,
+                dry_run=is_dry,
+                host_ip=body.host_ip,
+                pin=body.pin,
+                run_token_self_test=body.run_token_self_test,
+            )
+    except ihoadon_sign.IhoadonSignError as e:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail={"message": str(e), **e.details})
+    except ihoadon.IhoadonError as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"iHOADON: {e}")
+    if is_dry:
+        _audit(db, user, "ihoadon_sign_check", invoice_id, "dry_run=True; ok=True")
+    else:
+        _audit(
+            db,
+            user,
+            "ihoadon_sign_issue",
+            invoice_id,
+            f"so={res.get('invoice_number')}/{res.get('invoice_series')}; status={res.get('status')}; mccqt={res.get('tax_authority_code') or ''}",
+        )
+    return res
 
 
 @router.post("/ihoadon/drafts/deliver")

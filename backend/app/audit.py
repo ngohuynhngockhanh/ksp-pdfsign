@@ -25,6 +25,8 @@ ACTION_LABELS = {
     "ihoadon_create_draft": "Tạo hóa đơn nháp trên iHOADON",
     "ihoadon_update_draft": "Cập nhật hóa đơn nháp trên iHOADON",
     "ihoadon_create_draft_delivery": "Tạo & gửi bản nháp iHOADON",
+    "ihoadon_sign_check": "Kiểm định 7 bước trước khi ký CKS iHOADON",
+    "ihoadon_sign_issue": "Ký số CKS & phát hành hóa đơn iHOADON",
     "ai_contract": "AI soạn hợp đồng",
     "upload_signed": "Tải bản đã ký",
     "delete_doc": "Xoá hồ sơ",
