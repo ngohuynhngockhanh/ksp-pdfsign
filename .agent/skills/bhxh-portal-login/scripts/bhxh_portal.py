@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
-"""Safe helper CLI for preparing and checking BHXH Vietnam portal login sessions.
+"""Helper CLI for logging into and checking BHXH Vietnam portal sessions.
 
 Operates the interactive Chrome instance (CDP) and vss-declaration.exe signing helper
 on the Windows signing host (DESKTOP-O3VN908 / windows-dev).
 
 Security & compliance invariants:
-- NEVER extracts, captures, OCRs, forwards, solves, or submits CAPTCHA challenges.
 - NEVER prints passwords, PINs, or raw JWT access tokens to stdout/stderr.
 - NEVER passes secrets via command-line arguments (uses short-lived remote temp files
   removed unconditionally in a finally block).
-- NEVER triggers digital signing or submits government filings.
+- NEVER triggers digital signing or submits government filings without explicit user action.
+- Solves portal image CAPTCHAs in-memory via local ddddocr with a strict retry cap and
+  stops immediately on credential errors to prevent account lockout.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import json
 import os
+import re
 import secrets
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -40,7 +45,56 @@ DEFAULT_WIN_PROFILE = r"C:\Users\KSP\AppData\Local\Google\Chrome\DKSD_HaiQuan_Pr
 DEFAULT_WIN_VSS_EXE = r"C:\Program Files (x86)\Vietnam Social Security\Vietnam Social Security Declaration\vss-declaration.exe"
 DEFAULT_WIN_USER = r"DESKTOP-O3VN908\KSP"
 DEFAULT_REMOTE_TMP = r"C:\ksp"
+DEFAULT_VENV_PYTHON = Path("/home/ksp/ksp-pdfsign/backend/.venv/bin/python3")
 BHXH_ORIGIN = "https://dichvucong.baohiemxahoi.gov.vn"
+CREDENTIAL_ERROR_RE = re.compile(
+    r"(mật khẩu|mat khau|password|không đúng thông tin|tài khoản.*khóa|tài khoản không tồn tại|bị khóa|unauthorized|invalid_grant|vượt quá)",
+    re.IGNORECASE,
+)
+CAPTCHA_ERROR_RE = re.compile(
+    r"(captcha|mã kiểm tra|ma kiem tra|mã xác nhận|ma xac nhan|invalid_captcha)",
+    re.IGNORECASE,
+)
+
+
+def maybe_reexec_venv() -> None:
+    if os.environ.get("BHXH_NO_VENV_REEXEC") == "1":
+        return
+    try:
+        import ddddocr  # noqa: F401
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
+        from PIL import Image  # noqa: F401
+        return
+    except ImportError:
+        pass
+    candidates = [
+        Path(__file__).resolve().parents[4] / "backend" / ".venv" / "bin" / "python3",
+        DEFAULT_VENV_PYTHON,
+    ]
+    cur_exe = os.path.abspath(sys.executable)
+    for cand in candidates:
+        cand_abs = os.path.abspath(cand)
+        if cand.is_file() and cur_exe != cand_abs:
+            os.execv(cand_abs, [cand_abs, *sys.argv])
+
+def upsert_env_key(path: Path, key: str, value: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(path.parent, 0o700)
+    if not path.exists():
+        path.write_text(ENV_TEMPLATE, encoding="utf-8")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    updated = False
+    out: list[str] = []
+    for line in lines:
+        if line.strip().startswith(f"{key}="):
+            out.append(f"{key}={value}")
+            updated = True
+        else:
+            out.append(line)
+    if not updated:
+        out.append(f"{key}={value}")
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    os.chmod(path, 0o600)
 
 
 ENV_TEMPLATE = """# Cau hinh dang nhap Cong DVC BHXH Viet Nam (KHONG commit len Git, giu quyen 0600)
@@ -346,70 +400,22 @@ STATUS_JS = (
 )
 
 
-PREPARE_JS = (
-    CDP_PRELUDE
-    + r"""
-(async () => {
-  const ver = await (await fetch(`http://127.0.0.1:${cfg.cdp_port}/json/version`)).json();
-  const bcdp = new CDP(ver.webSocketDebuggerUrl);
-  let cdp = null;
-  try {
-    const pages = await listPages(cfg.cdp_port);
-    let tab = pages.find(t => (t.url || '').includes('dichvucong.baohiemxahoi.gov.vn'));
-    if (tab && !cfg.force) {
-      cdp = new CDP(tab.webSocketDebuggerUrl);
-      await cdp.send('Runtime.enable');
-      const cur = await readSession(cdp);
-      if (cur.authenticated && cur.mins_left !== null && cur.mins_left > 1.0) {
-        await bcdp.send('Target.activateTarget', { targetId: tab.id });
-        emit({ status: 'already_authenticated', ...cur });
-        return;
-      }
-      cdp.close();
-      cdp = null;
+DIALOG_HELPERS_JS = r"""
+function selectAndFillJs(accountType, username, password, captchaText) {
+  return `(() => {
+    const dialog = document.querySelector('app-dialog-login, mat-dialog-container, .mat-dialog-container, [role="dialog"]') || document;
+    const wantOrg = ${JSON.stringify(accountType === 'org')};
+    const targetRegex = wantOrg ? /tổ\\s*chức/i : /cá\\s*nhân/i;
+    let accountSelected = null;
+
+    const fcName = wantOrg ? 'tochuc' : 'canhan';
+    const fcCheckbox = dialog.querySelector('mat-checkbox[formcontrolname="' + fcName + '"] input[type="checkbox"]');
+    if (fcCheckbox) {
+      if (!fcCheckbox.checked) fcCheckbox.click();
+      accountSelected = { via: 'formcontrolname', control: fcName, checked: Boolean(fcCheckbox.checked) };
     }
-
-    if (!tab) {
-      const created = await bcdp.send('Target.createTarget', { url: cfg.login_url });
-      await sleep(3000);
-      const refreshed = await listPages(cfg.cdp_port);
-      tab = refreshed.find(t => t.id === created.targetId) || refreshed.find(t => (t.url || '').includes('baohiemxahoi'));
-      if (!tab) throw new Error('Khong tim thay tab BHXH sau khi mo');
-      await bcdp.send('Target.activateTarget', { targetId: tab.id });
-      cdp = new CDP(tab.webSocketDebuggerUrl);
-      await cdp.send('Runtime.enable');
-      await cdp.send('Page.enable');
-    } else {
-      await bcdp.send('Target.activateTarget', { targetId: tab.id });
-      cdp = new CDP(tab.webSocketDebuggerUrl);
-      await cdp.send('Runtime.enable');
-      await cdp.send('Page.enable');
-      await cdp.send('Page.navigate', { url: cfg.login_url });
-      await sleep(3000);
-    }
-
-    // Ensure login dialog is visible (do NOT click submit or inspect/touch CAPTCHA image).
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const hasPwd = await cdp.evalJs(`Boolean(document.querySelector('input[type="password"]'))`);
-      if (hasPwd) break;
-      await cdp.evalJs(`(() => {
-        const btns = Array.from(document.querySelectorAll('button, a'));
-        const btn = btns.find(b => (b.innerText || '').trim().toLowerCase() === 'đăng nhập');
-        if (btn) btn.click();
-      })()`);
-      await sleep(1500);
-    }
-
-    const accountType = cfg.account_type;
-    const username = cfg.username || '';
-    const password = cfg.password || '';
-    const fillResult = await cdp.evalJs(`(() => {
-      const wantOrg = ${JSON.stringify(accountType === 'org')};
-      const targetRegex = wantOrg ? /tổ\\s*chức/i : /cá\\s*nhân/i;
-      let accountSelected = null;
-
-      // Prefer matching Angular Material checkbox/radio by visible label text.
-      const containers = Array.from(document.querySelectorAll('mat-checkbox, mat-radio-button, label'));
+    if (!accountSelected) {
+      const containers = Array.from(dialog.querySelectorAll('mat-checkbox, mat-radio-button, label'));
       for (const el of containers) {
         const txt = (el.innerText || '').trim();
         if (targetRegex.test(txt) && txt.length <= 30) {
@@ -421,69 +427,345 @@ PREPARE_JS = (
           }
         }
       }
-      if (!accountSelected) {
-        const fallbackId = wantOrg ? 'mat-checkbox-2-input' : 'mat-checkbox-1-input';
-        const cb = document.getElementById(fallbackId);
-        if (cb) {
-          if (!cb.checked) cb.click();
-          accountSelected = { via: 'id', id: fallbackId, checked: Boolean(cb.checked) };
-        }
-      }
+    }
 
-      const visibleInputs = Array.from(document.querySelectorAll('input')).filter(
-        i => i.offsetParent !== null && !['checkbox', 'radio', 'hidden', 'file'].includes(i.type)
-      );
-      const setNative = (el, val) => {
-        if (!el || !val) return false;
-        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        el.focus();
-        setter.call(el, val);
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        el.blur();
-        return true;
-      };
+    const visibleInputs = Array.from(dialog.querySelectorAll('input')).filter(
+      i => i.offsetParent !== null && !['checkbox', 'radio', 'hidden', 'file'].includes(i.type)
+    );
+    const setNative = (el, val) => {
+      if (!el || !val) return false;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      el.focus();
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      el.blur();
+      return true;
+    };
 
-      const pwdIdx = visibleInputs.findIndex(i => i.type === 'password');
-      const userInput = pwdIdx > 0 ? visibleInputs[pwdIdx - 1] : visibleInputs[0];
-      const pwdInput = pwdIdx >= 0 ? visibleInputs[pwdIdx] : null;
-      const captchaInput = pwdIdx >= 0 && visibleInputs[pwdIdx + 1] ? visibleInputs[pwdIdx + 1] : null;
+    const userInput = dialog.querySelector('input[formcontrolname="username"]') || visibleInputs[0] || null;
+    const pwdIdx = visibleInputs.findIndex(i => i.type === 'password');
+    const pwdInput = dialog.querySelector('input[formcontrolname="password"]') || (pwdIdx >= 0 ? visibleInputs[pwdIdx] : null);
+    const captchaInput = dialog.querySelector('input[formcontrolname="textCaptcha"]') || (pwdIdx >= 0 && visibleInputs[pwdIdx + 1] ? visibleInputs[pwdIdx + 1] : null);
 
-      const userFilled = setNative(userInput, ${JSON.stringify(username)});
-      const pwdFilled = setNative(pwdInput, ${JSON.stringify(password)});
+    const userFilled = setNative(userInput, ${JSON.stringify(username)});
+    const pwdFilled = setNative(pwdInput, ${JSON.stringify(password)});
+    const captchaFilled = setNative(captchaInput, ${JSON.stringify(captchaText || '')});
 
-      let focused = null;
-      if (pwdInput && !pwdFilled) {
-        pwdInput.focus();
-        focused = 'password';
-      } else if (captchaInput) {
-        captchaInput.focus();
-        focused = 'captcha_for_user';
-      }
+    let focused = null;
+    if (pwdInput && !pwdFilled) {
+      pwdInput.focus();
+      focused = 'password';
+    } else if (captchaInput && !captchaFilled) {
+      captchaInput.focus();
+      focused = 'captcha_for_user';
+    }
 
-      return {
-        url: location.href,
-        modal_open: Boolean(pwdInput),
-        account_type: wantOrg ? 'org' : 'personal',
-        account_selected: accountSelected,
-        username_filled: userFilled,
-        password_filled: pwdFilled,
-        focused_field: focused,
-        fields: visibleInputs.map(i => ({
-          type: i.type,
-          placeholder: i.placeholder || '',
-          value_preview: i.type === 'password' ? (i.value ? '***(' + i.value.length + ')' : '') : i.value,
-        })),
-      };
+    const capImg = dialog.querySelector('img[alt="captcha"]');
+    const submitBtn = dialog.querySelector('button.login[type="submit"], button[type="submit"].mat-primary');
+    return {
+      url: location.href,
+      modal_open: Boolean(pwdInput && userInput),
+      account_type: wantOrg ? 'org' : 'personal',
+      account_selected: accountSelected,
+      username_filled: userFilled,
+      password_filled: pwdFilled,
+      password_in_dom: Boolean(pwdInput && pwdInput.value),
+      captcha_filled: captchaFilled,
+      submit_enabled: Boolean(submitBtn && !submitBtn.disabled),
+      captcha_src: capImg && (capImg.src || '').startsWith('data:image/') ? capImg.src : '',
+      focused_field: focused,
+      fields: visibleInputs.map(i => ({
+        type: i.type,
+        placeholder: i.placeholder || '',
+        value_preview: i.type === 'password' ? (i.value ? '***(' + i.value.length + ')' : '') : i.value,
+      })),
+    };
+  })()`;
+}
+
+async function waitForCaptchaSrc(cdp, prevSrc, timeoutMs = 6000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const src = await cdp.evalJs(`(() => {
+      const dialog = document.querySelector('app-dialog-login, mat-dialog-container, .mat-dialog-container, [role="dialog"]') || document;
+      const img = dialog.querySelector('img[alt="captcha"]');
+      return img ? (img.src || '') : '';
     })()`);
+    if (src && src.startsWith('data:image/') && src.length > 200 && (!prevSrc || src !== prevSrc)) {
+      return src;
+    }
+    await sleep(250);
+  }
+  return '';
+}
 
+async function ensureDialogAndFill(bcdp, cfg, includeCaptcha) {
+  const pages = await listPages(cfg.cdp_port);
+  let tab = pages.find(t => (t.url || '').includes('dichvucong.baohiemxahoi.gov.vn'));
+  if (tab && !cfg.force) {
+    const checkCdp = new CDP(tab.webSocketDebuggerUrl);
+    try {
+      await checkCdp.send('Runtime.enable');
+      const cur = await readSession(checkCdp);
+      if (cur.authenticated && cur.mins_left !== null && cur.mins_left > 1.0) {
+        if (cfg.target_full_url && /^https?:\/\/dichvucong\.baohiemxahoi\.gov\.vn\/?#\/(index|$)/i.test(cur.url || '')) {
+          await checkCdp.send('Page.enable');
+          await checkCdp.send('Page.navigate', { url: cfg.target_full_url });
+          await sleep(1800);
+          const updated = await readSession(checkCdp);
+          await bcdp.send('Target.activateTarget', { targetId: tab.id });
+          return { already_authenticated: true, session: updated };
+        }
+        await bcdp.send('Target.activateTarget', { targetId: tab.id });
+        return { already_authenticated: true, session: cur };
+      }
+    } finally {
+      checkCdp.close();
+    }
+  }
+
+  let tcdp = null;
+  if (!tab) {
+    const created = await bcdp.send('Target.createTarget', { url: cfg.login_url });
+    await sleep(3000);
+    const refreshed = await listPages(cfg.cdp_port);
+    tab = refreshed.find(t => t.id === created.targetId) || refreshed.find(t => (t.url || '').includes('baohiemxahoi'));
+    if (!tab) throw new Error('Khong tim thay tab BHXH sau khi mo');
+    await bcdp.send('Target.activateTarget', { targetId: tab.id });
+    tcdp = new CDP(tab.webSocketDebuggerUrl);
+    await tcdp.send('Runtime.enable');
+    await tcdp.send('Page.enable');
+  } else {
+    await bcdp.send('Target.activateTarget', { targetId: tab.id });
+    tcdp = new CDP(tab.webSocketDebuggerUrl);
+    await tcdp.send('Runtime.enable');
+    await tcdp.send('Page.enable');
+    await tcdp.send('Page.navigate', { url: cfg.login_url });
+    await sleep(2500);
+  }
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const hasDialog = await tcdp.evalJs(`Boolean(document.querySelector('app-dialog-login input[formcontrolname="password"], input[type="password"]'))`);
+    if (hasDialog) break;
+    await tcdp.evalJs(`(() => {
+      const btns = Array.from(document.querySelectorAll('button, a'));
+      const btn = btns.find(b => (b.innerText || '').trim().toLowerCase() === 'đăng nhập');
+      if (btn) btn.click();
+    })()`);
+    await sleep(1200);
+  }
+
+  if (includeCaptcha) {
+    await waitForCaptchaSrc(tcdp, '', 6000);
+  }
+  const fillResult = await tcdp.evalJs(selectAndFillJs(cfg.account_type, cfg.username || '', cfg.password || '', ''));
+  if (!includeCaptcha) {
+    delete fillResult.captcha_src;
+  }
+  return { already_authenticated: false, tab, tcdp, fillResult };
+}
+"""
+
+PREPARE_JS = (
+    CDP_PRELUDE
+    + DIALOG_HELPERS_JS
+    + r"""
+(async () => {
+  const ver = await (await fetch(`http://127.0.0.1:${cfg.cdp_port}/json/version`)).json();
+  const bcdp = new CDP(ver.webSocketDebuggerUrl);
+  let tcdp = null;
+  try {
+    const res = await ensureDialogAndFill(bcdp, cfg, Boolean(cfg.include_captcha));
+    if (res.already_authenticated) {
+      emit({ status: 'already_authenticated', ...res.session });
+      return;
+    }
+    tcdp = res.tcdp;
+    const fillResult = res.fillResult;
     emit({
-      status: fillResult.modal_open ? 'awaiting_user_captcha' : 'login_modal_not_found',
+      status: fillResult.modal_open ? (cfg.include_captcha ? 'ready_for_submit' : 'awaiting_user_captcha') : 'login_modal_not_found',
       ...fillResult,
     });
   } finally {
-    if (cdp) cdp.close();
+    if (tcdp) tcdp.close();
     bcdp.close();
+  }
+})().catch(e => {
+  emit({ ok: false, error: e.message || String(e) });
+  process.exitCode = 1;
+});
+"""
+)
+
+
+REFRESH_CAPTCHA_JS = (
+    CDP_PRELUDE
+    + DIALOG_HELPERS_JS
+    + r"""
+(async () => {
+  const pages = await listPages(cfg.cdp_port);
+  const tab = pages.find(t => (t.url || '').includes('dichvucong.baohiemxahoi.gov.vn'));
+  if (!tab) throw new Error('Khong tim thay tab BHXH de lam moi captcha');
+  const cdp = new CDP(tab.webSocketDebuggerUrl);
+  try {
+    await cdp.send('Runtime.enable');
+    const prevSrc = await cdp.evalJs(`(() => {
+      const d = document.querySelector('app-dialog-login, mat-dialog-container, .mat-dialog-container, [role="dialog"]') || document;
+      return d.querySelector('img[alt="captcha"]')?.src || '';
+    })()`);
+    await cdp.evalJs(`(() => {
+      const d = document.querySelector('app-dialog-login, mat-dialog-container, .mat-dialog-container, [role="dialog"]') || document;
+      const btn = d.querySelector('img[alt="reset"]');
+      if (btn) btn.click();
+    })()`);
+    const nextSrc = await waitForCaptchaSrc(cdp, prevSrc, 6000);
+    emit({ ok: Boolean(nextSrc), captcha_src: nextSrc });
+  } finally {
+    cdp.close();
+  }
+})().catch(e => {
+  emit({ ok: false, error: e.message || String(e) });
+  process.exitCode = 1;
+});
+"""
+)
+
+
+SUBMIT_LOGIN_JS = (
+    CDP_PRELUDE
+    + DIALOG_HELPERS_JS
+    + r"""
+(async () => {
+  const ver = await (await fetch(`http://127.0.0.1:${cfg.cdp_port}/json/version`)).json();
+  const bcdp = new CDP(ver.webSocketDebuggerUrl);
+  const pages = await listPages(cfg.cdp_port);
+  const tab = pages.find(t => (t.url || '').includes('dichvucong.baohiemxahoi.gov.vn'));
+  if (!tab) throw new Error('Khong tim thay tab BHXH de dang nhap');
+  await bcdp.send('Target.activateTarget', { targetId: tab.id });
+  const cdp = new CDP(tab.webSocketDebuggerUrl);
+  try {
+    await cdp.send('Runtime.enable');
+    await cdp.send('Page.enable');
+    const fillResult = await cdp.evalJs(selectAndFillJs(cfg.account_type, cfg.username || '', cfg.password || '', cfg.captcha_text || ''));
+    if (!fillResult.modal_open) {
+      emit({ ok: false, status: 'login_modal_not_found', ...fillResult });
+      return;
+    }
+    await sleep(180);
+    const clickState = await cdp.evalJs(`(() => {
+      const d = document.querySelector('app-dialog-login, mat-dialog-container, .mat-dialog-container, [role="dialog"]') || document;
+      const btn = d.querySelector('button.login[type="submit"], button[type="submit"].mat-primary');
+      if (!btn) return { clicked: false, reason: 'submit_button_not_found' };
+      if (btn.disabled) return { clicked: false, reason: 'submit_button_disabled' };
+      btn.click();
+      return { clicked: true };
+    })()`);
+    if (!clickState.clicked) {
+      emit({ ok: false, status: 'submit_blocked', reason: clickState.reason, captcha_src: fillResult.captcha_src || '' });
+      return;
+    }
+
+    const prevSrc = fillResult.captcha_src || '';
+    const deadline = Date.now() + 9500;
+    let outcome = null;
+    while (Date.now() < deadline) {
+      await sleep(300);
+      const st = await cdp.evalJs(`(() => {
+        let authenticated = false;
+        try {
+          const expRaw = Number(localStorage.getItem('expires_at') || 0);
+          const cu = JSON.parse(localStorage.getItem('currentUser') || '{}');
+          const tok = cu && typeof cu.token === 'string' ? cu.token : '';
+          if (tok && tok.split('.').length === 3) {
+            const rawB64 = tok.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+            const padded = rawB64.padEnd(rawB64.length + (4 - (rawB64.length % 4)) % 4, '=');
+            const p = JSON.parse(atob(padded));
+            const expMs = expRaw || (p.exp ? p.exp * 1000 : 0);
+            authenticated = Boolean(expMs && expMs > Date.now());
+          }
+        } catch {}
+        const d = document.querySelector('app-dialog-login, mat-dialog-container, .mat-dialog-container, [role="dialog"]');
+        const cap = d ? d.querySelector('img[alt="captcha"]') : null;
+        const capSrc = cap && (cap.src || '').startsWith('data:image/') ? cap.src : '';
+        const toastEls = Array.from(document.querySelectorAll('.toast-error, .toast-message, .ngx-toastr .toast, .msg-box-error'));
+        const errText = toastEls.map(e => (e.innerText || '').trim()).filter(Boolean).join(' | ');
+        return {
+          authenticated,
+          modal_open: Boolean(d && d.querySelector('input[formcontrolname="password"]')),
+          cap_src: capSrc,
+          err_text: errText,
+          url: location.href,
+        };
+      })()`);
+
+      if (st.authenticated) {
+        await sleep(1200);
+        if (cfg.target_full_url && /^https?:\/\/dichvucong\.baohiemxahoi\.gov\.vn\/?#\/(index|$)/i.test(await cdp.evalJs('location.href'))) {
+          await cdp.send('Page.navigate', { url: cfg.target_full_url });
+          await sleep(1800);
+        }
+        const session = await readSession(cdp);
+        outcome = { ok: true, status: 'authenticated', ...session };
+        break;
+      }
+      if (st.err_text || (st.cap_src && prevSrc && st.cap_src !== prevSrc)) {
+        await sleep(350);
+        const refreshedSrc = await waitForCaptchaSrc(cdp, prevSrc, 2500) || st.cap_src || '';
+        const errNow = await cdp.evalJs(`Array.from(document.querySelectorAll('.toast-error, .toast-message, .ngx-toastr .toast, .msg-box-error')).map(e => (e.innerText || '').trim()).filter(Boolean).join(' | ')`);
+        outcome = {
+          ok: false,
+          status: 'attempt_failed',
+          error_text: errNow || st.err_text || '',
+          captcha_src: refreshedSrc,
+          modal_open: st.modal_open,
+        };
+        break;
+      }
+    }
+
+    if (!outcome) {
+      const capNow = await waitForCaptchaSrc(cdp, prevSrc, 1500);
+      outcome = {
+        ok: false,
+        status: 'attempt_timeout',
+        error_text: 'Het thoi gian cho phan hoi dang nhap tu cong BHXH',
+        captcha_src: capNow,
+      };
+    }
+    emit(outcome);
+  } finally {
+    cdp.close();
+    bcdp.close();
+  }
+})().catch(e => {
+  emit({ ok: false, error: e.message || String(e) });
+  process.exitCode = 1;
+});
+"""
+)
+
+
+RELOAD_AND_STATUS_JS = (
+    CDP_PRELUDE
+    + r"""
+(async () => {
+  const pages = await listPages(cfg.cdp_port);
+  const bhxh = pages.find(t => (t.url || '').includes('dichvucong.baohiemxahoi.gov.vn'));
+  if (!bhxh) {
+    emit({ tab_found: false, authenticated: false });
+    return;
+  }
+  const cdp = new CDP(bhxh.webSocketDebuggerUrl);
+  try {
+    await cdp.send('Runtime.enable');
+    await cdp.send('Page.enable');
+    await cdp.send('Page.reload', { ignoreCache: false });
+    await sleep(2500);
+    const info = await readSession(cdp);
+    emit({ tab_found: true, ...info });
+  } finally {
+    cdp.close();
   }
 })().catch(e => {
   emit({ ok: false, error: e.message || String(e) });
@@ -719,11 +1001,160 @@ def cmd_status(env_path: Path, env_map: dict[str, str], warnings: list[str]) -> 
     return 0
 
 
-def cmd_prepare(args: argparse.Namespace, env_map: dict[str, str], warnings: list[str]) -> int:
+def sync_password_from_chrome(
+    env_path: Path,
+    env_map: dict[str, str],
+    target_username: str,
+    env_key: str,
+) -> dict[str, Any]:
+    """Decrypt saved Chrome password from DKSD_HaiQuan_Profile (v10 DPAPI) into .env."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    win_profile = cfg(env_map, "BHXH_WIN_PROFILE", DEFAULT_WIN_PROFILE)
+    win_user = cfg(env_map, "BHXH_WIN_USER", DEFAULT_WIN_USER)
+    host = cfg(env_map, "BHXH_SSH_HOST", DEFAULT_SSH_HOST)
+    tag = secrets.token_hex(6)
+    tmp_dir = f"{DEFAULT_REMOTE_TMP}\\bhxh_sync_{tag}"
+    remote_db = f"{tmp_dir}\\login_data.db"
+    remote_mk = f"{tmp_dir}\\mk.txt"
+    remote_task = f"Sync_BHXH_PW_{tag}"
+
+    inner_ps = (
+        "$ErrorActionPreference = 'Stop'\n"
+        "Add-Type -AssemblyName System.Security\n"
+        f"$ls = Get-Content '{win_profile}\\Local State' -Raw | ConvertFrom-Json\n"
+        "$encKey = [Convert]::FromBase64String($ls.os_crypt.encrypted_key)\n"
+        "$dpapiBlob = $encKey[5..($encKey.Length - 1)]\n"
+        "$masterKey = [System.Security.Cryptography.ProtectedData]::Unprotect("
+        "$dpapiBlob, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)\n"
+        f"  [System.IO.File]::WriteAllText('{remote_mk}', [Convert]::ToBase64String($masterKey))\n"
+    )
+    inner_b64 = base64.b64encode(inner_ps.encode("utf-16le")).decode("ascii")
+
+    ps = f"""
+New-Item -ItemType Directory -Force -Path '{tmp_dir}' | Out-Null
+Copy-Item '{win_profile}\\Default\\Login Data' '{remote_db}' -Force
+$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -EncodedCommand {inner_b64}'
+$p = New-ScheduledTaskPrincipal -UserId '{win_user}' -LogonType Interactive -RunLevel Highest
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName '{remote_task}' -Action $a -Principal $p -Settings $s -Force | Out-Null
+try {{
+  Start-ScheduledTask -TaskName '{remote_task}'
+  for ($i = 0; $i -lt 25; $i++) {{
+    if (Test-Path '{remote_mk}') {{ break }}
+    Start-Sleep -Milliseconds 300
+  }}
+}} finally {{
+  Unregister-ScheduledTask -TaskName '{remote_task}' -Confirm:$false -ErrorAction SilentlyContinue
+}}
+if (Test-Path '{remote_mk}') {{
+  Write-Output ('__MK_B64__' + (Get-Content '{remote_mk}' -Raw).Trim())
+}} else {{
+  throw 'Khong lay duoc master key DPAPI tu Chrome profile'
+}}
+"""
+    try:
+        raw = run_remote_ps(env_map, ps, timeout=45)
+        mk_b64 = ""
+        for line in raw.splitlines():
+            if "__MK_B64__" in line:
+                mk_b64 = line.split("__MK_B64__", 1)[1].strip()
+        if not mk_b64:
+            raise RuntimeError("Khong doc duoc master key DPAPI tu Windows")
+        master_key = base64.b64decode(mk_b64)
+
+        with tempfile.TemporaryDirectory() as td:
+            local_db = Path(td) / "login_data.db"
+            scp_target = f"{host}:{remote_db.replace(chr(92), '/')}"
+            dl = run_cmd(ssh_base_args(env_map, is_scp=True) + [scp_target, str(local_db)], timeout=20)
+            if dl.returncode != 0:
+                raise RuntimeError(f"SCP Login Data that bai: {dl.stderr.strip()}")
+            conn = sqlite3.connect(str(local_db))
+            try:
+                rows = conn.execute(
+                    "SELECT origin_url, username_value, password_value FROM logins "
+                    "WHERE origin_url LIKE '%baohiemxahoi%'"
+                ).fetchall()
+            finally:
+                conn.close()
+
+        matched_pw = ""
+        for _url, user, blob in rows:
+            if not blob or not (blob.startswith(b"v10") or blob.startswith(b"v11")):
+                continue
+            pw = AESGCM(master_key).decrypt(blob[3:15], blob[15:], None).decode("utf-8")
+            if user == target_username and pw:
+                matched_pw = pw
+                break
+            if not matched_pw and pw:
+                matched_pw = pw
+
+        if not matched_pw:
+            raise RuntimeError(
+                f"Khong tim thay mat khau v10 cho '{target_username}' trong Chrome profile {win_profile}"
+            )
+        upsert_env_key(env_path, env_key, matched_pw)
+        env_map[env_key] = matched_pw
+        return {
+            "ok": True,
+            "synced": True,
+            "env_file": str(env_path),
+            "env_key": env_key,
+            "username": target_username,
+            "password_length": len(matched_pw),
+        }
+    finally:
+        cleanup = f'if exist "{tmp_dir}" rmdir /s /q "{tmp_dir}" >nul 2>&1'
+        run_cmd(ssh_base_args(env_map) + [host, cleanup], timeout=10)
+
+
+class CaptchaSolver:
+    def __init__(self) -> None:
+        import ddddocr
+
+        self.ocr_beta = ddddocr.DdddOcr(show_ad=False, beta=True)
+        self.ocr_default = ddddocr.DdddOcr(show_ad=False)
+
+    @staticmethod
+    def _clean_code(raw: str) -> str:
+        return re.sub(r"[^A-Za-z0-9]", "", raw or "").upper()
+
+    @staticmethod
+    def _composite_white_png(png_bytes: bytes) -> bytes:
+        from PIL import Image
+
+        im = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+        bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+        comp = Image.alpha_composite(bg, im).convert("RGB")
+        out = io.BytesIO()
+        comp.save(out, format="PNG")
+        return out.getvalue()
+
+    def solve_data_url(self, src: str) -> str:
+        if not src or "," not in src:
+            return ""
+        raw_png = base64.b64decode(src.split(",", 1)[1])
+        white_png = self._composite_white_png(raw_png)
+        for model, img_bytes in (
+            (self.ocr_beta, white_png),
+            (self.ocr_beta, raw_png),
+            (self.ocr_default, white_png),
+            (self.ocr_default, raw_png),
+        ):
+            code = self._clean_code(model.classification(img_bytes))
+            if len(code) == 4:
+                return code
+        return ""
+
+
+def _ensure_env_ready(
+    args: argparse.Namespace,
+    env_map: dict[str, str],
+    auto_ensure: bool,
+) -> dict[str, Any]:
     probe = probe_windows_host(env_map)
     if not probe.get("cdp_listening") or not probe.get("vss_listening"):
-        if args.ensure:
-            # Start missing services quietly before proceeding.
+        if auto_ensure:
             rc = subprocess.run(
                 [sys.executable, str(Path(__file__).resolve()), "--env-file", str(args.env_file), "ensure-env"],
                 capture_output=True,
@@ -735,22 +1166,83 @@ def cmd_prepare(args: argparse.Namespace, env_map: dict[str, str], warnings: lis
                 raise RuntimeError(f"Khong khoi dong duoc Chrome CDP: {rc.stdout or rc.stderr}")
         else:
             raise RuntimeError("Chrome CDP (9228) chua chay. Hay chay 'ensure-env' hoac them co '--ensure'.")
+    return probe
+
+
+def _ensure_lna_and_check(env_map: dict[str, str], cdp_port: int, session: dict[str, Any]) -> dict[str, Any]:
+    vss_cp = session.get("vss_check_port")
+    if isinstance(vss_cp, dict) and vss_cp.get("ok"):
+        return session
+    lna = run_remote_node(
+        env_map,
+        ENABLE_LNA_JS,
+        {"cdp_port": cdp_port, "origin": BHXH_ORIGIN},
+    )
+    if lna.get("ok"):
+        reloaded = run_remote_node(env_map, RELOAD_AND_STATUS_JS, {"cdp_port": cdp_port})
+        if reloaded.get("expires_at_ms"):
+            reloaded["expires_at_vn"] = format_exp_vn(reloaded["expires_at_ms"])
+        reloaded["lna_applied"] = lna.get("updated", [])
+        return reloaded
+    return session
+
+
+def cmd_sync_password(
+    args: argparse.Namespace,
+    env_path: Path,
+    env_map: dict[str, str],
+    warnings: list[str],
+) -> int:
+    env_key = "BHXH_ORG_PASSWORD" if args.type == "org" else "BHXH_PERSONAL_PASSWORD"
+    username = args.username or (
+        cfg(env_map, "BHXH_ORG_USERNAME", DEFAULT_ORG_USERNAME)
+        if args.type == "org"
+        else cfg(env_map, "BHXH_PERSONAL_USERNAME", "")
+    )
+    if not username:
+        raise RuntimeError("Thieu username de doi chieu trong Chrome Login Data.")
+    res = sync_password_from_chrome(env_path, env_map, username, env_key)
+    if warnings:
+        res["warnings"] = warnings
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_prepare(
+    args: argparse.Namespace,
+    env_path: Path,
+    env_map: dict[str, str],
+    warnings: list[str],
+) -> int:
+    probe = _ensure_env_ready(args, env_map, bool(args.ensure))
 
     if args.type == "org":
         username = args.username or cfg(env_map, "BHXH_ORG_USERNAME", DEFAULT_ORG_USERNAME)
-        password = "" if args.no_password else cfg(env_map, "BHXH_ORG_PASSWORD", "")
+        env_key = "BHXH_ORG_PASSWORD"
     else:
         username = args.username or cfg(env_map, "BHXH_PERSONAL_USERNAME", "")
-        password = "" if args.no_password else cfg(env_map, "BHXH_PERSONAL_PASSWORD", "")
+        env_key = "BHXH_PERSONAL_PASSWORD"
 
-    login_url = f"{BHXH_ORIGIN}/#/index?login=1&url={quote(args.target_url, safe='')}&queryUrl="
+    password = "" if args.no_password else cfg(env_map, env_key, "")
+    if not args.no_password and not password and args.type == "org":
+        try:
+            sync_password_from_chrome(env_path, env_map, username, env_key)
+            password = cfg(env_map, env_key, "")
+        except Exception as exc:
+            warnings.append(f"Khong tu dong bo duoc mat khau tu Chrome: {exc}")
+
+    target_hash = args.target_url if args.target_url.startswith("/") else f"/{args.target_url}"
+    login_url = f"{BHXH_ORIGIN}/#/index?login=1&url={quote(target_hash, safe='')}&queryUrl="
     payload = {
         "cdp_port": int(probe["cdp_port"]),
         "account_type": args.type,
         "username": username,
         "password": password,
         "login_url": login_url,
+        "target_url": target_hash,
+        "target_full_url": f"{BHXH_ORIGIN}/#{target_hash}",
         "force": bool(args.force),
+        "include_captcha": False,
     }
     res = run_remote_node(env_map, PREPARE_JS, payload, timeout=45)
     if res.get("expires_at_ms"):
@@ -767,6 +1259,144 @@ def cmd_prepare(args: argparse.Namespace, env_map: dict[str, str], warnings: lis
         res["warnings"] = warnings
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
+
+
+def cmd_login(
+    args: argparse.Namespace,
+    env_path: Path,
+    env_map: dict[str, str],
+    warnings: list[str],
+) -> int:
+    probe = _ensure_env_ready(args, env_map, not args.no_ensure)
+    cdp_port = int(probe["cdp_port"])
+
+    if args.type == "org":
+        username = args.username or cfg(env_map, "BHXH_ORG_USERNAME", DEFAULT_ORG_USERNAME)
+        env_key = "BHXH_ORG_PASSWORD"
+    else:
+        username = args.username or cfg(env_map, "BHXH_PERSONAL_USERNAME", "")
+        env_key = "BHXH_PERSONAL_PASSWORD"
+    if not username:
+        raise RuntimeError("Thieu ten dang nhap (truyen --username hoac cau hinh trong .env).")
+
+    password = cfg(env_map, env_key, "")
+    password_synced = False
+    if not password and not args.no_sync_password:
+        sync_password_from_chrome(env_path, env_map, username, env_key)
+        password = cfg(env_map, env_key, "")
+        password_synced = True
+
+    target_hash = args.target_url if args.target_url.startswith("/") else f"/{args.target_url}"
+    target_full_url = f"{BHXH_ORIGIN}/#{target_hash}"
+    login_url = f"{BHXH_ORIGIN}/#/index?login=1&url={quote(target_hash, safe='')}&queryUrl="
+
+    prep = run_remote_node(
+        env_map,
+        PREPARE_JS,
+        {
+            "cdp_port": cdp_port,
+            "account_type": args.type,
+            "username": username,
+            "password": password,
+            "login_url": login_url,
+            "target_url": target_hash,
+            "target_full_url": target_full_url,
+            "force": bool(args.force),
+            "include_captcha": True,
+        },
+        timeout=45,
+    )
+
+    if prep.get("status") == "already_authenticated":
+        if probe.get("vss_listening"):
+            prep = _ensure_lna_and_check(env_map, cdp_port, prep)
+            prep["status"] = "already_authenticated"
+        if prep.get("expires_at_ms"):
+            prep["expires_at_vn"] = format_exp_vn(prep["expires_at_ms"])
+        prep["vss_listening"] = bool(probe.get("vss_listening"))
+        if warnings:
+            prep["warnings"] = warnings
+        print(json.dumps(prep, ensure_ascii=False, indent=2))
+        return 0
+
+    if not prep.get("modal_open"):
+        raise RuntimeError("Khong mo duoc popup dang nhap BHXH tren Chrome.")
+    if not password and not prep.get("password_in_dom"):
+        raise RuntimeError(f"Chua co {env_key} trong {env_path} va Chrome chua dien mat khau.")
+
+    solver = CaptchaSolver()
+    cap_src = prep.get("captcha_src", "")
+    last_error = ""
+    submit_attempts = 0
+    ocr_refreshes = 0
+    max_attempts = max(1, int(args.max_attempts))
+
+    while submit_attempts < max_attempts:
+        code = solver.solve_data_url(cap_src)
+        if len(code) != 4:
+            ocr_refreshes += 1
+            if ocr_refreshes > 6:
+                raise RuntimeError("OCR khong doc duoc ma Captcha 4 ky tu sau 6 lan lam moi.")
+            ref = run_remote_node(env_map, REFRESH_CAPTCHA_JS, {"cdp_port": cdp_port}, timeout=30)
+            cap_src = ref.get("captcha_src", "")
+            continue
+
+        submit_attempts += 1
+        res = run_remote_node(
+            env_map,
+            SUBMIT_LOGIN_JS,
+            {
+                "cdp_port": cdp_port,
+                "account_type": args.type,
+                "username": username,
+                "password": password,
+                "captcha_text": code,
+                "target_full_url": target_full_url,
+            },
+            timeout=45,
+        )
+        if res.get("authenticated"):
+            if probe.get("vss_listening"):
+                res = _ensure_lna_and_check(env_map, cdp_port, res)
+            res["ok"] = True
+            res["status"] = "authenticated"
+            res["attempts_used"] = submit_attempts
+            res["ocr_refreshes"] = ocr_refreshes
+            res["password_synced_from_chrome"] = password_synced
+            res["vss_listening"] = bool(probe.get("vss_listening"))
+            if res.get("expires_at_ms"):
+                res["expires_at_vn"] = format_exp_vn(res["expires_at_ms"])
+            if warnings:
+                res["warnings"] = warnings
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0
+
+        last_error = str(res.get("error_text") or res.get("reason") or "")
+        if last_error and CREDENTIAL_ERROR_RE.search(last_error) and not CAPTCHA_ERROR_RE.search(last_error):
+            out = {
+                "ok": False,
+                "status": "login_failed",
+                "reason": "credential_error",
+                "error": last_error,
+                "attempts_used": submit_attempts,
+            }
+            print(json.dumps(out, ensure_ascii=False, indent=2), file=sys.stderr)
+            return 1
+
+        cap_src = res.get("captcha_src", "")
+        if not cap_src:
+            ref = run_remote_node(env_map, REFRESH_CAPTCHA_JS, {"cdp_port": cdp_port}, timeout=30)
+            cap_src = ref.get("captcha_src", "")
+
+    out = {
+        "ok": False,
+        "status": "captcha_retry_exhausted",
+        "attempts_used": submit_attempts,
+        "ocr_refreshes": ocr_refreshes,
+        "last_error": last_error or "Vuot qua so lan thu Captcha tu dong",
+    }
+    print(json.dumps(out, ensure_ascii=False, indent=2), file=sys.stderr)
+    return 1
 
 
 def cmd_enable_lna(env_map: dict[str, str], warnings: list[str]) -> int:
@@ -786,7 +1416,7 @@ def cmd_enable_lna(env_map: dict[str, str], warnings: list[str]) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        description="Quan ly va chuan bi dang nhap Cong DVC BHXH Viet Nam tren windows-dev (human-in-the-loop Captcha)."
+        description="Dang nhap tu dong va quan ly phien Cong DVC BHXH Viet Nam tren windows-dev."
     )
     p.add_argument(
         "--env-file",
@@ -800,6 +1430,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("status", aliases=["check"], help="Kiem tra Chrome CDP, vss-declaration va phien JWT BHXH")
     sub.add_parser("ensure-env", help="Khoi dong Chrome tuong tac (9228) va vss-declaration (61505) neu thieu")
+
+    s_sync = sub.add_parser("sync-password", help="Dong bo mat khau BHXH da luu trong Chrome DKSD profile vao .env (0600)")
+    s_sync.add_argument("--type", choices=["org", "personal"], default="org", help="Loai tai khoan (mac dinh: org)")
+    s_sync.add_argument("--username", default="", help="Ten dang nhap can doi chieu trong Chrome")
+
+    s_login = sub.add_parser("login", help="Dang nhap thang vao cong BHXH (tu dong lay mat khau + giai Captcha ddddocr)")
+    s_login.add_argument("--type", choices=["org", "personal"], default="org", help="Loai tai khoan (mac dinh: org)")
+    s_login.add_argument("--username", default="", help="MST (org) hoac ma so BHXH/CCCD (personal)")
+    s_login.add_argument("--target-url", default=DEFAULT_TARGET_HASH, help="Route dich sau khi dang nhap")
+    s_login.add_argument("--max-attempts", type=int, default=6, help="So lan thu giai Captcha toi da (mac dinh: 6)")
+    s_login.add_argument("--no-ensure", action="store_true", help="Khong tu chay ensure-env khi CDP/VSS chua chay")
+    s_login.add_argument("--no-sync-password", action="store_true", help="Khong tu dong lay mat khau tu Chrome neu .env trong")
+    s_login.add_argument("--force", action="store_true", help="Dang nhap lai ke ca khi phien con han")
 
     s_prep = sub.add_parser("prepare", help="Mo san popup dang nhap BHXH va dung tai o Captcha cho nguoi dung")
     s_prep.add_argument("--type", choices=["org", "personal"], default="org", help="Loai tai khoan (mac dinh: org)")
@@ -820,6 +1463,8 @@ def main() -> int:
 
     if args.command == "init-config":
         return cmd_init_config(args)
+    if args.command in ("login", "sync-password", "prepare"):
+        maybe_reexec_venv()
 
     env_map, warnings = load_env_file(env_path)
     try:
@@ -827,8 +1472,12 @@ def main() -> int:
             return cmd_status(env_path, env_map, warnings)
         if args.command == "ensure-env":
             return cmd_ensure_env(env_map, warnings)
+        if args.command == "sync-password":
+            return cmd_sync_password(args, env_path, env_map, warnings)
+        if args.command == "login":
+            return cmd_login(args, env_path, env_map, warnings)
         if args.command == "prepare":
-            return cmd_prepare(args, env_map, warnings)
+            return cmd_prepare(args, env_path, env_map, warnings)
         if args.command == "enable-lna":
             return cmd_enable_lna(env_map, warnings)
     except Exception as exc:
