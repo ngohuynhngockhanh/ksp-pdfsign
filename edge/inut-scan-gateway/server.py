@@ -26,7 +26,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 SERVICE_NAME = "inut-scan-gateway"
 
 SCAN_TMP_ROOT = Path(os.environ.get("SCAN_TMP_ROOT", "/tmp/inut-scan"))
@@ -35,6 +35,9 @@ JOB_INACTIVITY_TIMEOUT_SEC = float(os.environ.get("SCAN_JOB_INACTIVITY_TIMEOUT_S
 JOB_TTL_SEC = float(os.environ.get("SCAN_JOB_TTL_SEC", "1800"))  # 30 min
 SWEEP_INTERVAL_SEC = float(os.environ.get("SCAN_SWEEP_INTERVAL_SEC", "300"))  # 5 min
 CANCEL_GRACE_SEC = 3.0
+WAKE_RETRY_MAX = int(os.environ.get("SCAN_WAKE_RETRY_MAX", "1"))
+WAKE_RETRY_DELAY_SEC = float(os.environ.get("SCAN_WAKE_RETRY_DELAY_SEC", "2.0"))
+SENSOR_PROBE_TIMEOUT_SEC = 5.0
 
 VALID_SOURCES = {
     "adf_duplex": "ADF Duplex",
@@ -59,6 +62,9 @@ FLATBED_MAX_HEIGHT_MM = 296.9  # fi-6230dj live max is 296.972mm
 PAGE_FILE_RE = re.compile(r"^page_(\d{4,})\.(jpg|png)$")
 SAFE_DEVICE_RE = re.compile(r"^[A-Za-z0-9_.:/@+-]{1,200}$")
 SAFE_JOB_ID_RE = re.compile(r"^[a-f0-9]{8,64}$")
+SENSOR_LINE_RE = re.compile(
+    r"^\s*--(page-loaded|cover-open|power-save|double-feed|error-code)\b(?:[^\n]*?)\s+\[([^\]]+)\](?:\s+\[(?:hardware|read-only|inactive)\])*\s*$"
+)
 
 logger = logging.getLogger(SERVICE_NAME)
 if not logger.handlers:
@@ -260,6 +266,82 @@ def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
                 pass
 
 
+def _clean_zero_byte_files(job_dir: Path) -> None:
+    if not job_dir.exists():
+        return
+    for child in job_dir.iterdir():
+        try:
+            if child.is_file() and child.stat().st_size == 0:
+                child.unlink()
+        except OSError:
+            pass
+
+
+def _parse_hardware_sensors(output: str) -> Dict[str, Any]:
+    sensors: Dict[str, Any] = {}
+    for line in output.splitlines():
+        m = SENSOR_LINE_RE.match(line)
+        if not m:
+            continue
+        key, raw_val = m.group(1), m.group(2).strip()
+        if not raw_val or raw_val.lower() == "inactive":
+            continue
+        if key == "error-code":
+            try:
+                code_int = int(raw_val, 0)
+                if code_int > 0:
+                    sensors[key] = f"0x{code_int:02x}"
+                elif code_int == 0:
+                    sensors[key] = "0"
+                else:
+                    sensors[key] = str(code_int)
+            except ValueError:
+                sensors[key] = raw_val
+        else:
+            sensors[key] = raw_val.lower()
+    return sensors
+
+
+def _read_hardware_sensors(device: str, timeout: float = SENSOR_PROBE_TIMEOUT_SEC) -> Dict[str, Any]:
+    """Query SANE hardware sensors via `scanimage -d <dev> -A`.
+
+    MUST only be called after any `scanimage` scan process has exited.
+    """
+    dev = (device or "").strip()
+    if not dev or dev.startswith("-") or not SAFE_DEVICE_RE.match(dev):
+        return {}
+    try:
+        proc = subprocess.run(
+            ["scanimage", "-d", dev, "-A"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("Hardware sensor probe failed for %s: %s", dev, exc)
+        return {}
+    return _parse_hardware_sensors(proc.stdout or "")
+
+
+def _format_sensor_flags(sensors: Dict[str, Any], *, is_adf: bool) -> Optional[str]:
+    flags: List[str] = []
+    if sensors.get("cover-open") == "yes":
+        flags.append("cover-open=yes")
+    if sensors.get("double-feed") == "yes":
+        flags.append("double-feed=yes")
+    if sensors.get("power-save") == "yes":
+        flags.append("power-save=yes")
+    err_code = sensors.get("error-code")
+    if err_code is not None and str(err_code) not in ("", "0", "0x0", "0x00"):
+        flags.append(f"error-code={err_code}")
+    if is_adf and sensors.get("page-loaded") == "no":
+        flags.append("page-loaded=no")
+    if not flags:
+        return None
+    return ", ".join(flags)
+
+
 @dataclass
 class ScanJob:
     job_id: str
@@ -276,6 +358,7 @@ class ScanJob:
     status: str = "running"  # running | completed | empty | partial | cancelled | error
     error_code: Optional[str] = None
     error_message: Optional[str] = None
+    sensors: Optional[Dict[str, Any]] = None
     started_at: str = field(default_factory=_utc_now_iso)
     finished_at: Optional[str] = None
     created_mono: float = field(default_factory=time.monotonic)
@@ -301,7 +384,7 @@ class ScanJob:
     def to_dict(self) -> Dict[str, Any]:
         with self.lock:
             avail = self.available_pages_locked()
-            return {
+            data: Dict[str, Any] = {
                 "job_id": self.job_id,
                 "status": self.status,
                 "device": self.device,
@@ -318,6 +401,9 @@ class ScanJob:
                 "started_at": self.started_at,
                 "finished_at": self.finished_at,
             }
+            if self.sensors:
+                data["sensors"] = dict(self.sensors)
+            return data
 
 
 class GatewayState:
@@ -526,10 +612,9 @@ class GatewayState:
                 self._jobs.pop(job_id, None)
             raise
 
-    def _run_job_worker(self, job: ScanJob, cmd: List[str]) -> None:
+    def _execute_scanimage_once(self, job: ScanJob, cmd: List[str]) -> tuple[int, str, int]:
         stderr_chunks: List[str] = []
         last_activity = [time.monotonic()]
-        is_adf = job.source in ("adf_duplex", "adf_simplex")
 
         def _record_page_path(path_str: str) -> None:
             name = Path(path_str.strip()).name
@@ -547,6 +632,8 @@ class GatewayState:
         def _stderr_reader(pipe: Any) -> None:
             total = 0
             try:
+                if pipe is None:
+                    return
                 for line in pipe:
                     last_activity[0] = time.monotonic()
                     if total < 4096:
@@ -555,10 +642,11 @@ class GatewayState:
             except Exception:
                 pass
             finally:
-                try:
-                    pipe.close()
-                except Exception:
-                    pass
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
 
         proc: Optional[subprocess.Popen[str]] = None
         try:
@@ -586,7 +674,11 @@ class GatewayState:
                     if (time.monotonic() - last_activity[0]) > JOB_INACTIVITY_TIMEOUT_SEC:
                         with job.lock:
                             job.timed_out = True
-                        logger.warning("Scan job %s timed out after %ss inactivity", job.job_id, JOB_INACTIVITY_TIMEOUT_SEC)
+                        logger.warning(
+                            "Scan job %s timed out after %ss inactivity",
+                            job.job_id,
+                            JOB_INACTIVITY_TIMEOUT_SEC,
+                        )
                         _terminate_process_group(proc)
                         return
                     time.sleep(0.5)
@@ -616,6 +708,74 @@ class GatewayState:
                         _record_page_path(child.name)
 
             stderr_text = "".join(stderr_chunks).strip()
+            with job.lock:
+                pages_count = len(job.seen_pages)
+            return rc, stderr_text, pages_count
+        finally:
+            if proc is not None and proc.poll() is None:
+                _terminate_process_group(proc)
+            with job.lock:
+                if job.proc is proc:
+                    job.proc = None
+
+    def _sleep_interruptible(self, job: ScanJob, delay_sec: float) -> bool:
+        """Sleep up to delay_sec in 0.2s increments. Returns False if cancelled early."""
+        deadline = time.monotonic() + max(0.0, delay_sec)
+        while True:
+            with job.lock:
+                if job.cancel_requested:
+                    return False
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True
+            time.sleep(min(0.2, remaining))
+
+    def _run_job_worker(self, job: ScanJob, cmd: List[str]) -> None:
+        is_adf = job.source in ("adf_duplex", "adf_simplex")
+        try:
+            max_retries = max(0, int(WAKE_RETRY_MAX))
+            attempt = 0
+            rc = -1
+            stderr_text = ""
+            pages_count = 0
+
+            while True:
+                with job.lock:
+                    if job.cancel_requested:
+                        pages_count = len(job.seen_pages)
+                        break
+
+                attempt += 1
+                rc, stderr_text, pages_count = self._execute_scanimage_once(job, cmd)
+                stderr_lower = stderr_text.lower()
+
+                with job.lock:
+                    cancelled_now = job.cancel_requested
+                    timed_out_now = job.timed_out
+
+                should_retry = (
+                    attempt <= max_retries
+                    and not cancelled_now
+                    and not timed_out_now
+                    and pages_count == 0
+                    and (
+                        rc == 9
+                        or "error during device i/o" in stderr_lower
+                        or (not is_adf and rc == 0 and "too few scanlines" in stderr_lower)
+                    )
+                )
+                if not should_retry:
+                    break
+
+                _clean_zero_byte_files(job.job_dir)
+                logger.warning(
+                    "Scanner cold-wake I/O error on attempt %d, retrying in %.1fs...",
+                    attempt,
+                    WAKE_RETRY_DELAY_SEC,
+                )
+                if not self._sleep_interruptible(job, WAKE_RETRY_DELAY_SEC):
+                    break
+
             stderr_lower = stderr_text.lower()
             # Filter out benign rounding notices from scanimage
             meaningful_err_lines = [
@@ -627,59 +787,81 @@ class GatewayState:
 
             with job.lock:
                 pages_count = len(job.seen_pages)
-                if job.cancel_requested:
-                    job.status = "cancelled"
-                    job.error_code = "cancelled"
-                    job.error_message = "Scan cancelled by user"
-                elif job.timed_out:
-                    job.status = "partial" if pages_count >= 1 else "error"
-                    job.error_code = "timeout"
-                    job.error_message = f"Scanner inactive for {int(JOB_INACTIVITY_TIMEOUT_SEC)}s"
-                elif rc == 0:
-                    if pages_count >= 1:
-                        job.status = "completed"
-                    elif not is_adf or "too few scanlines" in stderr_lower or "error during device i/o" in stderr_lower:
-                        job.status = "error"
-                        job.error_code = "hardware_io_error"
-                        job.error_message = err_summary or "Scanner returned 0 bytes (check power/lock/cover)"
-                    else:
-                        job.status = "empty"
-                        job.error_code = "no_docs"
-                        job.error_message = err_summary or "No pages were scanned"
-                elif rc == 7 or ("out of documents" in stderr_lower and pages_count == 0):
-                    if pages_count >= 1:
-                        job.status = "completed"
-                    else:
-                        job.status = "empty"
-                        job.error_code = "no_docs"
-                        job.error_message = err_summary or "Document feeder out of documents"
-                elif rc in (6, 8) or any(k in stderr_lower for k in ("jammed", "cover open", "double feed")):
-                    job.status = "partial" if pages_count >= 1 else "error"
-                    job.error_code = "jam_or_cover"
-                    job.error_message = err_summary or f"Scanner feeder jam or cover open (exit {rc})"
-                elif rc == 3:
-                    job.status = "partial" if pages_count >= 1 else "error"
-                    job.error_code = "device_busy"
-                    job.error_message = err_summary or "Scanner device is busy"
-                elif rc == 9 or "error during device i/o" in stderr_lower:
-                    job.status = "partial" if pages_count >= 1 else "error"
-                    job.error_code = "hardware_io_error"
-                    job.error_message = (
-                        err_summary
-                        or "Scanner device I/O or mechanical/optical error (check scanner power, lock switch, and ADF cover)"
-                    )
+                cancelled = job.cancel_requested
+                timed_out = job.timed_out
+
+            final_status: str
+            final_error_code: Optional[str] = None
+            final_error_message: Optional[str] = None
+
+            if cancelled:
+                final_status = "cancelled"
+                final_error_code = "cancelled"
+                final_error_message = "Scan cancelled by user"
+            elif timed_out:
+                final_status = "partial" if pages_count >= 1 else "error"
+                final_error_code = "timeout"
+                final_error_message = f"Scanner inactive for {int(JOB_INACTIVITY_TIMEOUT_SEC)}s"
+            elif rc == 0:
+                if pages_count >= 1:
+                    final_status = "completed"
+                elif not is_adf or "too few scanlines" in stderr_lower or "error during device i/o" in stderr_lower:
+                    final_status = "error"
+                    final_error_code = "hardware_io_error"
+                    final_error_message = err_summary or "Scanner returned 0 bytes (check power/lock/cover)"
                 else:
-                    job.status = "partial" if pages_count >= 1 else "error"
-                    job.error_code = f"scanimage_exit_{rc}"
-                    job.error_message = err_summary or f"scanimage exited with code {rc}"
-                # Clean up empty 0-byte artifact on flatbed/ADF failure
-                if not is_adf and pages_count == 0:
-                    p1 = job.page_path(1)
-                    if p1.exists() and p1.stat().st_size == 0:
-                        try:
-                            p1.unlink()
-                        except OSError:
-                            pass
+                    final_status = "empty"
+                    final_error_code = "no_docs"
+                    final_error_message = err_summary or "No pages were scanned"
+            elif rc == 7 or ("out of documents" in stderr_lower and pages_count == 0):
+                if pages_count >= 1:
+                    final_status = "completed"
+                else:
+                    final_status = "empty"
+                    final_error_code = "no_docs"
+                    final_error_message = err_summary or "Document feeder out of documents"
+            elif rc in (6, 8) or any(k in stderr_lower for k in ("jammed", "cover open", "double feed")):
+                final_status = "partial" if pages_count >= 1 else "error"
+                final_error_code = "jam_or_cover"
+                final_error_message = err_summary or f"Scanner feeder jam or cover open (exit {rc})"
+            elif rc == 3:
+                final_status = "partial" if pages_count >= 1 else "error"
+                final_error_code = "device_busy"
+                final_error_message = err_summary or "Scanner device is busy"
+            elif rc == 9 or "error during device i/o" in stderr_lower:
+                final_status = "partial" if pages_count >= 1 else "error"
+                final_error_code = "hardware_io_error"
+                final_error_message = (
+                    err_summary
+                    or "Scanner device I/O or mechanical/optical error (check scanner power, lock switch, and ADF cover)"
+                )
+            else:
+                final_status = "partial" if pages_count >= 1 else "error"
+                final_error_code = f"scanimage_exit_{rc}"
+                final_error_message = err_summary or f"scanimage exited with code {rc}"
+
+            # Query hardware sensors ONLY after scanimage exited and ONLY on hardware_io_error / jam_or_cover
+            sensors: Optional[Dict[str, Any]] = None
+            if not cancelled and final_error_code in ("hardware_io_error", "jam_or_cover"):
+                probed = _read_hardware_sensors(job.device)
+                if probed:
+                    sensors = probed
+                    flags_str = _format_sensor_flags(probed, is_adf=is_adf)
+                    if flags_str:
+                        if final_error_message:
+                            final_error_message = f"{final_error_message} ({flags_str})"
+                        else:
+                            final_error_message = flags_str
+
+            # Clean up empty 0-byte artifacts on failure
+            if pages_count == 0:
+                _clean_zero_byte_files(job.job_dir)
+
+            with job.lock:
+                job.status = final_status
+                job.error_code = final_error_code
+                job.error_message = final_error_message
+                job.sensors = sensors
                 job.finished_at = _utc_now_iso()
                 job.finished_mono = time.monotonic()
                 job.proc = None
@@ -693,8 +875,10 @@ class GatewayState:
                 job.finished_mono = time.monotonic()
                 job.proc = None
         finally:
-            if proc is not None and proc.poll() is None:
-                _terminate_process_group(proc)
+            with job.lock:
+                lingering = job.proc
+            if lingering is not None and lingering.poll() is None:
+                _terminate_process_group(lingering)
             with self._state_lock:
                 if self._active_job_id == job.job_id:
                     self._active_job_id = None
@@ -708,6 +892,7 @@ class GatewayState:
             proc = job.proc
         if proc is not None:
             _terminate_process_group(proc)
+        if proc is not None or self.get_active_job() is job:
             # Give worker thread a moment to finalize status & release lock
             deadline = time.monotonic() + 2.0
             while time.monotonic() < deadline:
