@@ -1,0 +1,12 @@
+[Unit]
+Description=iNut SANE Scanner Gateway HTTP Socket (77.88.207.29:14129)
+After=network.target
+
+[Socket]
+ListenStream=77.88.207.29:14129
+FreeBind=true
+Backlog=32
+NoDelay=true
+
+[Install]
+WantedBy=sockets.target

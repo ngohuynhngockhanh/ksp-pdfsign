@@ -1,6 +1,7 @@
 """Luu tru tam file PDF theo doc_id trong thu muc data."""
 from __future__ import annotations
 
+import os
 import re
 import uuid
 from pathlib import Path
@@ -29,10 +30,21 @@ def _validate_suffix(suffix: str) -> str:
 
 
 def save_upload(content: bytes, suffix: str = ".pdf") -> str:
-    """Luu file, tra ve doc_id."""
+    """Luu file nguyen tu (tmp + os.replace), tra ve doc_id."""
     clean_suffix = _validate_suffix(suffix)
     doc_id = uuid.uuid4().hex
-    (_docs_dir() / f"{doc_id}{clean_suffix}").write_bytes(content)
+    docs_dir = _docs_dir()
+    target = docs_dir / f"{doc_id}{clean_suffix}"
+    tmp_path = docs_dir / f".{doc_id}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        tmp_path.write_bytes(content)
+        os.replace(tmp_path, target)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return doc_id
 
 

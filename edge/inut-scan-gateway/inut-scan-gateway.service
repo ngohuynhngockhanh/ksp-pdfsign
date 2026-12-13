@@ -1,0 +1,28 @@
+[Unit]
+Description=iNut SANE Scanner HTTP Gateway (:14129)
+Requires=inut-scan-gateway.socket
+After=inut-scan-gateway.socket network.target
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/inut-scan-gateway
+EnvironmentFile=/etc/inut-scan-gateway/env
+ExecStart=/usr/bin/python3 -m uvicorn server:app --fd 3 --no-access-log --log-level warning
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+NoNewPrivileges=yes
+PrivateDevices=no
+PrivateTmp=no
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+MemoryHigh=384M
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

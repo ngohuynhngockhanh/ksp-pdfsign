@@ -482,6 +482,7 @@ export interface OrderRec {
 
 export const DOC_TYPES: Record<string, string> = {
   "": "Chưa phân loại",
+  xuat_xuong: "Giấy chứng nhận xuất xưởng",
   bbbg: "Biên bản bàn giao",
   bbnt: "Biên bản nghiệm thu",
   hop_dong: "Hợp đồng",
@@ -4924,6 +4925,100 @@ export const api = {
       },
     );
   },
+
+  // --- In A4 Brother ---
+  async printDocumentA4(
+    docPk: number,
+    options: {
+      duplex?: "simplex" | "long" | "short" | "duplexlong" | "duplexshort";
+      copies?: number;
+      paper_size?: "A4" | "A5" | "A6" | "B5" | "Letter" | "Legal";
+      page_range?: string | null;
+      prefer_signed?: boolean;
+    } = {},
+  ) {
+    return req<{
+      ok?: boolean;
+      success?: boolean;
+      message?: string;
+      job_id?: number;
+      printer_name?: string;
+    }>(`/api/brother/print-document/${docPk}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options),
+    });
+  },
+
+  // --- May scan tu xa (AArch64 Remote Scanner) ---
+  async scannerStatus() {
+    return req<ScannerStatusResponse>("/api/scanner/status");
+  },
+  async scannerGetConfig() {
+    return req<ScannerConfig>("/api/scanner/config");
+  },
+  async scannerUpdateConfig(payload: ScannerConfigUpdate) {
+    return req<ScannerConfig>("/api/scanner/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+  async scannerStartJob(payload: ScannerJobStartPayload) {
+    return req<ScannerJobStartResponse>("/api/scanner/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  },
+  async scannerGetJob(jobId: string) {
+    return req<ScannerSessionState>(
+      `/api/scanner/jobs/${encodeURIComponent(jobId)}`,
+    );
+  },
+  async scannerCancelJob(jobId: string) {
+    return req<ScannerCancelResponse>(
+      `/api/scanner/jobs/${encodeURIComponent(jobId)}/cancel`,
+      { method: "POST" },
+    );
+  },
+  async scannerGetSession(sessionId: string) {
+    return req<ScannerSessionState>(
+      `/api/scanner/sessions/${encodeURIComponent(sessionId)}`,
+    );
+  },
+  async scannerPatchPages(sessionId: string, payload: ScannerPatchPagesPayload) {
+    return req<ScannerSessionState>(
+      `/api/scanner/sessions/${encodeURIComponent(sessionId)}/pages`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+  async scannerOcrTitle(sessionId: string) {
+    return req<ScannerSessionState>(
+      `/api/scanner/sessions/${encodeURIComponent(sessionId)}/ocr-title`,
+      { method: "POST" },
+    );
+  },
+  async scannerSaveSession(sessionId: string, payload: ScannerSavePayload) {
+    return req<ScannerSaveResponse>(
+      `/api/scanner/sessions/${encodeURIComponent(sessionId)}/save`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+  async scannerDeleteSession(sessionId: string) {
+    return req<{ ok: boolean }>(
+      `/api/scanner/sessions/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" },
+    );
+  },
 };
 
 // --- Kieu du lieu ton kho ---
@@ -7358,5 +7453,181 @@ export interface PartnerDebtCustomsReconResp {
   };
   declarations: CustomsReconDeclItem[];
   in_transit_payments: CustomsReconInTransitItem[];
+}
+
+// --- Remote Scanner (AArch64 Fujitsu fi-6230) ---
+export type ScannerSource = "adf_duplex" | "adf_simplex" | "flatbed";
+export type ScannerColorMode = "color" | "gray" | "lineart";
+export type ScannerPageSize = "a4" | "letter" | "legal" | "auto";
+export type ScannerRotation = 0 | 90 | 180 | 270;
+export type ScannerJobStatus =
+  | "running"
+  | "processing"
+  | "ready"
+  | "saved"
+  | "empty"
+  | "partial"
+  | "cancelled"
+  | "error";
+export type ScannerOcrStatus =
+  | "pending"
+  | "running"
+  | "done"
+  | "fallback"
+  | "error"
+  | "skipped";
+
+export interface ScannerDevice {
+  id: string;
+  vendor: string;
+  model: string;
+  type: string;
+}
+
+export interface ScannerStatusResponse {
+  enabled: boolean;
+  configured: boolean;
+  gateway_ok: boolean;
+  gateway_url: string;
+  gateway_error?: string | null;
+  devices: ScannerDevice[];
+  default_device?: string | null;
+  busy: boolean;
+  active_job_id?: string | null;
+  active_job_owner?: string | null;
+  vision_model: string;
+  tesseract_vie_available: boolean;
+}
+
+export interface ScannerConfig {
+  scanner_enabled: boolean;
+  scanner_base_url: string;
+  scanner_allowed_hosts: string;
+  scanner_api_token_set: boolean;
+  scanner_default_dpi: number;
+  scanner_default_source: ScannerSource;
+  scanner_default_color_mode: ScannerColorMode;
+  scanner_blank_threshold: number;
+  scanner_vision_model: string;
+  scanner_ocr_use_ai: boolean;
+  scanner_auto_deskew: boolean;
+}
+
+export type ScannerConfigUpdate = Partial<
+  Omit<ScannerConfig, "scanner_api_token_set">
+> & {
+  scanner_api_token?: string;
+};
+
+export interface ScannerJobStartPayload {
+  source: ScannerSource;
+  dpi: number;
+  color_mode: ScannerColorMode;
+  page_size: ScannerPageSize;
+  double_feed_detect: boolean;
+  auto_drop_blank: boolean;
+  auto_deskew: boolean;
+  auto_ocr_title: boolean;
+  auto_save: boolean;
+  session_id?: string | null;
+  customer_id?: number | null;
+  order_id?: number | null;
+  folder_id?: number | null;
+  doc_type?: string | null;
+  note?: string | null;
+  title_override?: string | null;
+  notify_telegram?: boolean;
+}
+
+export interface ScannerJobStartResponse {
+  job_id: string;
+  session_id: string;
+  status: string;
+}
+
+export interface ScannerCancelResponse {
+  ok: boolean;
+  status: string;
+}
+
+export interface ScannerPageItem {
+  page_id: string;
+  index: number;
+  width: number;
+  height: number;
+  size_bytes: number;
+  rotation: ScannerRotation;
+  is_blank: boolean;
+  blank_reason?: string | null;
+  excluded: boolean;
+  thumb_url: string;
+  preview_url: string;
+}
+
+export interface ScannerSavedDocument {
+  id: number;
+  doc_id: string;
+  filename: string;
+  doc_type?: string | null;
+  customer_id?: number | null;
+  signed: boolean;
+  size_bytes?: number;
+  page_count?: number;
+}
+
+export interface ScannerSessionState {
+  job_id: string;
+  session_id: string;
+  status: ScannerJobStatus;
+  gateway_status?: string | null;
+  pages_scanned: number;
+  pages_received: number;
+  blank_count: number;
+  error_code?: string | null;
+  error_message?: string | null;
+  ocr_status: ScannerOcrStatus;
+  ocr_engine?: string | null;
+  suggested_title?: string | null;
+  suggested_doc_type?: string | null;
+  suggested_rotation?: number | null;
+  ocr_excerpt?: string | null;
+  pages: ScannerPageItem[];
+  estimated_pdf_mb: number;
+  saved_document?: ScannerSavedDocument | null;
+  warnings?: string[];
+}
+
+export interface ScannerPatchPagesPayload {
+  pages?: Array<{
+    page_id: string;
+    rotation: ScannerRotation;
+    excluded: boolean;
+  }>;
+  rotate_all_delta?: 90 | 180 | 270;
+}
+
+export interface ScannerSavePayload {
+  title: string;
+  doc_type?: string | null;
+  customer_id?: number | null;
+  order_id?: number | null;
+  folder_id?: number | null;
+  note?: string | null;
+  notify_telegram?: boolean;
+}
+
+export interface ScannerSaveResponse {
+  document: {
+    id: number;
+    doc_id: string;
+    filename: string;
+    doc_type?: string | null;
+    customer_id?: number | null;
+    signed: boolean;
+  };
+  drive_item?: unknown;
+  size_bytes: number;
+  page_count: number;
+  warnings: string[];
 }
 

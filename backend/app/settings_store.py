@@ -48,10 +48,22 @@ ALLOWED_KEYS: dict[str, str] = {
     "telegram_tts_filter_enabled": "bool",
     "telegram_tts_regex": "str",
     "telegram_tts_alarm_sound": "str",
+    "scanner_enabled": "bool",
+    "scanner_base_url": "str",
+    "scanner_allowed_hosts": "str",
+    "scanner_api_token": "str",
+    "scanner_default_dpi": "int",
+    "scanner_default_source": "str",
+    "scanner_default_color_mode": "str",
+    "scanner_blank_threshold": "float",
+    "scanner_vision_model": "str",
+    "scanner_ocr_use_ai": "bool",
+    "scanner_auto_deskew": "bool",
+    "scanner_timeout": "float",
 }
 
 # Key bi mat — che khi tra ra web (GET /settings)
-SECRET_KEYS = {"ai_api_key", "nas_password", "ihoadon_password", "smtp_password"}
+SECRET_KEYS = {"ai_api_key", "nas_password", "ihoadon_password", "smtp_password", "scanner_api_token"}
 _ENC_PREFIX = "enc:"
 
 
@@ -71,12 +83,12 @@ def _coerce(kind: str, raw: str) -> Any:
     return str(raw)
 
 
-def get_overrides() -> dict[str, str]:
+def get_overrides(*, data_path=None) -> dict[str, str]:
     """Doc toan bo override tu DB -> {key: value_str}. Loi/khong co bang -> {}."""
     try:
         from . import db as dbmod
 
-        dbmod._init_engine()
+        dbmod._init_engine(data_path=data_path)
         with dbmod._SessionLocal() as s:
             rows = s.query(dbmod.AppSetting).all()
             out = {}
@@ -86,7 +98,7 @@ def get_overrides() -> dict[str, str]:
                 value = r.value
                 if r.key in SECRET_KEYS and value.startswith(_ENC_PREFIX):
                     from . import crypto
-                    value = crypto.decrypt(value[len(_ENC_PREFIX):])
+                    value = crypto.decrypt(value[len(_ENC_PREFIX):], data_path=data_path)
                 out[r.key] = value
             return out
     except Exception:
@@ -95,7 +107,7 @@ def get_overrides() -> dict[str, str]:
 
 def apply_overrides(settings) -> None:
     """Ap override tu DB len object Settings (mutate tai cho)."""
-    ov = get_overrides()
+    ov = get_overrides(data_path=settings.data_path)
     for key, raw in ov.items():
         kind = ALLOWED_KEYS.get(key)
         if not kind:

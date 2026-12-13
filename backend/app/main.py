@@ -187,6 +187,7 @@ from .web_ads_api import router as web_ads_router  # noqa: E402
 from .drive_api import router as drive_router  # noqa: E402
 from .ci_preview_api import router as ci_preview_router, start_ci_preview_sweeper  # noqa: E402
 from .brother_print_api import router as brother_print_router  # noqa: E402
+from .scanner_api import router as scanner_router  # noqa: E402
 
 app = FastAPI(title="ksp-pdfsign", version="2.0.0")
 app.include_router(inv_router)
@@ -206,6 +207,7 @@ app.include_router(drive_router)
 app.include_router(ci_preview_router)
 app.include_router(brother_print_router)
 app.include_router(partner_debt_router)
+app.include_router(scanner_router)
 
 
 
@@ -398,6 +400,8 @@ def _startup():
         _cleanup_facebook_messages(db, settings)
         drive.purge_expired_ephemeral_folders(db)
         start_ci_preview_sweeper(settings)
+        from . import scanner as _scanner
+        _scanner.start_scan_session_sweeper(settings)
         telegram.start_poller(settings)
         from . import customs_check_runner
         customs_check_runner.auto_seed_tasks_from_decls(db)
@@ -1490,10 +1494,14 @@ def sign(
     if body.existing_document_id:
         doc = db.get(Document, body.existing_document_id)
     if doc is not None:
+        old_doc_id = doc.doc_id
+        was_countersign = bool(doc.lio_session_id or doc.signed)
         doc.doc_id = signed_id
         doc.signed_upload_id = signed_id
         clean_name = doc.filename if doc.filename.lower().endswith(".pdf") else f"{doc.filename}.pdf"
-        doc.signed_upload_name = f"da-ky-2-ben-{clean_name}"
+        doc.signed_upload_name = (
+            f"da-ky-2-ben-{clean_name}" if was_countersign else f"da-ky-{clean_name}"
+        )
         doc.signed_upload_at = datetime.utcnow()
         doc.signed = True
         if signer_label and signer_label.upper() not in (doc.signer_name or "").upper():
@@ -1506,6 +1514,8 @@ def sign(
             doc.order_id = body.order_id
         db.commit()
         db.refresh(doc)
+        if old_doc_id and old_doc_id != signed_id:
+            _gc_unreferenced_doc_files(db, {old_doc_id})
         _audit(db, user, "sign", doc.filename, f"ký tiếp hồ sơ #{doc.id} loại={dtype or '?'}")
         if doc.lio_session_id and doc.lio_status == "signed":
             try:

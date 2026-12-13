@@ -9,6 +9,7 @@ max_tokens lon (>=3500), neu nho content se rong.
 """
 from __future__ import annotations
 
+import base64
 import json
 
 import httpx
@@ -32,11 +33,22 @@ def _parse_json_loose(text: str) -> dict:
     return obj
 
 
-def chat(settings: Settings, messages: list[dict], temperature: float = 0.7) -> str:
+def chat(
+    settings: Settings,
+    messages: list[dict],
+    temperature: float = 0.7,
+    *,
+    model: str | None = None,
+    max_tokens: int | None = None,
+    timeout: float | None = None,
+) -> str:
     """Goi /chat/completions, tra ve content cua message dau tien."""
     if not settings.ai_enabled:
         raise AINotConfigured("Chưa cấu hình AI (đặt AI_ENABLED=true trong .env)")
     url = settings.ai_base_url.rstrip("/") + "/chat/completions"
+    eff_model = (model or settings.ai_model or "").strip()
+    eff_max_tokens = int(max_tokens) if max_tokens is not None else int(settings.ai_max_tokens)
+    eff_timeout = float(timeout) if timeout is not None else float(settings.ai_timeout)
     try:
         resp = httpx.post(
             url,
@@ -45,12 +57,13 @@ def chat(settings: Settings, messages: list[dict], temperature: float = 0.7) -> 
                 "Content-Type": "application/json",
             },
             json={
-                "model": settings.ai_model,
+                "model": eff_model,
                 "messages": messages,
-                "max_tokens": settings.ai_max_tokens,
+                "max_tokens": eff_max_tokens,
                 "temperature": temperature,
             },
-            timeout=settings.ai_timeout,
+            timeout=eff_timeout,
+            follow_redirects=False,
         )
     except httpx.HTTPError as e:
         raise AIError(f"Không gọi được AI ({url}): {e}")
@@ -68,6 +81,94 @@ def chat(settings: Settings, messages: list[dict], temperature: float = 0.7) -> 
         raise AIError(
             "AI trả về nội dung rỗng — thử tăng AI_MAX_TOKENS (model reasoning cần ≥3500)"
         )
+    return content
+
+
+def chat_vision(
+    settings: Settings,
+    prompt: str,
+    image_bytes: bytes,
+    *,
+    mime_type: str = "image/jpeg",
+    system: str | None = None,
+    model: str | None = None,
+    max_tokens: int = 800,
+    timeout: float = 20.0,
+    temperature: float = 0.1,
+) -> str:
+    """Goi OpenAI-compat Vision (/chat/completions voi image_url data URI)."""
+    if not settings.ai_enabled:
+        raise AINotConfigured("Chưa cấu hình AI (đặt AI_ENABLED=true trong .env)")
+    if not image_bytes:
+        raise AIError("Dữ liệu ảnh trống")
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    messages: list[dict] = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append(
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{mime_type};base64,{b64}"},
+                },
+            ],
+        }
+    )
+    eff_model = (model or getattr(settings, "scanner_vision_model", "") or settings.ai_model).strip()
+    return chat(
+        settings,
+        messages,
+        temperature=temperature,
+        model=eff_model,
+        max_tokens=max_tokens,
+        timeout=timeout,
+    )
+
+
+def chat_ollama_vision(
+    prompt: str,
+    image_bytes: bytes,
+    *,
+    model: str = "gemma3:4b",
+    base_url: str = "http://127.0.0.1:11434",
+    system: str | None = None,
+    timeout: float = 25.0,
+) -> str:
+    """Goi Ollama Vision cuc bo (offline fallback, vd gemma3:4b tai 127.0.0.1:11434)."""
+    if not image_bytes:
+        raise AIError("Dữ liệu ảnh trống")
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    messages: list[dict] = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt, "images": [b64]})
+    url = base_url.rstrip("/") + "/api/chat"
+    try:
+        resp = httpx.post(
+            url,
+            json={
+                "model": model,
+                "stream": False,
+                "messages": messages,
+                "options": {"temperature": 0.1},
+            },
+            timeout=timeout,
+            follow_redirects=False,
+        )
+    except httpx.HTTPError as e:
+        raise AIError(f"Không gọi được Ollama ({url}): {e}")
+    if resp.status_code != 200:
+        raise AIError(f"Ollama trả lỗi HTTP {resp.status_code}: {resp.text[:300]}")
+    try:
+        data = resp.json()
+    except Exception as e:  # noqa: BLE001
+        raise AIError(f"Không đọc được response Ollama: {e}") from e
+    content = ((data.get("message") or {}).get("content") or "").strip()
+    if not content:
+        raise AIError("Ollama trả về nội dung rỗng")
     return content
 
 

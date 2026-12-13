@@ -20,3 +20,5 @@ gdown==5.2.0
 reportlab==5.0.1
 python-barcode==0.16.1
 qrcode==8.2
+img2pdf==0.6.3
+pytesseract==0.3.13

@@ -18,6 +18,22 @@ _registered_host: str | None = None
 _last_error: str = ""
 
 _ILLEGAL = set('\\/:*?"<>|')
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {
+        "CON", "PRN", "AUX", "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+)
+_MAX_SEGMENT_UTF8_BYTES = 200
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max_bytes].decode("utf-8", errors="ignore").rstrip(" ._-")
 
 
 class NasDisabled(RuntimeError):
@@ -98,14 +114,95 @@ def _root(settings: Settings) -> str:
 
 
 def _sanitize(name: str) -> str:
-    name = "".join("_" if c in _ILLEGAL else c for c in (name or "")).strip().strip(".")
-    return name or "_chua-phan-loai"
+    cleaned = _CONTROL_RE.sub(" ", name or "")
+    cleaned = "".join("_" if c in _ILLEGAL else c for c in cleaned).strip().strip(".")
+    if not cleaned:
+        return "_chua-phan-loai"
+    stem, dot, ext = cleaned.rpartition(".")
+    if not dot or not stem:
+        stem, ext_part = cleaned, ""
+    else:
+        ext_part = "." + ext if len(ext) <= 10 else ""
+        if not ext_part:
+            stem = cleaned
+    if stem.strip().upper() in _WINDOWS_RESERVED_NAMES:
+        stem = f"_{stem.strip()}"
+    budget = max(16, _MAX_SEGMENT_UTF8_BYTES - len(ext_part.encode("utf-8")))
+    stem = _truncate_utf8(stem, budget) or "_file"
+    return f"{stem}{ext_part}"
+
+
+def _append_disambiguator(filename: str, suffix: str) -> str:
+    clean = _sanitize(filename)
+    stem, dot, ext = clean.rpartition(".")
+    if dot and stem and len(ext) <= 10:
+        ext_part = f".{ext}"
+    else:
+        stem, ext_part = clean, ""
+    tag = f"_{suffix}"
+    budget = max(16, _MAX_SEGMENT_UTF8_BYTES - len(ext_part.encode("utf-8")) - len(tag.encode("utf-8")))
+    stem = _truncate_utf8(stem, budget) or "_file"
+    return f"{stem}{tag}{ext_part}"
 
 
 def remote_path(settings: Settings, customer_name: str, filename: str) -> str:
     folder = _sanitize(customer_name)
     fname = _sanitize(filename) or "document.pdf"
     return rf"{_base(settings)}\{settings.nas_base_path}\{folder}\{fname}"
+
+
+def resolve_document_remote_path(
+    settings: Settings,
+    db_session,
+    doc,
+    *,
+    check_remote_exists: bool = False,
+) -> str:
+    """Chon duong dan NAS cho 1 Document, tu them hau to _{doc_id[:6]} neu trung ten/duong dan voi ho so khac."""
+    from sqlalchemy import func, select
+    from .db import Document
+
+    cust = doc.customer.name if doc.customer else ""
+    base_fname = _sanitize(doc.filename) or "document.pdf"
+    target = remote_path(settings, cust, base_fname)
+
+    conflict_in_db = False
+    if db_session is not None:
+        cond_same_cust = (
+            Document.customer_id.is_(None)
+            if doc.customer_id is None
+            else (Document.customer_id == doc.customer_id)
+        )
+        other_same_name = db_session.scalar(
+            select(Document.id).where(
+                Document.id != doc.id,
+                cond_same_cust,
+                func.lower(Document.filename) == (doc.filename or "").lower(),
+            ).limit(1)
+        )
+        other_same_path = db_session.scalar(
+            select(Document.id).where(
+                Document.id != doc.id,
+                Document.nas_path == target,
+            ).limit(1)
+        )
+        if other_same_name is not None or other_same_path is not None:
+            conflict_in_db = True
+
+    conflict_remote = False
+    if not conflict_in_db and check_remote_exists and (doc.nas_path or "") != target:
+        try:
+            _ensure_session(settings)
+            if smbclient.path.exists(target):
+                conflict_remote = True
+        except Exception:  # noqa: BLE001
+            conflict_remote = False
+
+    if conflict_in_db or conflict_remote:
+        short_tag = (getattr(doc, "doc_id", "") or "")[:6] or f"id{doc.id}"
+        disambig = _append_disambiguator(base_fname, short_tag)
+        target = remote_path(settings, cust, disambig)
+    return target
 
 
 def test_connection(settings: Settings) -> tuple[bool, str]:
@@ -133,8 +230,7 @@ def sync_document(settings: Settings, db_session, doc) -> tuple[bool, str]:
     except Exception as e:  # noqa: BLE001
         _last_error = f"Ho so {doc.id}: khong doc duoc file ({e})"
         return False, _last_error
-    cust = doc.customer.name if doc.customer else ""
-    target = remote_path(settings, cust, doc.filename)
+    target = resolve_document_remote_path(settings, db_session, doc, check_remote_exists=True)
     try:
         old = doc.nas_path
         if old and old != target:  # doi thu muc -> xoa ban cu

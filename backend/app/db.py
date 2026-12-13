@@ -2198,11 +2198,12 @@ def _configure_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
         cursor.close()
 
 
-def _init_engine():
+def _init_engine(data_path=None):
     global _engine, _SessionLocal
     if _engine is not None:
         return
-    db_path = get_settings().data_path / "ksp.db"
+    base_dir = data_path if data_path is not None else get_settings().data_path
+    db_path = base_dir / "ksp.db"
     _engine = create_engine(
         f"sqlite:///{db_path}",
         connect_args={"check_same_thread": False},

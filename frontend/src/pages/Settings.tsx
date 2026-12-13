@@ -8,6 +8,11 @@ import {
   type Customer,
   type CustomerInvoice,
   type EmailSyncSettings,
+  type ScannerColorMode,
+  type ScannerConfig,
+  type ScannerConfigUpdate,
+  type ScannerSource,
+  type ScannerStatusResponse,
   type ServiceApiKeyItem,
   type SpxSettings,
 } from "../api";
@@ -31,16 +36,31 @@ function vnd(n: number): string {
   return Math.round(n).toLocaleString("vi-VN");
 }
 
-type SettingsTab = "all" | "ai" | "nas" | "invoices" | "logistics" | "relay";
+type SettingsTab = "all" | "ai" | "nas" | "scanner" | "invoices" | "logistics" | "relay";
 
 const SETTINGS_TABS: Array<ResponsiveTabItem<SettingsTab>> = [
   { id: "all", label: "Tất cả", icon: "layers" },
   { id: "ai", label: "AI & Training", icon: "bot" },
   { id: "nas", label: "Lưu trữ NAS", icon: "hard-drive" },
+  { id: "scanner", label: "Máy scan từ xa", icon: "scan-line" },
   { id: "invoices", label: "iHOADON & Zoho", icon: "receipt" },
   { id: "logistics", label: "SPX Express", icon: "truck" },
   { id: "relay", label: "SMTP & API Keys", icon: "key" },
 ];
+
+const DEFAULT_SCANNER_CONFIG: ScannerConfig = {
+  scanner_enabled: false,
+  scanner_base_url: "http://77.88.207.29:14129",
+  scanner_allowed_hosts: "77.88.207.29,127.0.0.1,localhost",
+  scanner_api_token_set: false,
+  scanner_default_dpi: 300,
+  scanner_default_source: "adf_duplex",
+  scanner_default_color_mode: "color",
+  scanner_blank_threshold: 0.003,
+  scanner_vision_model: "agycli/gemini-4-hydrogen-low",
+  scanner_ocr_use_ai: true,
+  scanner_auto_deskew: true,
+};
 
 export function Settings({
   usingDefaultSecrets = false,
@@ -92,6 +112,13 @@ export function Settings({
   const [spxTestMsg, setSpxTestMsg] = useState("");
   const [spxBusy, setSpxBusy] = useState(false);
 
+  // Remote Scanner (AArch64) state
+  const [scannerCfg, setScannerCfg] = useState<ScannerConfig>(DEFAULT_SCANNER_CONFIG);
+  const [scannerStatus, setScannerStatus] = useState<ScannerStatusResponse | null>(null);
+  const [scannerToken, setScannerToken] = useState("");
+  const [scannerTestMsg, setScannerTestMsg] = useState("");
+  const [scannerBusy, setScannerBusy] = useState(false);
+
   // Service API Keys (Email + Telegram Relay)
   const [svcKeys, setSvcKeys] = useState<ServiceApiKeyItem[]>([]);
   const [svcName, setSvcName] = useState("");
@@ -104,16 +131,27 @@ export function Settings({
   async function load() {
     setErr("");
     try {
-      const [settings, status, unmatchedRows, customerRows, zohoCfg, spxCfg, svcRes] =
-        await Promise.all([
-          api.getAppSettings(),
-          api.ihoadonCustomerSyncStatus(),
-          api.ihoadonUnmatched(),
-          api.listCustomers(),
-          api.emailSyncSettings().catch(() => null),
-          fetchSpxSettings().catch(() => null),
-          api.listServiceKeys().catch(() => null),
-        ]);
+      const [
+        settings,
+        status,
+        unmatchedRows,
+        customerRows,
+        zohoCfg,
+        spxCfg,
+        svcRes,
+        scanCfg,
+        scanSt,
+      ] = await Promise.all([
+        api.getAppSettings(),
+        api.ihoadonCustomerSyncStatus(),
+        api.ihoadonUnmatched(),
+        api.listCustomers(),
+        api.emailSyncSettings().catch(() => null),
+        fetchSpxSettings().catch(() => null),
+        api.listServiceKeys().catch(() => null),
+        api.scannerGetConfig().catch(() => null),
+        api.scannerStatus().catch(() => null),
+      ]);
       setS(settings);
       setSyncStatus(status && typeof status.total === "number" ? status : null);
       setUnmatched(Array.isArray(unmatchedRows) ? unmatchedRows : []);
@@ -121,6 +159,8 @@ export function Settings({
       if (zohoCfg && typeof zohoCfg.mode === "string") setZohoSettings(zohoCfg);
       if (spxCfg && typeof spxCfg.spx_username === "string") setSpxSettings(spxCfg);
       if (svcRes && Array.isArray(svcRes.keys)) setSvcKeys(svcRes.keys);
+      if (scanCfg) setScannerCfg(scanCfg);
+      if (scanSt) setScannerStatus(scanSt);
     } catch (e) {
       setErr((e as Error).message);
     }
@@ -406,6 +446,94 @@ export function Settings({
       toast.error(m);
     } finally {
       setSpxBusy(false);
+    }
+  }
+
+  async function saveScanner(): Promise<boolean> {
+    setScannerBusy(true);
+    setScannerTestMsg("");
+    try {
+      const payload: ScannerConfigUpdate = {
+        scanner_enabled: scannerCfg.scanner_enabled,
+        scanner_base_url: scannerCfg.scanner_base_url.trim(),
+        scanner_allowed_hosts: scannerCfg.scanner_allowed_hosts.trim(),
+        scanner_default_dpi: scannerCfg.scanner_default_dpi,
+        scanner_default_source: scannerCfg.scanner_default_source,
+        scanner_default_color_mode: scannerCfg.scanner_default_color_mode,
+        scanner_blank_threshold: scannerCfg.scanner_blank_threshold,
+        scanner_vision_model: scannerCfg.scanner_vision_model.trim(),
+        scanner_ocr_use_ai: scannerCfg.scanner_ocr_use_ai,
+        scanner_auto_deskew: scannerCfg.scanner_auto_deskew,
+      };
+      if (scannerToken.trim()) {
+        payload.scanner_api_token = scannerToken.trim();
+      }
+      const updated = await api.scannerUpdateConfig(payload);
+      setScannerCfg(updated);
+      setScannerToken("");
+      const okMsg = "Đã lưu cấu hình máy scan từ xa (mã hóa Fernet).";
+      setScannerTestMsg(okMsg);
+      toast.success(okMsg);
+      const st = await api.scannerStatus().catch(() => null);
+      if (st) setScannerStatus(st);
+      return true;
+    } catch (e: unknown) {
+      const m = (e as Error)?.message || "Lỗi lưu cấu hình máy scan.";
+      setScannerTestMsg(m);
+      toast.error(m);
+      return false;
+    } finally {
+      setScannerBusy(false);
+    }
+  }
+
+  async function testScanner() {
+    setScannerBusy(true);
+    setScannerTestMsg("Đang lưu cấu hình và kiểm tra kết nối máy scan…");
+    try {
+      const payload: ScannerConfigUpdate = {
+        scanner_enabled: scannerCfg.scanner_enabled,
+        scanner_base_url: scannerCfg.scanner_base_url.trim(),
+        scanner_allowed_hosts: scannerCfg.scanner_allowed_hosts.trim(),
+        scanner_default_dpi: scannerCfg.scanner_default_dpi,
+        scanner_default_source: scannerCfg.scanner_default_source,
+        scanner_default_color_mode: scannerCfg.scanner_default_color_mode,
+        scanner_blank_threshold: scannerCfg.scanner_blank_threshold,
+        scanner_vision_model: scannerCfg.scanner_vision_model.trim(),
+        scanner_ocr_use_ai: scannerCfg.scanner_ocr_use_ai,
+        scanner_auto_deskew: scannerCfg.scanner_auto_deskew,
+      };
+      if (scannerToken.trim()) {
+        payload.scanner_api_token = scannerToken.trim();
+      }
+      const updated = await api.scannerUpdateConfig(payload);
+      setScannerCfg(updated);
+      setScannerToken("");
+
+      const st = await api.scannerStatus();
+      setScannerStatus(st);
+      if (st.gateway_ok) {
+        const devNames = st.devices
+          .map((d) => `${d.vendor} ${d.model}`.trim())
+          .filter(Boolean)
+          .join(", ");
+        const okMsg = devNames
+          ? `Kết nối thành công · Thiết bị: ${devNames}${st.busy ? " (đang bận quét)" : " (sẵn sàng)"}.`
+          : "Kết nối cổng Gateway thành công nhưng chưa phát hiện máy scan USB.";
+        setScannerTestMsg(okMsg);
+        if (devNames) toast.success(okMsg);
+        else toast.warning(okMsg);
+      } else {
+        const errMsg = `Không kết nối được Gateway: ${st.gateway_error || "Không phản hồi"}`;
+        setScannerTestMsg(errMsg);
+        toast.error(errMsg);
+      }
+    } catch (e: unknown) {
+      const m = (e as Error)?.message || "Lỗi kiểm tra kết nối máy scan.";
+      setScannerTestMsg(m);
+      toast.error(m);
+    } finally {
+      setScannerBusy(false);
     }
   }
 
@@ -1392,6 +1520,255 @@ export function Settings({
               </SectionCard>
             )}
           </>
+        )}
+
+        {/* ---- REMOTE SCANNER (AARCH64) ---- */}
+        {showSection("scanner") && (
+          <SectionCard
+            eyebrow="PHẦN CỨNG · FUJITSU FI-6230"
+            title="Máy scan từ xa (AArch64)"
+            subtitle="Kết nối cổng HTTP Scanner Gateway trên máy AArch64, preset mặc định và mô hình Vision OCR tiêu đề trang 1"
+            icon="scan-line"
+            actions={
+              <StatusBadge
+                tone={
+                  scannerStatus?.gateway_ok
+                    ? "success"
+                    : scannerCfg.scanner_enabled
+                      ? "warning"
+                      : "neutral"
+                }
+                dot
+              >
+                {scannerStatus?.gateway_ok
+                  ? scannerStatus.devices[0]
+                    ? `${scannerStatus.devices[0].vendor} ${scannerStatus.devices[0].model}`.trim()
+                    : "Gateway trực tuyến"
+                  : scannerCfg.scanner_enabled
+                    ? "Chưa kết nối"
+                    : "Đang tắt"}
+              </StatusBadge>
+            }
+            footer={
+              <>
+                <span className="ui-muted">
+                  {scannerTestMsg ||
+                    "Token xác thực được mã hóa Fernet; mọi địa chỉ Gateway đều được kiểm tra theo Allowed Hosts."}
+                </span>
+                <div className="ui-row">
+                  <AppButton
+                    variant="secondary"
+                    size="sm"
+                    leftIcon="activity"
+                    loading={scannerBusy}
+                    onClick={() => void testScanner()}
+                  >
+                    Kiểm tra kết nối máy scan
+                  </AppButton>
+                  <AppButton
+                    variant="primary"
+                    size="sm"
+                    leftIcon="save"
+                    loading={scannerBusy}
+                    onClick={() => void saveScanner()}
+                  >
+                    Lưu cấu hình máy scan
+                  </AppButton>
+                </div>
+              </>
+            }
+          >
+            <div className="ui-stack">
+              <div className="cm-toggle-bar">
+                <label className="ui-check-label">
+                  <input
+                    type="checkbox"
+                    checked={scannerCfg.scanner_enabled}
+                    onChange={(e) =>
+                      setScannerCfg({ ...scannerCfg, scanner_enabled: e.target.checked })
+                    }
+                  />
+                  <span>Bật máy scan từ xa (AArch64)</span>
+                </label>
+                <label className="ui-check-label">
+                  <input
+                    type="checkbox"
+                    checked={scannerCfg.scanner_ocr_use_ai}
+                    onChange={(e) =>
+                      setScannerCfg({ ...scannerCfg, scanner_ocr_use_ai: e.target.checked })
+                    }
+                  />
+                  <span>Dùng Vision AI đọc tiêu đề trang 1</span>
+                </label>
+                <label className="ui-check-label">
+                  <input
+                    type="checkbox"
+                    checked={scannerCfg.scanner_auto_deskew}
+                    onChange={(e) =>
+                      setScannerCfg({ ...scannerCfg, scanner_auto_deskew: e.target.checked })
+                    }
+                  />
+                  <span>Tự nắn thẳng trang mặc định</span>
+                </label>
+              </div>
+
+              <FormGrid cols={2}>
+                <FormField
+                  label="Địa chỉ Scanner Gateway"
+                  htmlFor="set-scan-url"
+                  hint="VD: http://77.88.207.29:14129 (mạng VPN nội bộ)"
+                >
+                  <input
+                    id="set-scan-url"
+                    className="ui-input"
+                    value={scannerCfg.scanner_base_url}
+                    placeholder="http://77.88.207.29:14129"
+                    onChange={(e) =>
+                      setScannerCfg({ ...scannerCfg, scanner_base_url: e.target.value })
+                    }
+                  />
+                </FormField>
+
+                <FormField
+                  label="Allowed Hosts (chống SSRF)"
+                  htmlFor="set-scan-hosts"
+                  hint="Danh sách IP/hostname được phép, ngăn cách dấu phẩy"
+                >
+                  <input
+                    id="set-scan-hosts"
+                    className="ui-input"
+                    value={scannerCfg.scanner_allowed_hosts}
+                    placeholder="77.88.207.29,127.0.0.1,localhost"
+                    onChange={(e) =>
+                      setScannerCfg({
+                        ...scannerCfg,
+                        scanner_allowed_hosts: e.target.value,
+                      })
+                    }
+                  />
+                </FormField>
+
+                <FormField
+                  htmlFor="set-scan-token"
+                  label={
+                    <span className="ui-row">
+                      <span>Scanner Gateway API Token</span>
+                      {scannerCfg.scanner_api_token_set && (
+                        <StatusBadge tone="success" size="sm">
+                          Đã lưu
+                        </StatusBadge>
+                      )}
+                    </span>
+                  }
+                >
+                  <input
+                    id="set-scan-token"
+                    className="ui-input"
+                    type="password"
+                    value={scannerToken}
+                    placeholder="để trống = giữ nguyên"
+                    onChange={(e) => setScannerToken(e.target.value)}
+                  />
+                </FormField>
+
+                <FormField
+                  label="Mô hình Vision OCR tiêu đề"
+                  htmlFor="set-scan-vision-model"
+                >
+                  <input
+                    id="set-scan-vision-model"
+                    className="ui-input"
+                    value={scannerCfg.scanner_vision_model}
+                    placeholder="agycli/gemini-4-hydrogen-low"
+                    onChange={(e) =>
+                      setScannerCfg({
+                        ...scannerCfg,
+                        scanner_vision_model: e.target.value,
+                      })
+                    }
+                  />
+                </FormField>
+              </FormGrid>
+
+              <hr className="ui-divider" />
+
+              <h4 className="ui-subhead">Preset quét mặc định</h4>
+              <FormGrid cols={4}>
+                <FormField label="Nguồn giấy mặc định" htmlFor="set-scan-source">
+                  <select
+                    id="set-scan-source"
+                    className="ui-select"
+                    value={scannerCfg.scanner_default_source}
+                    onChange={(e) =>
+                      setScannerCfg({
+                        ...scannerCfg,
+                        scanner_default_source: e.target.value as ScannerSource,
+                      })
+                    }
+                  >
+                    <option value="adf_duplex">2 mặt (ADF Duplex)</option>
+                    <option value="adf_simplex">1 mặt (ADF Front)</option>
+                    <option value="flatbed">Mặt kính (Flatbed)</option>
+                  </select>
+                </FormField>
+
+                <FormField label="DPI mặc định" htmlFor="set-scan-dpi">
+                  <select
+                    id="set-scan-dpi"
+                    className="ui-select"
+                    value={scannerCfg.scanner_default_dpi}
+                    onChange={(e) =>
+                      setScannerCfg({
+                        ...scannerCfg,
+                        scanner_default_dpi: Number(e.target.value) || 300,
+                      })
+                    }
+                  >
+                    <option value={150}>150 DPI</option>
+                    <option value={200}>200 DPI</option>
+                    <option value={300}>300 DPI (Khuyến nghị)</option>
+                    <option value={600}>600 DPI</option>
+                  </select>
+                </FormField>
+
+                <FormField label="Chế độ màu mặc định" htmlFor="set-scan-color">
+                  <select
+                    id="set-scan-color"
+                    className="ui-select"
+                    value={scannerCfg.scanner_default_color_mode}
+                    onChange={(e) =>
+                      setScannerCfg({
+                        ...scannerCfg,
+                        scanner_default_color_mode: e.target.value as ScannerColorMode,
+                      })
+                    }
+                  >
+                    <option value="color">Màu (Color)</option>
+                    <option value="gray">Thang xám (Gray)</option>
+                    <option value="lineart">Đen trắng (Lineart)</option>
+                  </select>
+                </FormField>
+
+                <FormField label="Ngưỡng trang trắng" htmlFor="set-scan-blank">
+                  <input
+                    id="set-scan-blank"
+                    className="ui-input"
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    max="0.1"
+                    value={scannerCfg.scanner_blank_threshold}
+                    onChange={(e) =>
+                      setScannerCfg({
+                        ...scannerCfg,
+                        scanner_blank_threshold: Number(e.target.value) || 0.003,
+                      })
+                    }
+                  />
+                </FormField>
+              </FormGrid>
+            </div>
+          </SectionCard>
         )}
 
         {/* ---- SPX EXPRESS ---- */}

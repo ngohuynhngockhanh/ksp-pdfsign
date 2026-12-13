@@ -251,6 +251,20 @@ class Settings(BaseSettings):
     telegram_tts_regex: str = r"RK\s*Burner"
     telegram_tts_alarm_sound: str = "auto"
 
+    # May scan tu xa (AArch64 SANE HTTP Gateway, vd 77.88.207.29:14129)
+    scanner_enabled: bool = True
+    scanner_base_url: str = "http://77.88.207.29:14129"
+    scanner_allowed_hosts: str = "77.88.207.29,127.0.0.1,localhost"
+    scanner_api_token: str = ""
+    scanner_default_dpi: int = 300
+    scanner_default_source: str = "adf_duplex"
+    scanner_default_color_mode: str = "color"
+    scanner_blank_threshold: float = 0.003
+    scanner_vision_model: str = "agycli/gemini-4-hydrogen-low"
+    scanner_ocr_use_ai: bool = True
+    scanner_auto_deskew: bool = True
+    scanner_timeout: float = 20.0
+
     # Luu tru
     data_dir: str = "./backend/data"
 

@@ -44,6 +44,11 @@ const CLABEL_READ_ROUTES = Object.freeze({
   'sanxuat-batches': '/api/clabel/sanxuat-batches',
 })
 
+const SCANNER_READ_ROUTES = Object.freeze({
+  status: '/api/scanner/status',
+  config: '/api/scanner/config',
+})
+
 const PYMID_READ_ROUTES = Object.freeze({
   catalog: '/api/pymid/catalog',
   staff: '/api/pymid/staff',
@@ -141,6 +146,8 @@ const READ_ROUTES = {
   spx: ({ args }) => [resolveAllowlisted(SPX_READ_ROUTES, args.filters?.resource, 'stats', 'spx'), args.filters || {}],
   spx_print_by_label: ({ args }) => ['/api/spx/stats', args.filters || {}],
   clabel_ble_print: ({ args }) => [resolveAllowlisted(CLABEL_READ_ROUTES, args.filters?.resource, 'status', 'clabel_ble_print'), args.filters || {}],
+  scanner_status: ({ args }) => scannerReadRoute(args),
+  scanner: ({ args }) => scannerReadRoute(args),
   pymid: ({ args }) => [resolveAllowlisted(PYMID_READ_ROUTES, args.filters?.resource, 'catalog', 'pymid'), args.filters || {}],
   training: ({ args }) => [resolveAllowlisted(TRAINING_READ_ROUTES, args.filters?.resource, 'search', 'training'), { q: args.query, ...(args.filters || {}) }],
   ai: () => ['/api/ai/status'],
@@ -202,6 +209,16 @@ const MUTATION_ROUTES = {
   spx: { settings: ['POST', '/api/spx/settings'], test: ['POST', '/api/spx/test-connection'], sync: ['POST', '/api/spx/sync-orders'], quick_print: ['POST', '/api/spx/quick-print'], print_by_label: ['POST', '/api/spx/quick-print'], print: ['POST', '/api/spx/orders/{id}/print-remote'], cancel: ['POST', '/api/spx/orders/{id}/cancel'] },
   spx_print_by_label: { print: ['POST', '/api/spx/quick-print'], quick_print: ['POST', '/api/spx/quick-print'], print_by_label: ['POST', '/api/spx/quick-print'], execute: ['POST', '/api/spx/quick-print'] },
   clabel_ble_print: { print: ['POST', '/api/clabel/print'], execute: ['POST', '/api/clabel/print'], scan: ['POST', '/api/clabel/scan'], print_tspl: ['POST', '/api/clabel/print-tspl'] },
+  scanner: {
+    status: ['GET', '/api/scanner/status'],
+    job_status: ['GET', '/api/scanner/jobs/{id}'],
+    session: ['GET', '/api/scanner/sessions/{id}'],
+    scan: ['POST', '/api/scanner/jobs'],
+    save: ['POST', '/api/scanner/sessions/{id}/save'],
+    cancel: ['POST', '/api/scanner/jobs/{id}/cancel'],
+    ocr_title: ['POST', '/api/scanner/sessions/{id}/ocr-title'],
+    discard: ['DELETE', '/api/scanner/sessions/{id}'],
+  },
   pymid: { create_staff: ['POST', '/api/pymid/staff'], create_order: ['POST', '/api/pymid/orders'], submit: ['POST', '/api/pymid/orders/{id}/submit'], approve: ['POST', '/api/pymid/orders/{id}/approve'] },
   training: { ask: ['POST', '/api/training/ask'], knowledge_create: ['POST', '/api/training/knowledge'], knowledge_update: ['PATCH', '/api/training/knowledge/{id}'], knowledge_delete: ['DELETE', '/api/training/knowledge/{id}'] },
   ai: { test: ['POST', '/api/ai/test'], narrative: ['POST', '/api/ai/quote-narrative'] },
@@ -238,6 +255,17 @@ function contractorRoute(args) {
   return ['/api/bidding/contractors/search', { query: args.query || '' }]
 }
 
+function scannerReadRoute(args) {
+  const resource = String(args?.filters?.resource || '').trim()
+  if (resource === 'job_status' || resource === 'job') {
+    return [`/api/scanner/jobs/${segment(args.id || args.query || args.filters?.job_id)}`]
+  }
+  if (resource === 'session') {
+    return [`/api/scanner/sessions/${segment(args.id || args.query || args.filters?.session_id)}`]
+  }
+  return [resolveAllowlisted(SCANNER_READ_ROUTES, resource, 'status', 'scanner_status')]
+}
+
 function buildMutationRequest(toolName, args) {
   const routes = MUTATION_ROUTES[toolName]
   if (!routes) throw new Error(`unsupported_mutation_tool:${toolName}`)
@@ -246,7 +274,7 @@ function buildMutationRequest(toolName, args) {
   if (!mapping) throw new Error(`unsupported_operation:${toolName}:${operation}`)
   const [method, template] = mapping
   const path = template.replace(/{id}/g, () => id(args))
-  return { method, path, body: method === 'DELETE' ? undefined : normalizePayload(toolName, args.payload || {}) }
+  return { method, path, body: (method === 'DELETE' || method === 'GET') ? undefined : normalizePayload(toolName, args.payload || {}) }
 }
 
 function normalizePayload(toolName, source) {

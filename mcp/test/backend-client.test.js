@@ -199,3 +199,38 @@ test('TQC MCP routes search, exact lookup, and bounded import', async () => {
 
   await assert.rejects(() => client.dispatch('partner_debt_ledger', { id: '../secret' }), /invalid path identifier/)
 })
+
+test('scanner MCP routes status, job polling, scan, save, and cancel safely', async () => {
+  const calls = []
+  const client = new BackendClient({
+    username: 'admin',
+    password: 'fixture',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options })
+      if (String(url).endsWith('/api/login')) return response(200, {}, { 'set-cookie': 'ksp_session=fixture' })
+      return response(200, { ok: true })
+    },
+  })
+
+  await client.dispatch('scanner_status', {})
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/scanner/status')
+
+  await client.dispatch('scanner_status', { id: 'abc123def4567890', filters: { resource: 'job_status' } })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/scanner/jobs/abc123def4567890')
+
+  await client.dispatch('scanner', { operation: 'scan', payload: { source: 'adf_duplex', dpi: 300, auto_save: true } })
+  assert.equal(calls.at(-1).options.method, 'POST')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/scanner/jobs')
+
+  await client.dispatch('scanner', { operation: 'save', payload: { id: 'sess001122334455', title: 'Hop dong' } })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/scanner/sessions/sess001122334455/save')
+
+  await client.dispatch('scanner', { operation: 'cancel', payload: { id: 'job0011223344556' } })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/scanner/jobs/job0011223344556/cancel')
+
+  await client.dispatch('scanner', { operation: 'status', payload: {} })
+  assert.equal(calls.at(-1).options.method, 'GET')
+  assert.equal(calls.at(-1).options.body, undefined)
+
+  await assert.rejects(() => client.dispatch('scanner', { operation: 'save', payload: { id: '../escape' } }), /invalid path identifier/)
+})

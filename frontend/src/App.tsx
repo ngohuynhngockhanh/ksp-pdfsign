@@ -39,6 +39,7 @@ function lazyPage<K extends string, C extends ComponentType<any>>(
 }
 
 const Signer = lazyPage(() => import("./pages/Signer"), "Signer");
+const Scanner = lazyPage(() => import("./pages/Scanner"), "Scanner");
 const Verify = lazyPage(() => import("./pages/Verify"), "Verify");
 const Customers = lazyPage(() => import("./pages/Customers"), "Customers");
 const Documents = lazyPage(() => import("./pages/Documents"), "Documents");
@@ -103,6 +104,7 @@ function RouteFallback() {
 type Tab =
   | "home"
   | "sign"
+  | "scanner"
   | "bbbg"
   | "quote"
   | "contract"
@@ -143,6 +145,7 @@ type Tab =
 const ROUTES: Record<Tab, string> = {
   home: "/",
   sign: "/ky-so",
+  scanner: "/scan",
   bbbg: "/tao-bbbg",
   quote: "/bao-gia",
   contract: "/soan-hop-dong",
@@ -195,6 +198,9 @@ const PATH_TO_TAB: Record<string, Tab> = {
   "/nhan-hieu": "trademarks",
   "/ads-leads": "webads",
   "/lead-website": "webads",
+  "/scan": "scanner",
+  "/quet-tai-lieu": "scanner",
+  "/may-scan": "scanner",
 };
 
 function resolveTab(pathname: string): Tab | null {
@@ -267,6 +273,7 @@ const TAB_ICONS: Record<Tab, IconName> = {
   settings: "settings",
   shippingspx: "truck",
   sign: "file-signature",
+  scanner: "scan-line",
   verify: "file-search",
   doctracking: "eye",
   customers: "users",
@@ -286,6 +293,7 @@ const TAB_ICONS: Record<Tab, IconName> = {
 const ROUTE_KEYWORDS: Partial<Record<Tab, string[]>> = {
   home: ["tong quan", "dashboard", "van hanh"],
   sign: ["ky so pdf", "chu ky so", "usb token"],
+  scanner: ["/scan", "quet tai lieu", "may scan", "scanner", "fujitsu", "adf", "ocr"],
   bbbg: ["bien ban ban giao", "bbbg"],
   quote: ["bao gia", "quote"],
   contract: ["soan hop dong", "contract"],
@@ -456,7 +464,7 @@ function AppShell() {
         const isPymidStaff = m.portal_scope === "pymid_coop";
         const allowed = isAdmin
           ? ([
-              "home", "sign", "bbbg", "quote", "contract", "tonkho", "nhaphang", "thuesync", "thuebct", "tokhai", "banra", "hoadonnhap", "xuatkho", "sanxuat", "congthuc",
+              "home", "sign", "scanner", "bbbg", "quote", "contract", "tonkho", "nhaphang", "thuesync", "thuebct", "tokhai", "banra", "hoadonnhap", "xuatkho", "sanxuat", "congthuc",
               "documents", "drive", "customers", "nas", "audit", "settings", "payroll", "khoan", "verify", "training", "messenger", "telegram",
               "pymidcoop", "shippingspx", "bidding", "standards", "taxdefense", "congno", "trademarks", "doctracking", "govradar", "webads",
             ] as Tab[])
@@ -588,6 +596,7 @@ function AppShell() {
         "Hồ sơ",
         [
           ["sign", "Ký số"],
+          ["scanner", "Quét tài liệu"],
           ["bbbg", "Tạo BBBG"],
           ["quote", "Báo giá"],
           ["contract", "Soạn hợp đồng"],
@@ -675,6 +684,15 @@ function AppShell() {
           meta: ROUTES.sign,
           keywords: ["ky so", "pdf", "chu ky so"],
           onSelect: () => openRoute("sign"),
+        },
+        {
+          id: "action-scan-doc",
+          label: "Quét tài liệu từ xa (Fujitsu)",
+          group: "Thao tác nhanh",
+          icon: "scan-line",
+          meta: ROUTES.scanner,
+          keywords: ["scan", "quet tai lieu", "fujitsu", "ocr", "pdf"],
+          onSelect: () => openRoute("scanner"),
         },
         {
           id: "action-piecework",
@@ -1002,6 +1020,23 @@ function AppShell() {
                 onOpenDocument={goDocuments}
               />
             )}
+            {tab === "scanner" && isAdmin && (
+              <Scanner
+                onGoSign={(doc) => {
+                  setPreSign({
+                    docId: doc.docId,
+                    filename: doc.filename,
+                    docType: doc.docType,
+                    customerId: doc.customerId,
+                    orderId: doc.orderId,
+                    existingDocumentId: doc.existingDocumentId,
+                  });
+                  navigate("sign");
+                }}
+                onGoDocuments={goDocuments}
+                onGoSettings={() => navigate("settings")}
+              />
+            )}
             {tab === "bbbg" && isAdmin && (
               <CreateBBBG
                 onGenerated={(docId, filename, customerId) => {
@@ -1064,6 +1099,7 @@ function AppShell() {
                 onVerify={goVerify}
                 highlightId={highlightDocPk}
                 onConsumed={() => setHighlightDocPk(null)}
+                onOpenScanner={() => navigate("scanner")}
                 onCountersign={(doc) => {
                   setPreSign({
                     docId: doc.doc_id,

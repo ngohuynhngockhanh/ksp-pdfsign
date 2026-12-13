@@ -420,11 +420,13 @@ export function Documents({
   highlightId,
   onConsumed,
   onCountersign,
+  onOpenScanner,
 }: {
   onVerify: (docPk: number) => void;
   highlightId?: number | null;
   onConsumed?: () => void;
   onCountersign?: (doc: DocRecord) => void;
+  onOpenScanner?: () => void;
 }) {
   const toast = useToast();
   const confirmDialog = useConfirm();
@@ -1432,28 +1434,40 @@ export function Documents({
         title="Kho hồ sơ vận hành."
         subtitle="Phân loại, gắn khách hàng, gom theo đơn hàng và kiểm tra trạng thái lưu trữ."
         actions={
-          <label
-            className={`ui-btn ui-btn--primary ui-btn--sm ui-clickable${uploading ? " is-loading" : ""}`}
-            title="Tải tệp PDF, Word (.docx) hoặc Markdown (.md) lên kho hồ sơ"
-          >
-            <AppIcon
-              name={uploading ? "loader" : "upload"}
-              size={15}
-              className={uploading ? "ui-spin" : undefined}
-            />
-            <span>{uploading ? "Đang tải…" : "Tải lên PDF / DOCX / MD"}</span>
-            <input
-              type="file"
-              accept=".pdf,.docx,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown"
-              hidden
-              disabled={uploading}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) handleVaultUpload(f);
-              }}
-            />
-          </label>
+          <div className="ui-row">
+            {onOpenScanner && (
+              <AppButton
+                variant="secondary"
+                size="sm"
+                leftIcon="scan-line"
+                onClick={onOpenScanner}
+              >
+                Quét tài liệu
+              </AppButton>
+            )}
+            <label
+              className={`ui-btn ui-btn--primary ui-btn--sm ui-clickable${uploading ? " is-loading" : ""}`}
+              title="Tải tệp PDF, Word (.docx) hoặc Markdown (.md) lên kho hồ sơ"
+            >
+              <AppIcon
+                name={uploading ? "loader" : "upload"}
+                size={15}
+                className={uploading ? "ui-spin" : undefined}
+              />
+              <span>{uploading ? "Đang tải…" : "Tải lên PDF / DOCX / MD"}</span>
+              <input
+                type="file"
+                accept=".pdf,.docx,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown"
+                hidden
+                disabled={uploading}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) handleVaultUpload(f);
+                }}
+              />
+            </label>
+          </div>
         }
       />
 
