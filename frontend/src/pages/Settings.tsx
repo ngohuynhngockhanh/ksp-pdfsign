@@ -57,7 +57,9 @@ const DEFAULT_SCANNER_CONFIG: ScannerConfig = {
   scanner_default_source: "adf_duplex",
   scanner_default_color_mode: "color",
   scanner_blank_threshold: 0.003,
-  scanner_vision_model: "agycli/gemini-4-hydrogen-low",
+  scanner_vision_model: "gemini-4-hydrogen-low",
+  scanner_agy_bin: "/home/ksp/.local/bin/agy-bu",
+  scanner_agy_account: "nguyenhuuthoksp@gmail.com",
   scanner_ocr_use_ai: true,
   scanner_auto_deskew: true,
 };
@@ -159,7 +161,16 @@ export function Settings({
       if (zohoCfg && typeof zohoCfg.mode === "string") setZohoSettings(zohoCfg);
       if (spxCfg && typeof spxCfg.spx_username === "string") setSpxSettings(spxCfg);
       if (svcRes && Array.isArray(svcRes.keys)) setSvcKeys(svcRes.keys);
-      if (scanCfg) setScannerCfg(scanCfg);
+      if (scanCfg) {
+        setScannerCfg({
+          ...DEFAULT_SCANNER_CONFIG,
+          ...scanCfg,
+          scanner_agy_account:
+            scanCfg.scanner_agy_account ?? DEFAULT_SCANNER_CONFIG.scanner_agy_account,
+          scanner_agy_bin:
+            scanCfg.scanner_agy_bin ?? DEFAULT_SCANNER_CONFIG.scanner_agy_bin,
+        });
+      }
       if (scanSt) setScannerStatus(scanSt);
     } catch (e) {
       setErr((e as Error).message);
@@ -449,27 +460,47 @@ export function Settings({
     }
   }
 
+  function buildScannerPayload(): ScannerConfigUpdate {
+    const visionModel = scannerCfg.scanner_vision_model.trim();
+    const agyAccount = (scannerCfg.scanner_agy_account ?? "").trim();
+    const agyBin = (scannerCfg.scanner_agy_bin ?? "").trim();
+    const payload: ScannerConfigUpdate = {
+      scanner_enabled: scannerCfg.scanner_enabled,
+      scanner_base_url: scannerCfg.scanner_base_url.trim(),
+      scanner_allowed_hosts: scannerCfg.scanner_allowed_hosts.trim(),
+      scanner_default_dpi: scannerCfg.scanner_default_dpi,
+      scanner_default_source: scannerCfg.scanner_default_source,
+      scanner_default_color_mode: scannerCfg.scanner_default_color_mode,
+      scanner_blank_threshold: scannerCfg.scanner_blank_threshold,
+      scanner_vision_model: visionModel || "gemini-4-hydrogen-low",
+      scanner_ocr_use_ai: scannerCfg.scanner_ocr_use_ai,
+      scanner_auto_deskew: scannerCfg.scanner_auto_deskew,
+    };
+    if (agyAccount) {
+      payload.scanner_agy_account = agyAccount;
+    }
+    if (agyBin) {
+      payload.scanner_agy_bin = agyBin;
+    }
+    if (scannerToken.trim()) {
+      payload.scanner_api_token = scannerToken.trim();
+    }
+    return payload;
+  }
+
   async function saveScanner(): Promise<boolean> {
     setScannerBusy(true);
     setScannerTestMsg("");
     try {
-      const payload: ScannerConfigUpdate = {
-        scanner_enabled: scannerCfg.scanner_enabled,
-        scanner_base_url: scannerCfg.scanner_base_url.trim(),
-        scanner_allowed_hosts: scannerCfg.scanner_allowed_hosts.trim(),
-        scanner_default_dpi: scannerCfg.scanner_default_dpi,
-        scanner_default_source: scannerCfg.scanner_default_source,
-        scanner_default_color_mode: scannerCfg.scanner_default_color_mode,
-        scanner_blank_threshold: scannerCfg.scanner_blank_threshold,
-        scanner_vision_model: scannerCfg.scanner_vision_model.trim(),
-        scanner_ocr_use_ai: scannerCfg.scanner_ocr_use_ai,
-        scanner_auto_deskew: scannerCfg.scanner_auto_deskew,
-      };
-      if (scannerToken.trim()) {
-        payload.scanner_api_token = scannerToken.trim();
-      }
-      const updated = await api.scannerUpdateConfig(payload);
-      setScannerCfg(updated);
+      const updated = await api.scannerUpdateConfig(buildScannerPayload());
+      setScannerCfg({
+        ...DEFAULT_SCANNER_CONFIG,
+        ...updated,
+        scanner_agy_account:
+          updated.scanner_agy_account ?? scannerCfg.scanner_agy_account,
+        scanner_agy_bin:
+          updated.scanner_agy_bin ?? scannerCfg.scanner_agy_bin,
+      });
       setScannerToken("");
       const okMsg = "Đã lưu cấu hình máy scan từ xa (mã hóa Fernet).";
       setScannerTestMsg(okMsg);
@@ -491,23 +522,15 @@ export function Settings({
     setScannerBusy(true);
     setScannerTestMsg("Đang lưu cấu hình và kiểm tra kết nối máy scan…");
     try {
-      const payload: ScannerConfigUpdate = {
-        scanner_enabled: scannerCfg.scanner_enabled,
-        scanner_base_url: scannerCfg.scanner_base_url.trim(),
-        scanner_allowed_hosts: scannerCfg.scanner_allowed_hosts.trim(),
-        scanner_default_dpi: scannerCfg.scanner_default_dpi,
-        scanner_default_source: scannerCfg.scanner_default_source,
-        scanner_default_color_mode: scannerCfg.scanner_default_color_mode,
-        scanner_blank_threshold: scannerCfg.scanner_blank_threshold,
-        scanner_vision_model: scannerCfg.scanner_vision_model.trim(),
-        scanner_ocr_use_ai: scannerCfg.scanner_ocr_use_ai,
-        scanner_auto_deskew: scannerCfg.scanner_auto_deskew,
-      };
-      if (scannerToken.trim()) {
-        payload.scanner_api_token = scannerToken.trim();
-      }
-      const updated = await api.scannerUpdateConfig(payload);
-      setScannerCfg(updated);
+      const updated = await api.scannerUpdateConfig(buildScannerPayload());
+      setScannerCfg({
+        ...DEFAULT_SCANNER_CONFIG,
+        ...updated,
+        scanner_agy_account:
+          updated.scanner_agy_account ?? scannerCfg.scanner_agy_account,
+        scanner_agy_bin:
+          updated.scanner_agy_bin ?? scannerCfg.scanner_agy_bin,
+      });
       setScannerToken("");
 
       const st = await api.scannerStatus();
@@ -1527,27 +1550,40 @@ export function Settings({
           <SectionCard
             eyebrow="PHẦN CỨNG · FUJITSU FI-6230"
             title="Máy scan từ xa (AArch64)"
-            subtitle="Kết nối cổng HTTP Scanner Gateway trên máy AArch64, preset mặc định và mô hình Vision OCR tiêu đề trang 1"
+            subtitle="Kết nối cổng HTTP Scanner Gateway trên máy AArch64, preset mặc định và AGY-BU CLI (chính hãng) Vision OCR tiêu đề trang 1"
             icon="scan-line"
             actions={
-              <StatusBadge
-                tone={
-                  scannerStatus?.gateway_ok
-                    ? "success"
+              <div className="ui-row">
+                {scannerStatus && typeof scannerStatus.agy_available === "boolean" && (
+                  <StatusBadge
+                    tone={scannerStatus.agy_available ? "brand" : "warning"}
+                    size="sm"
+                    icon="sparkles"
+                  >
+                    {scannerStatus.agy_available
+                      ? "AGY-BU CLI sẵn sàng"
+                      : "AGY-BU CLI chưa sẵn sàng"}
+                  </StatusBadge>
+                )}
+                <StatusBadge
+                  tone={
+                    scannerStatus?.gateway_ok
+                      ? "success"
+                      : scannerCfg.scanner_enabled
+                        ? "warning"
+                        : "neutral"
+                  }
+                  dot
+                >
+                  {scannerStatus?.gateway_ok
+                    ? scannerStatus.devices[0]
+                      ? `${scannerStatus.devices[0].vendor} ${scannerStatus.devices[0].model}`.trim()
+                      : "Gateway trực tuyến"
                     : scannerCfg.scanner_enabled
-                      ? "warning"
-                      : "neutral"
-                }
-                dot
-              >
-                {scannerStatus?.gateway_ok
-                  ? scannerStatus.devices[0]
-                    ? `${scannerStatus.devices[0].vendor} ${scannerStatus.devices[0].model}`.trim()
-                    : "Gateway trực tuyến"
-                  : scannerCfg.scanner_enabled
-                    ? "Chưa kết nối"
-                    : "Đang tắt"}
-              </StatusBadge>
+                      ? "Chưa kết nối"
+                      : "Đang tắt"}
+                </StatusBadge>
+              </div>
             }
             footer={
               <>
@@ -1598,7 +1634,10 @@ export function Settings({
                       setScannerCfg({ ...scannerCfg, scanner_ocr_use_ai: e.target.checked })
                     }
                   />
-                  <span>Dùng Vision AI đọc tiêu đề trang 1</span>
+                  <span>
+                    Tự OCR tiêu đề trang 1 bằng AGY-BU Vision (fallback Tesseract tiếng Việt
+                    offline)
+                  </span>
                 </label>
                 <label className="ui-check-label">
                   <input
@@ -1612,7 +1651,7 @@ export function Settings({
                 </label>
               </div>
 
-              <FormGrid cols={2}>
+              <FormGrid cols={3}>
                 <FormField
                   label="Địa chỉ Scanner Gateway"
                   htmlFor="set-scan-url"
@@ -1670,20 +1709,66 @@ export function Settings({
                     onChange={(e) => setScannerToken(e.target.value)}
                   />
                 </FormField>
+              </FormGrid>
+
+              <hr className="ui-divider" />
+
+              <h4 className="ui-subhead">
+                AGY-BU CLI (chính hãng) — Vision OCR tiêu đề trang 1
+              </h4>
+              <FormGrid cols={3}>
+                <FormField
+                  label="Tài khoản AGY-BU"
+                  htmlFor="set-scan-agy-account"
+                  hint="Tài khoản AGY-BU CLI (chính hãng) dùng để đọc ảnh trang 1"
+                >
+                  <input
+                    id="set-scan-agy-account"
+                    className="ui-input"
+                    value={scannerCfg.scanner_agy_account ?? ""}
+                    placeholder="nguyenhuuthoksp@gmail.com"
+                    onChange={(e) =>
+                      setScannerCfg({
+                        ...scannerCfg,
+                        scanner_agy_account: e.target.value,
+                      })
+                    }
+                  />
+                </FormField>
 
                 <FormField
-                  label="Mô hình Vision OCR tiêu đề"
+                  label="Model AGY Vision"
                   htmlFor="set-scan-vision-model"
+                  hint="Mặc định gemini-4-hydrogen-low (fallback Tesseract tiếng Việt offline)"
                 >
                   <input
                     id="set-scan-vision-model"
                     className="ui-input"
                     value={scannerCfg.scanner_vision_model}
-                    placeholder="agycli/gemini-4-hydrogen-low"
+                    placeholder="gemini-4-hydrogen-low"
                     onChange={(e) =>
                       setScannerCfg({
                         ...scannerCfg,
                         scanner_vision_model: e.target.value,
+                      })
+                    }
+                  />
+                </FormField>
+
+                <FormField
+                  label="Đường dẫn AGY-BU CLI (nâng cao)"
+                  htmlFor="set-scan-agy-bin"
+                  hint="Tùy chọn nâng cao — đường dẫn binary agy-bu trên máy chủ"
+                >
+                  <input
+                    id="set-scan-agy-bin"
+                    className="ui-input"
+                    value={scannerCfg.scanner_agy_bin ?? ""}
+                    placeholder="/home/ksp/.local/bin/agy-bu"
+                    onChange={(e) =>
+                      setScannerCfg({
+                        ...scannerCfg,
+                        scanner_agy_bin: e.target.value,
                       })
                     }
                   />

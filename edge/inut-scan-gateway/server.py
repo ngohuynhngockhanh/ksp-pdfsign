@@ -26,7 +26,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 SERVICE_NAME = "inut-scan-gateway"
 
 SCAN_TMP_ROOT = Path(os.environ.get("SCAN_TMP_ROOT", "/tmp/inut-scan"))
@@ -63,7 +63,7 @@ PAGE_FILE_RE = re.compile(r"^page_(\d{4,})\.(jpg|png)$")
 SAFE_DEVICE_RE = re.compile(r"^[A-Za-z0-9_.:/@+-]{1,200}$")
 SAFE_JOB_ID_RE = re.compile(r"^[a-f0-9]{8,64}$")
 SENSOR_LINE_RE = re.compile(
-    r"^\s*--(page-loaded|cover-open|power-save|double-feed|error-code)\b(?:[^\n]*?)\s+\[([^\]]+)\](?:\s+\[(?:hardware|read-only|inactive)\])*\s*$"
+    r"^\s*--(page-loaded|omr-df|cover-open|power-save|double-feed|error-code)\b(?:[^\n]*?)\s+\[([^\]]+)\](?:\s+\[(?:hardware|read-only|inactive)\])*\s*$"
 )
 
 logger = logging.getLogger(SERVICE_NAME)
@@ -330,6 +330,8 @@ def _format_sensor_flags(sensors: Dict[str, Any], *, is_adf: bool) -> Optional[s
         flags.append("cover-open=yes")
     if sensors.get("double-feed") == "yes":
         flags.append("double-feed=yes")
+    if sensors.get("omr-df") == "yes":
+        flags.append("omr-df=yes")
     if sensors.get("power-save") == "yes":
         flags.append("power-save=yes")
     err_code = sensors.get("error-code")

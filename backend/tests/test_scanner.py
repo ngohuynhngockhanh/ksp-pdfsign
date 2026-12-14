@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import pwd
+import subprocess
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -66,6 +69,32 @@ def _make_blue_signature_only_jpeg(width: int = 800, height: int = 1120) -> byte
     # BGR = (245, 175, 150) -> RGB = (150, 175, 245)
     cv2.polylines(img, [pts], isClosed=False, color=(245, 175, 150), thickness=6)
     pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+    buf = io.BytesIO()
+    pil.save(buf, format="JPEG", quality=85, dpi=(300, 300))
+    return buf.getvalue()
+
+
+def _make_bleed_through_noise_jpeg(width: int = 800, height: int = 1120) -> bytes:
+    """Trang trang mat sau co tham mau vang/hong nhat + nhieu hat mau 1px rai rac."""
+    rng = np.random.default_rng(7)
+    img = np.full((height, width, 3), 248, dtype=np.uint8)
+    # Tham mau nhat (chroma_diff=30, sat~45) -> nguong cu bao nham khong trang, nguong moi phai bo qua
+    cv2.rectangle(img, (120, 180), (680, 920), (215, 225, 245), -1)
+    # Hat nhieu mau 1px rai rac -> bi loai bo boi morph open 2x2
+    ys = rng.integers(100, 1000, size=3000)
+    xs = rng.integers(80, 720, size=3000)
+    img[ys, xs] = (140, 140, 235)
+    pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+    buf = io.BytesIO()
+    pil.save(buf, format="JPEG", quality=82, dpi=(300, 300))
+    return buf.getvalue()
+
+
+def _make_asymmetric_upside_down_jpeg(width: int = 800, height: int = 1120) -> bytes:
+    """Trang ban dau bi lon nguoc 180°: co khoi muc den dam o nua DUOI (sau khi xoay 180° se len nua TREN)."""
+    pil = Image.new("RGB", (width, height), (255, 255, 255))
+    draw = ImageDraw.Draw(pil)
+    draw.rectangle((120, 820, 680, 980), fill=(15, 15, 15))
     buf = io.BytesIO()
     pil.save(buf, format="JPEG", quality=85, dpi=(300, 300))
     return buf.getvalue()
@@ -213,19 +242,34 @@ def test_ssrf_allowlist_and_config_encryption(scanner_client: TestClient):
     )
     assert r_bad.status_code == 400
 
-    # Save encrypted token and verify secret is never returned in plaintext
+    # Save encrypted token and verify secret is never returned in plaintext + legacy agycli/ prefix normalized
     r_ok = scanner_client.put(
         "/api/scanner/config",
         json={
             "scanner_base_url": "http://77.88.207.29:14129",
             "scanner_api_token": "super-secret-scan-token-xyz",
+            "scanner_agy_account": "nguyenhuuthoksp@gmail.com",
+            "scanner_agy_bin": "/home/ksp/.local/bin/agy-bu",
             "scanner_vision_model": "agycli/gemini-4-hydrogen-low",
         },
     )
     assert r_ok.status_code == 200
     body = r_ok.json()
     assert body["scanner_api_token_set"] is True
+    assert body["scanner_agy_account"] == "nguyenhuuthoksp@gmail.com"
+    assert body["scanner_agy_bin"] == "/home/ksp/.local/bin/agy-bu"
+    assert body["scanner_vision_model"] == "gemini-4-hydrogen-low"
     assert "super-secret-scan-token-xyz" not in json.dumps(body)
+
+    # Invalid agy account or non-absolute agy bin path rejected with HTTP 400
+    assert (
+        scanner_client.put("/api/scanner/config", json={"scanner_agy_account": "bad user;rm -rf /"}).status_code
+        == 400
+    )
+    assert (
+        scanner_client.put("/api/scanner/config", json={"scanner_agy_bin": "relative/agy-bu"}).status_code
+        == 400
+    )
 
     # Confirm DB stores Fernet-encrypted value with enc: prefix
     with dbmod._SessionLocal() as db:
@@ -234,6 +278,7 @@ def test_ssrf_allowlist_and_config_encryption(scanner_client: TestClient):
         assert row.value.startswith("enc:")
         assert "super-secret-scan-token-xyz" not in row.value
     assert get_settings().scanner_api_token == "super-secret-scan-token-xyz"
+    assert get_settings().scanner_vision_model == "gemini-4-hydrogen-low"
 
 
 # ---------------------------------------------------------------------------
@@ -243,6 +288,10 @@ def test_chroma_aware_blank_page_detection():
     blank_ok, reason_blank, metrics_blank = scanner.detect_blank_page(_make_blank_jpeg(), threshold=0.003)
     assert blank_ok is True, f"Expected blank page to be detected, got {metrics_blank}"
     assert reason_blank is not None
+
+    # Faint colored bleed-through + scattered 1px grain MUST be rejected as blank
+    bleed_ok, _, metrics_bleed = scanner.detect_blank_page(_make_bleed_through_noise_jpeg(), threshold=0.003)
+    assert bleed_ok is True, f"Expected bleed-through + 1px noise to be blank, got {metrics_bleed}"
 
     # Red stamp only MUST NOT be falsely marked blank!
     stamp_blank, _, metrics_stamp = scanner.detect_blank_page(_make_red_stamp_only_jpeg(), threshold=0.003)
@@ -292,25 +341,30 @@ def test_assemble_pdf_lossless_color_jpeg_and_lineart_group4(tmp_path: Path):
 
 
 # ---------------------------------------------------------------------------
-# 5. Page-1 Vision JSON Parsing & VN Header Heuristic Fallback
+# 5. Page-1 AGY-BU Vision CLI Invocation, Banner Stripping & Tesseract 180° Fallback
 # ---------------------------------------------------------------------------
 def test_vision_json_parsing_and_vn_ocr_heuristic(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("AI_ENABLED", "true")
+    monkeypatch.setenv("AI_ENABLED", "false")  # AGY-BU must NOT depend on 9router/AI_ENABLED
+    monkeypatch.setenv("SCANNER_VISION_MODEL", "agycli/gemini-4-hydrogen-low")
     get_settings.cache_clear()
     settings = get_settings()
+    assert settings.scanner_vision_model == "gemini-4-hydrogen-low"
 
-    raw_vision = """```json
-    {
-      "title": "Hợp đồng cung cấp thiết bị iNut số 18/2026",
-      "doc_type": "hop_dong",
-      "doc_number": "18/2026/HĐKT",
-      "doc_date": "2026-12-10",
-      "counterparty": "Công ty ABC",
-      "rotation_deg": 180,
-      "excerpt": "HỢP ĐỒNG CUNG CẤP THIẾT BỊ..."
-    }
-    ```"""
+    raw_vision = (
+        "\x1b[1;36m🚀 Đang mở agy\x1b[0m [nguyenhuuthoksp@gmail.com] (Pro) · plain · ✦ Phiên mới [ksp-pdfsign]\n"
+        "```json\n"
+        "{\n"
+        '  "title": "Hợp đồng cung cấp thiết bị iNut số 18/2026",\n'
+        '  "doc_type": "hop_dong",\n'
+        '  "doc_number": "18/2026/HĐKT",\n'
+        '  "doc_date": "2026-12-10",\n'
+        '  "counterparty": "Công ty ABC",\n'
+        '  "rotation_deg": 180,\n'
+        '  "excerpt": "HỢP ĐỒNG CUNG CẤP THIẾT BỊ..."\n'
+        "}\n"
+        "```"
+    )
     parsed = scanner._parse_vision_json(raw_vision)
     assert parsed["suggested_title"] == "Hợp đồng cung cấp thiết bị iNut số 18-2026"
     assert parsed["suggested_doc_type"] == "hop_dong"
@@ -333,16 +387,118 @@ def test_vision_json_parsing_and_vn_ocr_heuristic(monkeypatch, tmp_path):
     assert "CỘNG HÒA" not in title
     assert dtype == "bbbg"
 
-    # Full fallback chain when Vision & Tesseract & Ollama all fail -> timestamp fallback
+    # Full fallback chain when AGY-BU & Tesseract both fail -> timestamp fallback (ZERO 9router/Ollama)
     with (
-        patch.object(ai, "chat_vision", side_effect=ai.AIError("offline")),
+        patch.object(scanner, "_run_agy_bu_vision", side_effect=scanner.ScannerError("offline")),
         patch.object(scanner, "is_tesseract_vie_available", return_value=False),
-        patch.object(ai, "chat_ollama_vision", side_effect=ai.AIError("offline")),
+        patch.object(ai, "chat_vision", side_effect=AssertionError("9router must not be called")),
+        patch.object(ai, "chat_ollama_vision", side_effect=AssertionError("Ollama must not be called")),
     ):
         meta = scanner.extract_page1_metadata(settings, _make_text_page_jpeg())
         assert meta["ocr_status"] == "fallback"
         assert meta["ocr_engine"] == "timestamp-fallback"
         assert meta["suggested_title"].startswith("Tai lieu scan ")
+
+
+def test_agy_bu_vision_subprocess_and_tesseract_180_orientation_fallback(monkeypatch, tmp_path):
+    fake_bin = tmp_path / "agy-bu"
+    fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_bin.chmod(0o755)
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("HOME", str(tmp_path / "nested_profile_home"))
+    monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", "nested-should-be-stripped")
+    monkeypatch.setenv("SCANNER_AGY_BIN", str(fake_bin))
+    monkeypatch.setenv("SCANNER_AGY_ACCOUNT", "nguyenhuuthoksp@gmail.com")
+    monkeypatch.setenv("SCANNER_VISION_MODEL", "agycli/gemini-4-hydrogen-low")
+    monkeypatch.setenv("AI_ENABLED", "false")
+    get_settings.cache_clear()
+    dbmod.reset_engine_for_tests()
+    settings = get_settings()
+
+    captured: dict = {}
+
+    def fake_subproc_run(cmd, **kwargs):
+        captured["cmd"] = cmd
+        captured["kwargs"] = kwargs
+        add_dir = Path(cmd[cmd.index("--add-dir") + 1])
+        jpgs = list(add_dir.glob("ocr_*.jpg"))
+        assert len(jpgs) == 1
+        captured["tmp_img"] = jpgs[0]
+        assert str(jpgs[0]) in cmd[-1]
+        stdout = (
+            "🚀 Đang mở agy [nguyenhuuthoksp@gmail.com] (Pro) · plain · ✦ Phiên mới [ksp-pdfsign]\n"
+            + json.dumps(
+                {
+                    "title": "Biên bản bàn giao kiêm phiếu xuất kho",
+                    "doc_type": "bbbg",
+                    "doc_number": "BBBG-01",
+                    "doc_date": "2026-12-13",
+                    "counterparty": "iNut",
+                    "rotation_deg": 180,
+                    "excerpt": "BIÊN BẢN BÀN GIAO KIÊM PHIẾU XUẤT KHO",
+                },
+                ensure_ascii=False,
+            )
+        )
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=stdout, stderr="")
+
+    with patch.object(scanner.subprocess, "run", side_effect=fake_subproc_run):
+        meta = scanner.extract_page1_metadata(settings, _make_text_page_jpeg())
+
+    assert meta["ocr_status"] == "done"
+    assert meta["ocr_engine"] == "agy-bu:gemini-4-hydrogen-low"
+    assert meta["suggested_title"] == "Biên bản bàn giao kiêm phiếu xuất kho"
+    assert meta["suggested_doc_type"] == "bbbg"
+    assert meta["suggested_rotation"] == 180
+    assert captured["cmd"][:7] == [
+        str(fake_bin),
+        "nguyenhuuthoksp@gmail.com",
+        "--new",
+        "--plain",
+        "--",
+        "--model",
+        "gemini-4-hydrogen-low",
+    ]
+    assert "--disable-slash-commands" in captured["cmd"]
+    assert "--output-format" in captured["cmd"]
+    assert captured["kwargs"]["shell"] is False
+    assert captured["kwargs"]["env"]["HOME"] == pwd.getpwuid(os.getuid()).pw_dir
+    assert "/home/ksp/.local/bin" in captured["kwargs"]["env"]["PATH"].split(os.pathsep)
+    assert "ANTIGRAVITY_CONVERSATION_ID" not in captured["kwargs"]["env"]
+    # Temp OCR image MUST be cleaned up in finally
+    assert not captured["tmp_img"].exists()
+
+    # Fallback to Tesseract when AGY-BU fails: 0° returns empty -> checks 180° and sets suggested_rotation=180
+    import sys
+    from types import SimpleNamespace
+
+    calls_seen: list[int] = []
+
+    def fake_img_to_string(img, lang="vie+eng", timeout=12):
+        calls_seen.append(1)
+        if len(calls_seen) == 1:
+            return ""  # 0° upside-down gives no text
+        return "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nBIÊN BẢN BÀN GIAO THIẾT BỊ\nSố: 09/2026"
+
+    fake_pytesseract = SimpleNamespace(
+        Output=SimpleNamespace(DICT="dict"),
+        image_to_osd=lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("too few characters")),
+        image_to_string=fake_img_to_string,
+    )
+    with (
+        patch.object(scanner, "_run_agy_bu_vision", side_effect=scanner.ScannerError("agy timeout")),
+        patch.object(scanner, "is_tesseract_vie_available", return_value=True),
+        patch.dict(sys.modules, {"pytesseract": fake_pytesseract}),
+    ):
+        meta_fb = scanner.extract_page1_metadata(settings, _make_text_page_jpeg())
+
+    assert len(calls_seen) == 2
+    assert meta_fb["ocr_status"] == "fallback"
+    assert meta_fb["ocr_engine"] == "tesseract-vie"
+    assert "BIÊN BẢN BÀN GIAO THIẾT BỊ" in meta_fb["suggested_title"]
+    assert meta_fb["suggested_doc_type"] == "bbbg"
+    assert meta_fb["suggested_rotation"] == 180
 
 
 # ---------------------------------------------------------------------------
@@ -445,13 +601,17 @@ def test_interactive_scan_preview_edit_and_save_with_drive(scanner_client: TestC
 
     with (
         patch.object(scanner, "ScannerGatewayClient", return_value=fake_gw),
-        patch.object(ai, "chat_vision", return_value=vision_reply),
+        patch.object(scanner, "_run_agy_bu_vision", return_value=vision_reply),
     ):
         # Status check
         rs = scanner_client.get("/api/scanner/status")
         assert rs.status_code == 200
-        assert rs.json()["gateway_ok"] is True
-        assert rs.json()["devices"][0]["model"] == "fi-6230"
+        st_json = rs.json()
+        assert st_json["gateway_ok"] is True
+        assert st_json["devices"][0]["model"] == "fi-6230"
+        assert st_json["vision_model"] == "gemini-4-hydrogen-low"
+        assert st_json["agy_account"] == "nguyenhuuthoksp@gmail.com"
+        assert isinstance(st_json["agy_available"], bool)
 
         # Start interactive preview scan
         r_start = scanner_client.post(
@@ -477,6 +637,7 @@ def test_interactive_scan_preview_edit_and_save_with_drive(scanner_client: TestC
         assert state["suggested_title"] == "Biên bản bàn giao thiết bị iNut"
         assert state["suggested_doc_type"] == "bbbg"
         assert state["ocr_status"] == "done"
+        assert state["ocr_engine"] == "agy-bu:gemini-4-hydrogen-low"
         assert sorted(fake_gw.deleted_pages) == [1, 2, 3]
         assert fake_gw.deleted_jobs == ["gwjob001"]
 
@@ -559,7 +720,7 @@ def test_quick_scan_auto_save_end_to_end(scanner_client: TestClient):
 
     with (
         patch.object(scanner, "ScannerGatewayClient", return_value=fake_gw),
-        patch.object(ai, "chat_vision", return_value=vision_reply),
+        patch.object(scanner, "_run_agy_bu_vision", return_value=vision_reply),
     ):
         r_start = scanner_client.post(
             "/api/scanner/jobs",
@@ -589,14 +750,121 @@ def test_quick_scan_auto_save_end_to_end(scanner_client: TestClient):
             assert storage.exists(doc.doc_id)
 
 
+def test_quick_scan_auto_rotates_180_and_next_page_ocr_fallback(scanner_client: TestClient):
+    # Case 1: Quick Scan auto_save=True applies suggested_rotation=180 to saved PDF
+    upside_down = _make_asymmetric_upside_down_jpeg()
+    fake_gw = _FakeGateway(
+        pages=[(_make_blank_jpeg(), "jpeg", 300), (upside_down, "jpeg", 300)],
+        final_status="completed",
+    )
+    vision_180 = json.dumps(
+        {
+            "title": "Biên bản bàn giao kiêm phiếu xuất kho",
+            "doc_type": "bbbg",
+            "doc_number": "",
+            "doc_date": "2026-12-13",
+            "counterparty": "iNut",
+            "rotation_deg": 180,
+            "excerpt": "BIÊN BẢN BÀN GIAO KIÊM PHIẾU XUẤT KHO",
+        },
+        ensure_ascii=False,
+    )
+    with (
+        patch.object(scanner, "ScannerGatewayClient", return_value=fake_gw),
+        patch.object(scanner, "_run_agy_bu_vision", return_value=vision_180),
+    ):
+        r_start = scanner_client.post(
+            "/api/scanner/jobs",
+            json={
+                "source": "adf_duplex",
+                "dpi": 300,
+                "color_mode": "color",
+                "auto_drop_blank": True,
+                "auto_deskew": False,
+                "auto_ocr_title": True,
+                "auto_save": True,
+            },
+        )
+        assert r_start.status_code == 200
+        state = _wait_for_job_terminal(scanner_client, r_start.json()["job_id"])
+        assert state["status"] == "saved"
+        assert state["suggested_rotation"] == 180
+        active_pages = [p for p in state["pages"] if not p["excluded"]]
+        assert len(active_pages) == 1
+        assert active_pages[0]["rotation"] == 180
+
+        pdf_bytes = storage.read_doc(state["saved_document"]["doc_id"])
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        assert len(reader.pages) == 1
+        embedded = list(reader.pages[0].images)[0].data
+        arr = np.array(Image.open(io.BytesIO(embedded)).convert("L"))
+        # Dark bar was originally at bottom (y=820..980); after 180° rotation it MUST be at top half!
+        top_dark = float(np.mean(arr[: arr.shape[0] // 2, :] < 100))
+        bot_dark = float(np.mean(arr[arr.shape[0] // 2 :, :] < 100))
+        assert top_dark > 0.05 and bot_dark < 0.01
+
+    # Case 2: Page 1 non-excluded yields timestamp-fallback -> automatically retries Page 2 once
+    fake_gw2 = _FakeGateway(
+        pages=[(_make_text_page_jpeg(), "jpeg", 300), (_make_text_page_jpeg(), "jpeg", 300)],
+        final_status="completed",
+    )
+    ocr_calls = {"n": 0}
+
+    def fake_extract(settings, image_bytes, *, rotation=0):
+        ocr_calls["n"] += 1
+        if ocr_calls["n"] == 1:
+            return {
+                "ocr_status": "fallback",
+                "ocr_engine": "timestamp-fallback",
+                "suggested_title": "Tai lieu scan 2026-12-14 08-00",
+                "suggested_doc_type": "khac",
+                "suggested_rotation": None,
+                "ocr_excerpt": None,
+                "doc_number": "",
+                "doc_date": "",
+                "counterparty": "",
+            }
+        return {
+            "ocr_status": "done",
+            "ocr_engine": "agy-bu:gemini-4-hydrogen-low",
+            "suggested_title": "Biên bản nghiệm thu trang 2",
+            "suggested_doc_type": "bbnt",
+            "suggested_rotation": None,
+            "ocr_excerpt": "BIÊN BẢN NGHIỆM THU",
+            "doc_number": "",
+            "doc_date": "",
+            "counterparty": "",
+        }
+
+    with (
+        patch.object(scanner, "ScannerGatewayClient", return_value=fake_gw2),
+        patch.object(scanner, "extract_page1_metadata", side_effect=fake_extract),
+    ):
+        r2 = scanner_client.post(
+            "/api/scanner/jobs",
+            json={
+                "source": "adf_duplex",
+                "auto_drop_blank": True,
+                "auto_deskew": False,
+                "auto_ocr_title": True,
+                "auto_save": True,
+            },
+        )
+        assert r2.status_code == 200
+        st2 = _wait_for_job_terminal(scanner_client, r2.json()["job_id"])
+        assert ocr_calls["n"] == 2
+        assert st2["status"] == "saved"
+        assert st2["saved_document"]["filename"] == "Biên bản nghiệm thu trang 2.pdf"
+        assert st2["saved_document"]["doc_type"] == "bbnt"
+
+
 def test_jam_partial_does_not_auto_save_and_busy_returns_409(scanner_client: TestClient):
     # Jam / partial with auto_save=True must stay partial (never auto-save incomplete stack!)
     jam_gw = _FakeGateway(pages=[(_make_text_page_jpeg(), "jpeg", 300)], final_status="partial")
     with (
         patch.object(scanner, "ScannerGatewayClient", return_value=jam_gw),
-        patch.object(ai, "chat_vision", side_effect=ai.AIError("skip")),
+        patch.object(scanner, "_run_agy_bu_vision", side_effect=scanner.ScannerError("skip")),
         patch.object(scanner, "is_tesseract_vie_available", return_value=False),
-        patch.object(ai, "chat_ollama_vision", side_effect=ai.AIError("skip")),
     ):
         r = scanner_client.post(
             "/api/scanner/jobs",

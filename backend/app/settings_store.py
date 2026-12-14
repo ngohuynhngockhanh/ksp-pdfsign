@@ -56,6 +56,8 @@ ALLOWED_KEYS: dict[str, str] = {
     "scanner_default_source": "str",
     "scanner_default_color_mode": "str",
     "scanner_blank_threshold": "float",
+    "scanner_agy_bin": "str",
+    "scanner_agy_account": "str",
     "scanner_vision_model": "str",
     "scanner_ocr_use_ai": "bool",
     "scanner_auto_deskew": "bool",
@@ -107,13 +109,18 @@ def get_overrides(*, data_path=None) -> dict[str, str]:
 
 def apply_overrides(settings) -> None:
     """Ap override tu DB len object Settings (mutate tai cho)."""
+    from .config import normalize_scanner_vision_model
+
     ov = get_overrides(data_path=settings.data_path)
     for key, raw in ov.items():
         kind = ALLOWED_KEYS.get(key)
         if not kind:
             continue
         try:
-            setattr(settings, key, _coerce(kind, raw))
+            coerced = _coerce(kind, raw)
+            if key == "scanner_vision_model":
+                coerced = normalize_scanner_vision_model(coerced)
+            setattr(settings, key, coerced)
         except Exception:
             pass
 

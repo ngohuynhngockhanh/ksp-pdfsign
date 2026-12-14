@@ -7496,8 +7496,12 @@ export interface ScannerStatusResponse {
   active_job_id?: string | null;
   active_job_owner?: string | null;
   vision_model: string;
+  agy_account?: string;
+  agy_available?: boolean;
   tesseract_vie_available: boolean;
 }
+
+export type ScannerStatus = ScannerStatusResponse;
 
 export interface ScannerConfig {
   scanner_enabled: boolean;
@@ -7509,6 +7513,8 @@ export interface ScannerConfig {
   scanner_default_color_mode: ScannerColorMode;
   scanner_blank_threshold: number;
   scanner_vision_model: string;
+  scanner_agy_bin?: string;
+  scanner_agy_account?: string;
   scanner_ocr_use_ai: boolean;
   scanner_auto_deskew: boolean;
 }

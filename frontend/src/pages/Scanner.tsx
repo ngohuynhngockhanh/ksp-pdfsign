@@ -155,11 +155,39 @@ function normalizeRotation(deg: number): ScannerRotation {
   return 0;
 }
 
+function shortAccountName(account?: string | null): string {
+  const trimmed = (account || "").trim();
+  if (!trimmed) return "";
+  const atIdx = trimmed.indexOf("@");
+  return atIdx > 0 ? trimmed.slice(0, atIdx) : trimmed;
+}
+
+function formatOcrEngineLabel(engine?: string | null): string {
+  const raw = (engine || "").trim();
+  if (!raw) return "";
+  const lower = raw.toLowerCase();
+  if (lower.startsWith("agy-bu:")) {
+    const model = raw.slice("agy-bu:".length).trim().replace(/^agycli\//i, "");
+    return model ? `AGY-BU Vision (${model})` : "AGY-BU Vision";
+  }
+  if (lower === "agy-bu") {
+    return "AGY-BU Vision";
+  }
+  if (lower.startsWith("tesseract")) {
+    return "Tesseract VIE";
+  }
+  if (lower === "timestamp-fallback") {
+    return "Theo thời gian";
+  }
+  return raw;
+}
+
 function ocrBadgeMeta(
   status: ScannerOcrStatus,
   engine?: string | null,
 ): { tone: StatusBadgeTone; label: string } {
-  const eng = engine ? ` (${engine})` : "";
+  const engLabel = formatOcrEngineLabel(engine);
+  const eng = engLabel ? ` · ${engLabel}` : "";
   switch (status) {
     case "running":
       return { tone: "info", label: "OCR: Đang đọc trang 1…" };
@@ -832,6 +860,27 @@ export function Scanner({
     ? ocrBadgeMeta(session.ocr_status, session.ocr_engine)
     : null;
 
+  const cleanVisionModel = (status?.vision_model || "")
+    .trim()
+    .replace(/^agycli\//i, "");
+  const agyShortAccount = shortAccountName(status?.agy_account);
+  const agyBadgeLabel = cleanVisionModel
+    ? agyShortAccount
+      ? `AGY-BU · ${cleanVisionModel} · ${agyShortAccount}`
+      : `AGY-BU · ${cleanVisionModel}`
+    : agyShortAccount
+      ? `AGY-BU · ${agyShortAccount}`
+      : "";
+  const agyBadgeTone: StatusBadgeTone =
+    status?.agy_available === false ? "warning" : "brand";
+  const agyBadgeTitle = status?.agy_account
+    ? `AGY-BU CLI (chính hãng) · Tài khoản: ${status.agy_account}${
+        status.agy_available === false
+          ? " (chưa sẵn sàng — dự phòng Tesseract tiếng Việt)"
+          : ""
+      }`
+    : "AGY-BU CLI (chính hãng) Vision OCR";
+
   const suggestedRot =
     session?.suggested_rotation === 90 ||
     session?.suggested_rotation === 180 ||
@@ -846,15 +895,20 @@ export function Scanner({
         icon="scan-line"
         eyebrow="INUT · REMOTE SCANNER"
         title="Quét tài liệu từ xa."
-        subtitle="Điều khiển máy scan Fujitsu fi-6230 qua mạng, tự lọc trang trắng, tự OCR tiêu đề trang 1 và lưu thẳng vào Kho hồ sơ."
+        subtitle="Điều khiển máy scan Fujitsu fi-6230 qua mạng, tự lọc trang trắng, tự OCR tiêu đề trang 1 bằng AGY-BU Vision và lưu thẳng vào Kho hồ sơ."
         badges={
           <>
             <StatusBadge tone={hwBadge.tone} dot>
               {hwBadge.text}
             </StatusBadge>
-            {status?.vision_model && (
-              <StatusBadge tone="brand" size="sm" icon="sparkles">
-                {status.vision_model}
+            {agyBadgeLabel && (
+              <StatusBadge
+                tone={agyBadgeTone}
+                size="sm"
+                icon="sparkles"
+                title={agyBadgeTitle}
+              >
+                {agyBadgeLabel}
               </StatusBadge>
             )}
             {status?.tesseract_vie_available && (
@@ -1135,7 +1189,7 @@ export function Scanner({
       <SectionCard
         eyebrow="CẤU HÌNH LỆNH QUÉT"
         title="Chọn chế độ quét nhanh"
-        subtitle="Mặc định 2 mặt 300 DPI màu — tự động ẩn mặt giấy trắng và đọc tiêu đề trang 1 bằng Vision AI."
+        subtitle="Mặc định 2 mặt 300 DPI màu — tự động ẩn mặt giấy trắng và đọc tiêu đề trang 1 bằng AGY-BU Vision (fallback Tesseract tiếng Việt offline)."
         icon="sliders"
         actions={
           <AppButton
@@ -1266,7 +1320,7 @@ export function Scanner({
                 disabled={isScanning}
                 onChange={(e) => setAutoOcrTitle(e.target.checked)}
               />
-              <span>Tự OCR tiêu đề trang 1</span>
+              <span>Tự OCR tiêu đề trang 1 (AGY-BU Vision)</span>
             </label>
             <label className="ui-check-label">
               <input
@@ -1552,7 +1606,7 @@ export function Scanner({
                       </AppButton>
                     }
                   >
-                    Vision AI nhận thấy hướng chữ trang đầu chưa thẳng đứng.
+                    AGY-BU Vision / OCR nhận thấy hướng chữ trang đầu chưa thẳng đứng.
                   </InlineAlert>
                 )}
 

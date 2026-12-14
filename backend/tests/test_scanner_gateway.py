@@ -105,9 +105,11 @@ def _make_job(gw: ModuleType, tmp_path: Path, *, source: str = "adf_duplex") -> 
 
 def test_parse_and_format_hardware_sensors():
     gw = _load_gateway_module()
+    assert gw.VERSION == "1.0.2"
     parsed = gw._parse_hardware_sensors(SAMPLE_FUJITSU_SENSORS_STDOUT)
     assert parsed == {
         "page-loaded": "no",
+        "omr-df": "no",
         "cover-open": "yes",
         "power-save": "no",
         "double-feed": "no",
@@ -118,9 +120,22 @@ def test_parse_and_format_hardware_sensors():
     flags_flatbed = gw._format_sensor_flags(parsed, is_adf=False)
     assert flags_flatbed == "cover-open=yes, error-code=0x50"
 
+    # Ultrasonic double-feed / plastic-card stop surfaces omr-df=yes clearly
+    omr_stdout = (
+        "    --page-loaded[=(yes|no)] [yes] [hardware]\n"
+        "    --omr-df[=(yes|no)] [yes] [hardware]\n"
+        "    --cover-open[=(yes|no)] [no] [hardware]\n"
+        "    --double-feed[=(yes|no)] [no] [hardware]\n"
+        "    --error-code <int> [0] [hardware]\n"
+    )
+    parsed_omr = gw._parse_hardware_sensors(omr_stdout)
+    assert parsed_omr["omr-df"] == "yes"
+    assert gw._format_sensor_flags(parsed_omr, is_adf=True) == "omr-df=yes"
+
     # Zero error-code and all-no sensors produce no noisy flags on flatbed
     clean_sensors = {
         "page-loaded": "no",
+        "omr-df": "no",
         "cover-open": "no",
         "power-save": "no",
         "double-feed": "no",
@@ -365,11 +380,53 @@ def test_exhausted_retry_transitions_to_error_with_sensors_and_releases_lock(
     assert "error-code=0x50" in (data["error_message"] or "")
     assert data["sensors"] == {
         "page-loaded": "no",
+        "omr-df": "no",
         "cover-open": "yes",
         "power-save": "no",
         "double-feed": "no",
         "error-code": "0x50",
     }
+
+
+def test_omr_df_sensor_surfaces_in_error_message_and_sensors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Ultrasonic double-feed / plastic-card stop sets omr-df=yes in sensors and error_message."""
+    gw = _load_gateway_module()
+    monkeypatch.setattr(gw, "WAKE_RETRY_MAX", 0)
+
+    state = gw.GatewayState()
+    job = _make_job(gw, tmp_path, source="adf_duplex")
+    state._jobs[job.job_id] = job
+    state._active_job_id = job.job_id
+
+    def fake_popen(cmd: List[str], **kwargs: Any) -> _FakePopen:
+        return _FakePopen(
+            rc=6,
+            stderr_text="scanimage: sane_start: Document feeder jammed\n",
+        )
+
+    def fake_run(cmd: List[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            args=cmd,
+            returncode=0,
+            stdout=(
+                "    --page-loaded[=(yes|no)] [yes] [hardware]\n"
+                "    --omr-df[=(yes|no)] [yes] [hardware]\n"
+                "    --double-feed[=(yes|no)] [no] [hardware]\n"
+                "    --error-code <int> [0] [hardware]\n"
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(gw.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(gw.subprocess, "run", fake_run)
+
+    state._run_job_worker(job, ["scanimage", "-d", job.device])
+
+    data = job.to_dict()
+    assert data["status"] == "error"
+    assert data["error_code"] == "jam_or_cover"
+    assert "omr-df=yes" in (data["error_message"] or "")
+    assert data["sensors"]["omr-df"] == "yes"
 
 
 def test_flatbed_too_few_scanlines_retries_and_recovers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

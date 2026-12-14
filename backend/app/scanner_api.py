@@ -50,7 +50,9 @@ def _serialize_config(settings: Settings) -> dict:
         "scanner_default_source": str(settings.scanner_default_source or "adf_duplex"),
         "scanner_default_color_mode": str(settings.scanner_default_color_mode or "color"),
         "scanner_blank_threshold": float(settings.scanner_blank_threshold or 0.003),
-        "scanner_vision_model": str(settings.scanner_vision_model or "agycli/gemini-4-hydrogen-low"),
+        "scanner_agy_bin": str(settings.scanner_agy_bin or scanner.DEFAULT_SCANNER_AGY_BIN).strip(),
+        "scanner_agy_account": str(settings.scanner_agy_account or scanner.DEFAULT_SCANNER_AGY_ACCOUNT).strip(),
+        "scanner_vision_model": scanner.normalize_vision_model(settings.scanner_vision_model),
         "scanner_ocr_use_ai": bool(settings.scanner_ocr_use_ai),
         "scanner_auto_deskew": bool(settings.scanner_auto_deskew),
     }
@@ -65,6 +67,8 @@ class ScannerConfigUpdate(BaseModel):
     scanner_default_source: Literal["adf_duplex", "adf_simplex", "flatbed"] | None = None
     scanner_default_color_mode: Literal["color", "gray", "lineart"] | None = None
     scanner_blank_threshold: float | None = Field(default=None, ge=0.0001, le=0.2)
+    scanner_agy_bin: str | None = None
+    scanner_agy_account: str | None = None
     scanner_vision_model: str | None = None
     scanner_ocr_use_ai: bool | None = None
     scanner_auto_deskew: bool | None = None
@@ -164,6 +168,29 @@ def update_scanner_config(
             continue
         if k == "scanner_base_url":
             to_save[k] = validated_url
+            continue
+        if k == "scanner_agy_bin":
+            if v is not None:
+                cleaned_bin = str(v).strip()
+                try:
+                    to_save[k] = scanner.validate_agy_bin_path(cleaned_bin) if cleaned_bin else scanner.DEFAULT_SCANNER_AGY_BIN
+                except scanner.ScannerConfigError as exc:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+            continue
+        if k == "scanner_agy_account":
+            if v is not None:
+                cleaned_acc = str(v).strip()
+                try:
+                    to_save[k] = scanner.validate_agy_account(cleaned_acc) if cleaned_acc else scanner.DEFAULT_SCANNER_AGY_ACCOUNT
+                except scanner.ScannerConfigError as exc:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+            continue
+        if k == "scanner_vision_model":
+            if v is not None:
+                try:
+                    to_save[k] = scanner.validate_vision_model(str(v))
+                except scanner.ScannerConfigError as exc:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
             continue
         if v is not None:
             to_save[k] = v

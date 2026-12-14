@@ -4,10 +4,19 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Thu muc goc cua repo (…/ksp-pdfsign)
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def normalize_scanner_vision_model(raw: str | None) -> str:
+    """Chuan hoa ten model Vision cho agy-bu (tu dong bo tien to cu `agycli/`)."""
+    val = str(raw or "").strip()
+    if val.lower().startswith("agycli/"):
+        val = val[len("agycli/") :].strip()
+    return val or "gemini-4-hydrogen-low"
 
 
 class Settings(BaseSettings):
@@ -260,10 +269,17 @@ class Settings(BaseSettings):
     scanner_default_source: str = "adf_duplex"
     scanner_default_color_mode: str = "color"
     scanner_blank_threshold: float = 0.003
-    scanner_vision_model: str = "agycli/gemini-4-hydrogen-low"
+    scanner_agy_bin: str = "/home/ksp/.local/bin/agy-bu"
+    scanner_agy_account: str = "nguyenhuuthoksp@gmail.com"
+    scanner_vision_model: str = "gemini-4-hydrogen-low"
     scanner_ocr_use_ai: bool = True
     scanner_auto_deskew: bool = True
     scanner_timeout: float = 20.0
+
+    @field_validator("scanner_vision_model", mode="before")
+    @classmethod
+    def _normalize_scanner_vision_model(cls, v: object) -> str:
+        return normalize_scanner_vision_model(None if v is None else str(v))
 
     # Luu tru
     data_dir: str = "./backend/data"

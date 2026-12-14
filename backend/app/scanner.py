@@ -6,7 +6,8 @@ Thiet ke tuan thu cac guardrail van hanh:
 - Moi tac vu quet chay o background daemon thread, keo tung trang JPEG/PNG theo thoi gian thuc va ACK `DELETE`
   tren gateway sau khi luu an toan vao `data/scan_tmp/{session_id}/` (bao ve tmpfs tren thiet bi ARM).
 - Loc trang trang nhan biet mau sac (bao toan con dau do & chu ky muc xanh), tu nan thang co dieu kien,
-  chay song song Vision LLM (9router) / Tesseract-vie / Ollama gemma3:4b de trich tieu de trang 1.
+  chay song song AGY-BU Vision CLI (`nguyenhuuthoksp@gmail.com` / `gemini-4-hydrogen-low`) voi fallback Tesseract-vie
+  co tu nhan dien huong xoay 0°/180°/OSD de trich tieu de trang 1.
 - Dong goi PDF lossless bang `img2pdf` (giu nguyen JPEG `/DCTDecode`, nen Lineart 1-bit sang CCITT Group4).
 """
 from __future__ import annotations
@@ -16,6 +17,7 @@ import json
 import logging
 import math
 import os
+import pwd
 import re
 import shutil
 import subprocess
@@ -36,7 +38,7 @@ from PIL import Image
 from sqlalchemy.orm import Session
 
 from . import ai, audit, classify, drive, nas, security_utils, storage, telegram
-from .config import Settings, get_settings
+from .config import Settings, get_settings, normalize_scanner_vision_model
 from .db import Customer, Document, Folder, JobRun, Order, get_session
 
 logger = logging.getLogger("ksp.scanner")
@@ -69,6 +71,14 @@ _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]+")
 _ILLEGAL_FILENAME_RE = re.compile(r'[\\/:*?"<>|]+')
 _MULTI_SPACE_RE = re.compile(r"\s+")
 _MULTI_DASH_RE = re.compile(r"\s*-\s*-+\s*")
+_AGY_ACCOUNT_RE = re.compile(r"^[A-Za-z0-9._@+-]{2,120}$")
+_AGY_MODEL_RE = re.compile(r"^[A-Za-z0-9._:/-]{2,120}$")
+_UNSAFE_BIN_CHAR_RE = re.compile(r"[\x00-\x1f\x7f;|&`$<>\"'\s]")
+
+DEFAULT_SCANNER_AGY_BIN = "/home/ksp/.local/bin/agy-bu"
+DEFAULT_SCANNER_AGY_ACCOUNT = "nguyenhuuthoksp@gmail.com"
+DEFAULT_SCANNER_VISION_MODEL = "gemini-4-hydrogen-low"
+OCR_JOIN_TIMEOUT_SECONDS = 45.0
 _WINDOWS_RESERVED_NAMES = frozenset(
     {
         "CON", "PRN", "AUX", "NUL",
@@ -89,14 +99,14 @@ _TESS_CACHE_TTL = 60.0
 
 _TERMINAL_GATEWAY_STATUSES = frozenset({"completed", "empty", "partial", "cancelled", "error"})
 
-_VISION_SYSTEM_PROMPT = (
-    "Bạn là chuyên gia số hóa và phân loại hồ sơ doanh nghiệp Việt Nam cho hệ thống KSP PDFSign. "
-    "Nhiệm vụ: đọc ảnh trang đầu tiên của tài liệu vừa scan và trả về JSON thuần (không markdown, không giải thích)."
-)
-
-_VISION_USER_PROMPT = (
-    "Hãy phân tích ảnh trang 1 tài liệu này và trả về ĐÚNG 1 đối tượng JSON với các khóa sau:\n"
-    "{\n"
+_AGY_VISION_PROMPT_TEMPLATE = (
+    "Hãy dùng công cụ read_file để mở và đọc ảnh trang tài liệu tại đường dẫn tuyệt đối: {img_path}\n"
+    "Lưu ý quan trọng: ảnh scan có thể bị xoay 90°, 180° (ngược đầu) hoặc 270°. "
+    "Hãy đọc chính xác nội dung chữ tiếng Việt dù ảnh đang bị xoay, và xác định góc rotation_deg "
+    "(số nguyên 0, 90, 180, hoặc 270 — là góc cần XOAY THEO CHIỀU KIM ĐỒNG HỒ để trang chữ đứng thẳng đọc được; "
+    "0 nếu đã đứng thẳng, 180 nếu đang lộn ngược đầu).\n\n"
+    "Sau khi đọc ảnh, CHỈ trả về ĐÚNG 1 đối tượng JSON thuần (không markdown, không giải thích, không văn bản thừa) với các khóa sau:\n"
+    "{{\n"
     '  "title": "Tiêu đề ngắn gọn, chuẩn tiếng Việt có dấu (<= 100 ký tự). BỎ quốc hiệu CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM, tiêu ngữ Độc lập - Tự do - Hạnh phúc, bỏ số điện thoại/địa chỉ đầu trang. Giữ tên văn bản chính và (nếu ngắn gọn) số hiệu/tên đối tác hoặc trích yếu V/v.",\n'
     '  "doc_type": "CHỈ chọn 1 giá trị trong: xuat_xuong | bbbg | bbnt | de_nghi_tt | hop_dong | bao_gia | hoa_don | khac",\n'
     '  "doc_number": "Số hiệu văn bản / số hợp đồng / số hóa đơn nếu có, ngược lại chuỗi rỗng",\n'
@@ -104,8 +114,7 @@ _VISION_USER_PROMPT = (
     '  "counterparty": "Tên ngắn công ty/đối tác liên quan nếu có, ngược lại chuỗi rỗng",\n'
     '  "rotation_deg": 0,\n'
     '  "excerpt": "2 đến 4 dòng chữ đầu trang quan trọng nhất (tối đa 350 ký tự)"\n'
-    "}\n"
-    "Quy tắc rotation_deg: số nguyên 0, 90, 180, hoặc 270 — là góc cần XOAY THEO CHIỀU KIM ĐỒNG HỒ để trang chữ đứng thẳng đọc được (0 nếu đã thẳng, 180 nếu ngược đầu)."
+    "}}"
 )
 
 _VN_BOILERPLATE_PATTERNS = (
@@ -313,6 +322,43 @@ def normalize_doc_type(raw: str | None) -> str:
     return aliases.get(key, "khac")
 
 
+def normalize_vision_model(raw: str | None) -> str:
+    """Chuan hoa ten model Vision cho agy-bu (tu dong bo tien to cu `agycli/`)."""
+    return normalize_scanner_vision_model(raw)
+
+
+def validate_agy_account(raw: str | None) -> str:
+    val = str(raw or "").strip()
+    if not _AGY_ACCOUNT_RE.fullmatch(val):
+        raise ScannerConfigError("Tài khoản AGY-BU không hợp lệ")
+    return val
+
+
+def validate_vision_model(raw: str | None) -> str:
+    val = normalize_vision_model(raw)
+    if not _AGY_MODEL_RE.fullmatch(val):
+        raise ScannerConfigError("Tên model Vision không hợp lệ")
+    return val
+
+
+def validate_agy_bin_path(raw: str | None) -> str:
+    val = str(raw or "").strip()
+    if not val or _UNSAFE_BIN_CHAR_RE.search(val) or not os.path.isabs(val):
+        raise ScannerConfigError("Đường dẫn agy-bu phải là đường dẫn tuyệt đối hợp lệ")
+    return val
+
+
+def is_agy_bu_available(settings: Settings | None = None) -> bool:
+    cfg = settings or get_settings()
+    agy_bin = str(getattr(cfg, "scanner_agy_bin", "") or DEFAULT_SCANNER_AGY_BIN).strip()
+    account = str(getattr(cfg, "scanner_agy_account", "") or DEFAULT_SCANNER_AGY_ACCOUNT).strip()
+    if not agy_bin or _UNSAFE_BIN_CHAR_RE.search(agy_bin):
+        return False
+    if not _AGY_ACCOUNT_RE.fullmatch(account):
+        return False
+    return os.path.isfile(agy_bin) and os.access(agy_bin, os.X_OK)
+
+
 # ---------------------------------------------------------------------------
 # Tesseract detection
 # ---------------------------------------------------------------------------
@@ -393,8 +439,13 @@ def detect_blank_page(
         roi = bgr
 
     rh, rw = roi.shape[:2]
-    if rw >= 400 and rh >= 400:
-        roi = cv2.resize(roi, (max(100, rw // 4), max(100, rh // 4)), interpolation=cv2.INTER_AREA)
+    if max(rw, rh) > 900:
+        scale = 800.0 / float(max(rw, rh))
+        roi = cv2.resize(
+            roi,
+            (max(100, int(round(rw * scale))), max(100, int(round(rh * scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
 
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
     dark_mask = gray < 190
@@ -406,8 +457,9 @@ def detect_blank_page(
         chroma_diff = max_ch.astype(np.int16) - min_ch.astype(np.int16)
         hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
         sat = hsv[:, :, 1]
-        # Nhan dien con dau do nhat (vd RGB 250,180,180) & chu ky muc xanh nhung bo qua giay nga vang
-        chroma_mask = (chroma_diff > 25) & (min_ch < 235) & (sat > 40)
+        # Nhan dien con dau do & chu ky muc xanh thuc su, loai nhieu hat giay/tham trang bang morph open 2x2
+        raw_chroma = ((chroma_diff > 35) & (min_ch < 225) & (sat > 55)).astype(np.uint8)
+        chroma_mask = cv2.morphologyEx(raw_chroma, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8)) > 0
         chroma_ratio = float(np.mean(chroma_mask))
         combined_mask = dark_mask | chroma_mask
     else:
@@ -547,7 +599,7 @@ def _rotate_pil_clockwise(im: Image.Image, rotation_cw: int) -> Image.Image:
 
 
 # ---------------------------------------------------------------------------
-# Page-1 OCR Title Extraction (Vision LLM -> Tesseract-vie -> Ollama -> fallback)
+# Page-1 OCR Title Extraction (AGY-BU CLI Vision -> Tesseract-vie -> fallback)
 # ---------------------------------------------------------------------------
 def _prepare_page1_ocr_jpeg(image_bytes: bytes, *, rotation: int = 0, max_height: int = 1200) -> bytes:
     with Image.open(io.BytesIO(image_bytes)) as im:
@@ -657,91 +709,171 @@ def extract_vn_title_from_ocr_text(text: str) -> tuple[str | None, str]:
     return sanitize_title_display(title), doc_type
 
 
+def _run_agy_bu_vision(
+    settings: Settings,
+    jpeg_bytes: bytes,
+    timeout: float = 35.0,
+) -> str:
+    """Goi chinh hang `agy-bu` CLI (`nguyenhuuthoksp@gmail.com` + `gemini-4-hydrogen-low`) doc anh trang 1."""
+    if not jpeg_bytes:
+        raise ScannerError("Dữ liệu ảnh OCR trống")
+
+    agy_bin = validate_agy_bin_path(getattr(settings, "scanner_agy_bin", None) or DEFAULT_SCANNER_AGY_BIN)
+    if not os.path.isfile(agy_bin) or not os.access(agy_bin, os.X_OK):
+        raise ScannerError(f"Không tìm thấy hoặc không có quyền thực thi agy-bu: {agy_bin}")
+
+    account = validate_agy_account(getattr(settings, "scanner_agy_account", None) or DEFAULT_SCANNER_AGY_ACCOUNT)
+    model = validate_vision_model(getattr(settings, "scanner_vision_model", None))
+
+    ocr_tmp_dir = (_scan_tmp_root(settings) / "_ocr_tmp").resolve()
+    ocr_tmp_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        ocr_tmp_dir.chmod(0o700)
+    except OSError:
+        pass
+
+    tmp_img = ocr_tmp_dir / f"ocr_{uuid.uuid4().hex}.jpg"
+    try:
+        tmp_img.write_bytes(jpeg_bytes)
+        try:
+            tmp_img.chmod(0o600)
+        except OSError:
+            pass
+
+        real_home = pwd.getpwuid(os.getuid()).pw_dir
+        env = {k: v for k, v in os.environ.items() if not k.startswith("ANTIGRAVITY_")}
+        env["HOME"] = real_home
+        env["USERPROFILE"] = real_home
+        env["NO_COLOR"] = "1"
+        path_parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+        for bdir in ("/home/ksp/.local/bin", os.path.join(real_home, ".local", "bin")):
+            if bdir and bdir not in path_parts:
+                path_parts.insert(0, bdir)
+        env["PATH"] = os.pathsep.join(path_parts)
+
+        prompt = _AGY_VISION_PROMPT_TEMPLATE.format(img_path=str(tmp_img))
+        eff_timeout = max(5.0, float(timeout))
+        cmd = [
+            agy_bin,
+            account,
+            "--new",
+            "--plain",
+            "--",
+            "--model",
+            model,
+            "--disable-slash-commands",
+            "--add-dir",
+            str(tmp_img.parent),
+            "--print-timeout",
+            f"{int(eff_timeout)}s",
+            "--output-format",
+            "text",
+            "-p",
+            prompt,
+        ]
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=eff_timeout + 5.0,
+            env=env,
+            shell=False,
+            check=False,
+        )
+        stdout = (proc.stdout or "").strip()
+        stderr = (proc.stderr or "").strip()
+        if not stdout:
+            raise ScannerError(f"agy-bu trả về rỗng (rc={proc.returncode}): {stderr[:300]}")
+        if proc.returncode != 0 and "{" not in stdout:
+            raise ScannerError(f"agy-bu thoát mã {proc.returncode}: {(stderr or stdout)[:300]}")
+        return stdout
+    finally:
+        try:
+            tmp_img.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _tesseract_extract_at_rotation(
+    pytesseract_mod: Any,
+    im: Image.Image,
+    rot_cw: int,
+) -> tuple[str | None, str, str | None]:
+    work = _rotate_pil_clockwise(im, rot_cw) if rot_cw else im
+    top_crop = work.crop((0, 0, work.width, max(1, int(work.height * 0.55))))
+    ocr_text = pytesseract_mod.image_to_string(top_crop, lang="vie+eng", timeout=12)
+    title, doc_type = extract_vn_title_from_ocr_text(ocr_text)
+    excerpt = _MULTI_SPACE_RE.sub(" ", ocr_text or "").strip()[:350] or None
+    return title, doc_type, excerpt
+
+
 def extract_page1_metadata(
     settings: Settings,
     image_bytes: bytes,
     *,
     rotation: int = 0,
 ) -> dict[str, Any]:
-    """Trich tieu de va phan loai tu trang 1 theo chuoi fallback:
-    1) Vision LLM (9router `scanner_vision_model`)
-    2) Tesseract `vie+eng` + heuristic tieu de VN (neu da cai)
-    3) Ollama `gemma3:4b` vision cuc bo (offline fallback)
-    4) Ten an toan theo thoi gian (`Tai lieu scan YYYY-MM-DD HH-MM`)
+    """Trich tieu de va phan loai tu trang 1 theo chuoi fallback (KHONG dung 9router / Ollama):
+    1) AGY-BU CLI chinh hang (`scanner_agy_account` + `scanner_vision_model`) khi `scanner_ocr_use_ai=True`
+    2) Tesseract `vie+eng` cuc bo + nhan dien huong xoay (OSD / kiem tra 0° & 180°) + heuristic tieu de VN
+    3) Ten an toan theo thoi gian (`Tai lieu scan YYYY-MM-DD HH-MM`)
     """
     resized_jpeg = _prepare_page1_ocr_jpeg(image_bytes, rotation=rotation, max_height=1200)
 
-    # 1) Vision LLM qua 9router
-    if settings.scanner_ocr_use_ai and settings.ai_enabled:
-        v_model = (settings.scanner_vision_model or settings.ai_model or "").strip()
+    # 1) AGY-BU Vision CLI chinh hang
+    if settings.scanner_ocr_use_ai:
+        v_model = normalize_vision_model(settings.scanner_vision_model)
         try:
-            raw = ai.chat_vision(
-                settings,
-                _VISION_USER_PROMPT,
-                resized_jpeg,
-                mime_type="image/jpeg",
-                system=_VISION_SYSTEM_PROMPT,
-                model=v_model,
-                max_tokens=800,
-                timeout=20.0,
-                temperature=0.1,
-            )
+            raw = _run_agy_bu_vision(settings, resized_jpeg, timeout=35.0)
             parsed = _parse_vision_json(raw)
             if parsed.get("suggested_title"):
                 return {
                     "ocr_status": "done",
-                    "ocr_engine": f"vision:{v_model}",
+                    "ocr_engine": f"agy-bu:{v_model}",
                     **parsed,
                 }
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Scanner Vision LLM (%s) failed, trying fallback: %s", v_model, exc)
+            logger.warning("Scanner AGY-BU Vision (%s) failed, trying Tesseract fallback: %s", v_model, exc)
 
-    # 2) Local Tesseract vie+eng + VN header heuristic
+    # 2) Local Tesseract vie+eng + orientation handling (OSD + 0°/180° fallback)
     if is_tesseract_vie_available():
         try:
             import pytesseract  # type: ignore
 
             with Image.open(io.BytesIO(resized_jpeg)) as im:
-                top_crop = im.crop((0, 0, im.width, max(1, int(im.height * 0.55))))
-                ocr_text = pytesseract.image_to_string(top_crop, lang="vie+eng", timeout=12)
-            title, doc_type = extract_vn_title_from_ocr_text(ocr_text)
-            excerpt = _MULTI_SPACE_RE.sub(" ", ocr_text or "").strip()[:350] or None
-            if title:
-                return {
-                    "ocr_status": "fallback",
-                    "ocr_engine": "tesseract-vie",
-                    "suggested_title": title,
-                    "suggested_doc_type": doc_type,
-                    "suggested_rotation": None,
-                    "ocr_excerpt": excerpt,
-                    "doc_number": "",
-                    "doc_date": "",
-                    "counterparty": "",
-                }
+                osd_rot = 0
+                try:
+                    osd = pytesseract.image_to_osd(im, output_type=pytesseract.Output.DICT, timeout=6)
+                    cand = int(osd.get("rotate") or 0) % 360
+                    if cand in (90, 180, 270):
+                        osd_rot = cand
+                except Exception:  # noqa: BLE001
+                    osd_rot = 0
+
+                rot_candidates: list[int] = [osd_rot]
+                if 0 not in rot_candidates:
+                    rot_candidates.append(0)
+                if 180 not in rot_candidates:
+                    rot_candidates.append(180)
+
+                for cand_rot in rot_candidates:
+                    title, doc_type, excerpt = _tesseract_extract_at_rotation(pytesseract, im, cand_rot)
+                    if title:
+                        return {
+                            "ocr_status": "fallback",
+                            "ocr_engine": "tesseract-vie",
+                            "suggested_title": title,
+                            "suggested_doc_type": doc_type,
+                            "suggested_rotation": cand_rot if cand_rot in (90, 180, 270) else None,
+                            "ocr_excerpt": excerpt,
+                            "doc_number": "",
+                            "doc_date": "",
+                            "counterparty": "",
+                        }
         except Exception as exc:  # noqa: BLE001
             logger.warning("Scanner Tesseract fallback failed: %s", exc)
 
-    # 3) Local Ollama gemma3:4b vision (offline fallback)
-    if settings.scanner_ocr_use_ai:
-        try:
-            raw_ol = ai.chat_ollama_vision(
-                _VISION_USER_PROMPT,
-                resized_jpeg,
-                model="gemma3:4b",
-                system=_VISION_SYSTEM_PROMPT,
-                timeout=25.0,
-            )
-            parsed_ol = _parse_vision_json(raw_ol)
-            if parsed_ol.get("suggested_title"):
-                return {
-                    "ocr_status": "fallback",
-                    "ocr_engine": "ollama:gemma3:4b",
-                    **parsed_ol,
-                }
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Scanner Ollama vision fallback unavailable: %s", exc)
-
-    # 4) Fallback an toan theo thoi gian
+    # 3) Fallback an toan theo thoi gian
     return {
         "ocr_status": "fallback",
         "ocr_engine": "timestamp-fallback",
@@ -1017,6 +1149,8 @@ def serialize_session_state(manifest: dict[str, Any]) -> dict[str, Any]:
 def get_scanner_status(settings: Settings | None = None) -> dict[str, Any]:
     cfg = settings or get_settings()
     tess_vie = is_tesseract_vie_available()
+    agy_avail = is_agy_bu_available(cfg)
+    agy_acc = str(getattr(cfg, "scanner_agy_account", "") or DEFAULT_SCANNER_AGY_ACCOUNT).strip()
     base_url = (cfg.scanner_base_url or "").strip().rstrip("/")
     configured = bool(base_url and (cfg.scanner_api_token or "").strip())
     result: dict[str, Any] = {
@@ -1030,7 +1164,9 @@ def get_scanner_status(settings: Settings | None = None) -> dict[str, Any]:
         "busy": False,
         "active_job_id": None,
         "active_job_owner": None,
-        "vision_model": cfg.scanner_vision_model,
+        "vision_model": normalize_vision_model(cfg.scanner_vision_model),
+        "agy_account": agy_acc,
+        "agy_available": agy_avail,
         "tesseract_vie_available": tess_vie,
     }
     if not cfg.scanner_enabled:
@@ -1058,11 +1194,46 @@ def _trigger_page1_ocr_async(
     session_id: str,
     page_raw_path: Path,
     rotation: int,
+    *,
+    page_id: str | None = None,
+    pages_done_event: threading.Event | None = None,
 ) -> threading.Thread:
     def _ocr_work() -> None:
         try:
             raw_bytes = page_raw_path.read_bytes()
             meta = extract_page1_metadata(settings, raw_bytes, rotation=rotation)
+
+            # Neu trang dau tien chi tra timestamp-fallback, thu OCR trang khong-bi-loai tiep theo 1 lan (vd trang 2)
+            if meta.get("ocr_engine") == "timestamp-fallback":
+                if pages_done_event is not None:
+                    pages_done_event.wait(timeout=30.0)
+                next_candidate: tuple[Path, int] | None = None
+                with _STATE_LOCK:
+                    try:
+                        manifest_chk = _load_manifest(session_id, settings)
+                        active_pages = [p for p in (manifest_chk.get("pages") or []) if not p.get("excluded")]
+                        sdir = _session_dir(session_id, settings)
+                        for p in active_pages:
+                            if page_id and p.get("page_id") == page_id:
+                                continue
+                            cand_path = sdir / p["raw_file"]
+                            if cand_path != page_raw_path and cand_path.is_file():
+                                next_candidate = (cand_path, int(p.get("rotation") or 0) % 360)
+                                break
+                    except Exception:  # noqa: BLE001
+                        next_candidate = None
+                if next_candidate is not None:
+                    try:
+                        meta2 = extract_page1_metadata(
+                            settings,
+                            next_candidate[0].read_bytes(),
+                            rotation=next_candidate[1],
+                        )
+                        if meta2.get("ocr_engine") != "timestamp-fallback" and meta2.get("suggested_title"):
+                            meta = meta2
+                    except Exception as exc2:  # noqa: BLE001
+                        logger.debug("Fallback next-page OCR for session %s failed: %s", session_id, exc2)
+
             with _STATE_LOCK:
                 manifest = _load_manifest(session_id, settings)
                 manifest["ocr_status"] = meta.get("ocr_status", "done")
@@ -1312,6 +1483,7 @@ def _ingest_gateway_page(
     auto_drop_blank: bool,
     auto_deskew: bool,
     auto_ocr_title: bool,
+    pages_done_event: threading.Event | None = None,
 ) -> tuple[dict[str, Any], threading.Thread | None]:
     """Luu anh trang quet xuong dia, chay OpenCV (loc trang trang + nan thang), tao thumb/preview."""
     page_id = uuid.uuid4().hex[:16]
@@ -1378,7 +1550,14 @@ def _ingest_gateway_page(
         _save_manifest(manifest, settings)
 
     if should_launch_ocr:
-        ocr_thread = _trigger_page1_ocr_async(settings, session_id, raw_path, rotation=0)
+        ocr_thread = _trigger_page1_ocr_async(
+            settings,
+            session_id,
+            raw_path,
+            rotation=0,
+            page_id=page_id,
+            pages_done_event=pages_done_event,
+        )
 
     return page_rec, ocr_thread
 
@@ -1396,6 +1575,7 @@ def _run_scan_job_worker(
     client = ScannerGatewayClient(settings)
     fetched_pages: set[int] = set()
     ocr_thread: threading.Thread | None = None
+    pages_done_event = threading.Event()
     last_gw_status = "running"
     gw_error_code: str | None = None
     gw_error_message: str | None = None
@@ -1451,6 +1631,7 @@ def _run_scan_job_worker(
                     auto_drop_blank=auto_drop_blank,
                     auto_deskew=auto_deskew,
                     auto_ocr_title=auto_ocr_title,
+                    pages_done_event=pages_done_event,
                 )
                 fetched_pages.add(page_no)
                 if maybe_ocr is not None:
@@ -1460,6 +1641,8 @@ def _run_scan_job_worker(
             if last_gw_status in _TERMINAL_GATEWAY_STATUSES:
                 break
             time.sleep(0.5)
+
+        pages_done_event.set()
 
         # Don dep thu muc job tren gateway (best-effort)
         client.delete_job(gw_job_id)
@@ -1481,6 +1664,8 @@ def _run_scan_job_worker(
                     session_id,
                     _session_dir(session_id, settings) / first_page["raw_file"],
                     rotation=int(first_page.get("rotation") or 0),
+                    page_id=first_page.get("page_id"),
+                    pages_done_event=pages_done_event,
                 )
 
         # Xac dinh trang thai cuoi
@@ -1523,9 +1708,22 @@ def _run_scan_job_worker(
                 manifest["status"] = "processing"
                 _save_manifest(manifest, settings)
             if ocr_thread is not None:
-                ocr_thread.join(timeout=22.0)
+                ocr_thread.join(timeout=OCR_JOIN_TIMEOUT_SECONDS)
             with _STATE_LOCK:
                 manifest = _load_manifest(session_id, settings)
+                sug_rot_raw = manifest.get("suggested_rotation")
+                try:
+                    sug_rot = int(sug_rot_raw) % 360 if sug_rot_raw is not None else 0
+                except (TypeError, ValueError):
+                    sug_rot = 0
+                if sug_rot in (90, 180, 270):
+                    rotated_any = False
+                    for p in manifest.get("pages") or []:
+                        if not p.get("excluded") and int(p.get("rotation") or 0) % 360 == 0:
+                            p["rotation"] = sug_rot
+                            rotated_any = True
+                    if rotated_any:
+                        _save_manifest(manifest, settings)
                 chosen_title = (
                     (options.get("title_override") or "").strip()
                     or (manifest.get("suggested_title") or "").strip()
@@ -1584,6 +1782,8 @@ def _run_scan_job_worker(
                 _save_manifest(manifest, settings)
         except Exception:  # noqa: BLE001
             pass
+    finally:
+        pages_done_event.set()
 
 
 def start_scan_job(
@@ -1855,13 +2055,24 @@ def rerun_session_ocr_title(session_id: str, settings: Settings | None = None) -
             raise ValueError("Phiên quét chưa có trang nào để OCR")
         active = [p for p in pages if not p.get("excluded")]
         first = active[0] if active else pages[0]
-        raw_path = _session_dir(session_id, cfg) / first["raw_file"]
+        sdir = _session_dir(session_id, cfg)
+        raw_path = sdir / first["raw_file"]
         rotation = int(first.get("rotation") or 0) % 360
+        second_candidate: tuple[Path, int] | None = None
+        if len(active) > 1:
+            sec = active[1]
+            sec_path = sdir / sec["raw_file"]
+            if sec_path != raw_path and sec_path.is_file():
+                second_candidate = (sec_path, int(sec.get("rotation") or 0) % 360)
 
     if not raw_path.is_file():
         raise ScannerNotFoundError("Không tìm thấy ảnh trang đầu tiên")
 
     meta = extract_page1_metadata(cfg, raw_path.read_bytes(), rotation=rotation)
+    if meta.get("ocr_engine") == "timestamp-fallback" and second_candidate is not None:
+        meta2 = extract_page1_metadata(cfg, second_candidate[0].read_bytes(), rotation=second_candidate[1])
+        if meta2.get("ocr_engine") != "timestamp-fallback" and meta2.get("suggested_title"):
+            meta = meta2
     with _STATE_LOCK:
         manifest = _load_manifest(session_id, cfg)
         manifest["ocr_status"] = meta.get("ocr_status", "done")
@@ -1934,6 +2145,16 @@ def sweep_expired_scan_sessions(
         }
     for entry in root.iterdir():
         if not entry.is_dir():
+            continue
+        if entry.name == "_ocr_tmp":
+            # Don rac file anh OCR tam bi sot > 10 phut (khong xoa thu muc dang hoat dong)
+            ocr_cutoff = time.time() - 600
+            for f in entry.iterdir():
+                try:
+                    if f.is_file() and f.stat().st_mtime < ocr_cutoff:
+                        f.unlink(missing_ok=True)
+                except OSError:
+                    continue
             continue
         if entry.name in active_sids:
             continue
