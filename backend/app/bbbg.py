@@ -66,6 +66,14 @@ FACTORY_CERTIFICATE_TEMPLATES: dict[str, dict] = {
     },
 }
 
+IMPORT_ORIGIN_TEMPLATES: dict[str, dict] = {
+    "giay_xac_nhan_xuat_xu_nhap_khau": {
+        "file": "giay_xac_nhan_xuat_xu_nhap_khau.html",
+        "label": "Giấy xác nhận nguồn gốc xuất xứ hàng hóa nhập khẩu",
+        "doc_type": "xuat_xu_nhap_khau",
+    },
+}
+
 FACTORY_CERTIFICATE_FEATURES = [
     "Thu thập và hiển thị dữ liệu thời gian thực.",
     "Kết nối MQTT theo cấu hình triển khai.",
@@ -169,6 +177,13 @@ def list_factory_certificate_templates() -> list[dict]:
     return [
         {"key": k, "label": v["label"]}
         for k, v in FACTORY_CERTIFICATE_TEMPLATES.items()
+    ]
+
+
+def list_import_origin_templates() -> list[dict]:
+    return [
+        {"key": k, "label": v["label"]}
+        for k, v in IMPORT_ORIGIN_TEMPLATES.items()
     ]
 
 
@@ -366,6 +381,51 @@ def render_factory_certificate(settings: Settings, data: dict) -> bytes:
         "logo_data_uri": _logo_data_uri(settings),
     }
     html = _env.get_template(FACTORY_CERTIFICATE_TEMPLATES[key]["file"]).render(**ctx)
+    return HTML(string=html).write_pdf()
+
+
+def render_import_origin_certificate(settings: Settings, data: dict) -> bytes:
+    """Sinh trang bia Giay xac nhan nguon goc xuat xu hang hoa nhap khau (1 trang A4)."""
+    key = data.get("template_key") or "giay_xac_nhan_xuat_xu_nhap_khau"
+    if key not in IMPORT_ORIGIN_TEMPLATES:
+        raise ValueError(f"Template khong ton tai: {key}")
+
+    decl = data.get("decl") or {}
+    if not (decl.get("so_to_khai") or "").strip():
+        raise ValueError("Thieu so to khai hai quan.")
+    items = data.get("items") or []
+    if not items:
+        raise ValueError("Thieu danh sach hang hoa doi chieu.")
+
+    ngay = data.get("ngay")
+    if not ngay:
+        today = date.today()
+        ngay = {"day": today.day, "month": today.month, "year": today.year}
+    ngay_norm = {
+        "day": int(ngay.get("day", 1)),
+        "month": int(ngay.get("month", 1)),
+        "year": int(ngay.get("year", 2026)),
+    }
+
+    include_wet_stamp = bool(data.get("include_wet_stamp", True))
+    ctx = {
+        "certificate_no": (data.get("certificate_no") or "").strip(),
+        "invoice_ref": (data.get("invoice_ref") or "").strip(),
+        "bbbg_ref": (data.get("bbbg_ref") or "").strip(),
+        "noi_lap": data.get("noi_lap") or settings.default_location,
+        "ngay": ngay_norm,
+        "ben_a": {**default_ben_a(settings), **(data.get("ben_a") or {})},
+        "ben_b": data.get("ben_b") or {},
+        "decl": decl,
+        "items": items,
+        "appendices": data.get("appendices") or [],
+        "total_pages": int(data.get("total_pages") or 1),
+        "inspector_name": (data.get("inspector_name") or "Bộ phận XNK – INUT").strip(),
+        "wet_stamp_data_uri": _wet_stamp_data_uri(settings) if include_wet_stamp else "",
+        "qc_signature_data_uri": _qc_signature_data_uri(settings) if include_wet_stamp else "",
+        "logo_data_uri": _logo_data_uri(settings),
+    }
+    html = _env.get_template(IMPORT_ORIGIN_TEMPLATES[key]["file"]).render(**ctx)
     return HTML(string=html).write_pdf()
 
 

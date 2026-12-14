@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 9mm 13mm 8mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "DejaVu Serif", "Times New Roman", serif;
+    font-size: 9.2px; color: #111827; line-height: 1.26;
+    position: relative;
+  }
+  .watermark { position: fixed; top: 43%; left: 50%; transform: translate(-50%, -50%); width: 56%; opacity: .05; z-index: -1; }
+  .head { display: flex; gap: 10px; align-items: flex-start; border-bottom: 2px solid #0b6e69; padding-bottom: 4px; }
+  .head img { width: 45px; height: 45px; object-fit: contain; }
+  .issuer { flex: 1; }
+  .issuer .name { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #0b3d3a; }
+  .issuer div { margin: 1px 0; }
+  .national { width: 38%; text-align: center; font-size: 8.3px; }
+  .national b { display: block; text-transform: uppercase; }
+  .motto { font-weight: 700; text-decoration: underline; margin-top: 2px; }
+  .meta { display: flex; justify-content: space-between; gap: 10px; margin: 4px 0 2px; font-size: 8.3px; }
+  .place { text-align: right; font-style: italic; margin: 1px 0 3px; }
+  h1 { text-align: center; margin: 2px 0 0; font-size: 14.5px; letter-spacing: .3px; color: #0b3d3a; }
+  .subtitle { text-align: center; font-size: 7.7px; letter-spacing: .9px; color: #4b5563; margin-bottom: 4px; }
+  .intro { text-align: justify; margin: 2px 0 4px; }
+  .box { border: 1px solid #9ca3af; border-radius: 4px; padding: 4px 6px; margin: 3.5px 0; page-break-inside: avoid; }
+  .box-title { font-weight: 700; color: #0b6e69; text-transform: uppercase; margin-bottom: 2px; font-size: 8.8px; }
+  .label { font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin: 3px 0; }
+  th, td { border: 1px solid #6b7280; padding: 2px 4px; vertical-align: top; font-size: 8.3px; }
+  th { background: #e6f4f2; text-align: center; font-weight: 700; color: #0b3d3a; }
+  td.c { text-align: center; }
+  .party-table { margin: 0; }
+  .party-table td { border: 0; padding: 1px 3px; }
+  .party-table td.label { width: 15%; white-space: nowrap; }
+  .decl-table { margin: 2px 0; }
+  .decl-table td.label { width: 20%; background: #f8fafc; font-weight: 700; }
+  .commitments { margin: 2px 0 0; padding-left: 15px; text-align: justify; }
+  .commitments li { margin: 1.5px 0; }
+  .appendices { margin: 2px 0 0; padding-left: 16px; }
+  .appendices li { margin: 1px 0; }
+  .small { font-size: 7.6px; color: #4b5563; }
+  .status { font-weight: 700; color: #0b6e69; }
+  .signs { display: flex; justify-content: space-between; gap: 12px; margin-top: 5px; text-align: center; page-break-inside: avoid; }
+  .signs .col-left { width: 47%; }
+  .signs .col-right { width: 49%; }
+  .signs .role { font-weight: 700; text-transform: uppercase; font-size: 8.8px; }
+  .signs .hint { font-style: italic; font-size: 7.8px; }
+  .signs .space { height: 32px; }
+  .sign-box { height: 70px; display: flex; align-items: center; justify-content: center; margin: 2px 0; }
+  .sign-box-right { height: 70px; display: flex; align-items: center; justify-content: center; margin: 2px 0 -4px; }
+  .sign-box img.qc-sig { height: 42px; width: auto; max-width: 145px; object-fit: contain; display: block; margin: 0 auto; }
+  .sign-box-right img.wet-stamp { height: 68px; width: auto; max-width: 160px; object-fit: contain; display: block; margin: 0 auto; }
+  .pades-slot { height: 68px; margin-top: 5px; }
+  .footer { border-top: 1px solid #9ca3af; margin-top: 4px; padding-top: 2px; font-size: 7.4px; color: #4b5563; text-align: center; }
+</style>
+</head>
+<body>
+  {% if logo_data_uri %}<img class="watermark" src="{{ logo_data_uri }}">{% endif %}
+
+  <div class="head">
+    {% if logo_data_uri %}<img src="{{ logo_data_uri }}" alt="Logo INUT">{% endif %}
+    <div class="issuer">
+      <div class="name">{{ ben_a.company }}</div>
+      <div>Địa chỉ: {{ ben_a.address }}</div>
+      <div>MST: {{ ben_a.mst }}{% if ben_a.phone %} · Điện thoại: {{ ben_a.phone }}{% endif %}</div>
+    </div>
+    <div class="national">
+      <b>Cộng hòa xã hội chủ nghĩa Việt Nam</b>
+      <div class="motto">Độc lập – Tự do – Hạnh phúc</div>
+    </div>
+  </div>
+
+  <div class="meta">
+    <span><b>Số:</b> {{ certificate_no or "……………………" }}</span>
+    <span><b>Căn cứ:</b> HĐĐT số {{ invoice_ref }}{% if bbbg_ref %} · {{ bbbg_ref }}{% endif %} · Tờ khai HQ {{ decl.ma_loai_hinh }} số {{ decl.so_to_khai }}</span>
+  </div>
+  <div class="place">{{ noi_lap }}, ngày {{ "%02d"|format(ngay.day) }} tháng {{ "%02d"|format(ngay.month) }} năm {{ ngay.year }}</div>
+
+  <h1>GIẤY XÁC NHẬN NGUỒN GỐC XUẤT XỨ HÀNG HÓA NHẬP KHẨU</h1>
+  <div class="subtitle">IMPORTED GOODS ORIGIN &amp; CUSTOMS DECLARATION CONFIRMATION</div>
+
+  <div class="intro">
+    {{ ben_a.company }} xác nhận các thiết bị/cảm biến bàn giao cho Quý Khách hàng dưới đây được nhập khẩu chính ngạch từ nước ngoài, đã hoàn thành đầy đủ thủ tục thông quan và nghĩa vụ thuế tại Việt Nam với thông tin đối chiếu chi tiết như sau:
+  </div>
+
+  <div class="box">
+    <div class="box-title">Đơn vị nhận hàng / Customer</div>
+    <table class="party-table">
+      <tbody>
+        <tr><td class="label">Tên đơn vị</td><td colspan="3"><b>{{ ben_b.name }}</b></td></tr>
+        <tr><td class="label">Địa chỉ</td><td colspan="3">{{ ben_b.address }}</td></tr>
+        <tr>
+          <td class="label">Mã số thuế</td><td>{{ ben_b.mst or "—" }}</td>
+          <td class="label">Đại diện</td><td>{{ ben_b.dai_dien or "—" }}{% if ben_b.chuc_vu %} · {{ ben_b.chuc_vu }}{% endif %}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="box">
+    <div class="box-title">Thông tin Tờ khai Hải quan nhập khẩu</div>
+    <table class="decl-table">
+      <tbody>
+        <tr>
+          <td class="label">Số Tờ khai HQ</td><td><b>{{ decl.so_to_khai }}</b></td>
+          <td class="label">Mã loại hình</td><td><b>{{ decl.ma_loai_hinh }}</b> – Nhập kinh doanh tiêu dùng</td>
+        </tr>
+        <tr>
+          <td class="label">Ngày ĐK / Thông quan</td><td>{{ decl.ngay_dang_ky_vn }}{% if decl.ngay_thong_quan_vn and decl.ngay_thong_quan_vn != decl.ngay_dang_ky_vn %} · TQ: {{ decl.ngay_thong_quan_vn }}{% endif %}</td>
+          <td class="label">Phân luồng / Trạng thái</td><td><span class="status">Luồng Xanh – Đã thông quan</span></td>
+        </tr>
+        <tr>
+          <td class="label">Cơ quan Hải quan</td><td>{{ decl.co_quan_hq_label or decl.co_quan_hq }}</td>
+          <td class="label">Số vận đơn (AWB/B/L)</td><td>{{ decl.so_van_don or "—" }}</td>
+        </tr>
+        <tr>
+          <td class="label">Commercial Invoice</td><td>{{ decl.so_hoa_don or "—" }}{% if decl.ngay_hoa_don_vn %} · {{ decl.ngay_hoa_don_vn }}{% endif %}</td>
+          <td class="label">Nước xuất xứ</td><td><b>{{ decl.nuoc_xx_label or "Trung Quốc (CN)" }}</b></td>
+        </tr>
+        <tr>
+          <td class="label">Nhà xuất khẩu / NSX</td><td colspan="3"><b>{{ decl.nguoi_xk }}</b></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="box">
+    <div class="box-title">Bảng đối chiếu hàng hóa nhập khẩu &amp; bàn giao</div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 5%">STT</th>
+          <th style="width: 40%">Tên hàng hóa &amp; Model</th>
+          <th style="width: 11%">Mã HS</th>
+          <th style="width: 9%">Xuất xứ</th>
+          <th style="width: 7%">ĐVT</th>
+          <th style="width: 9%">SL TK</th>
+          <th style="width: 9%">SL HĐ</th>
+          <th style="width: 10%">Tình trạng</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in items %}
+        <tr>
+          <td class="c">{{ loop.index }}</td>
+          <td><b>{{ item.name }}</b>{% if item.model %} <span class="small">(Model: {{ item.model }})</span>{% endif %}</td>
+          <td class="c">{{ item.ma_hs }}</td>
+          <td class="c"><b>{{ item.origin or "CN" }}</b></td>
+          <td class="c">{{ item.unit }}</td>
+          <td class="c">{{ item.customs_qty|qty }}</td>
+          <td class="c"><b>{{ item.sold_qty|qty }}</b></td>
+          <td class="c"><span class="status">{{ item.status or "Mới 100%" }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="box">
+    <div class="box-title">Cam kết nguồn gốc hợp pháp &amp; Hồ sơ đính kèm</div>
+    <ul class="commitments">
+      <li>Toàn bộ hàng hóa nêu trên là hàng <b>mới 100%</b>, được INUT nhập khẩu chính ngạch theo Tờ khai Hải quan loại hình <b>{{ decl.ma_loai_hinh }}</b> số <b>{{ decl.so_to_khai }}</b>, đã hoàn thành đầy đủ nghĩa vụ thuế và được cơ quan Hải quan thông quan đúng quy định pháp luật Việt Nam.</li>
+      <li>Căn cứ <b>Khoản 2 Điều 119 Nghị định 214/2025/NĐ-CP</b> và nguyên tắc bảo mật thông tin thương mại đầu vào, các chỉ tiêu đơn giá, trị giá hóa đơn, trị giá tính thuế, tỷ giá và số tiền thuế trên Bản sao Tờ khai đính kèm đã được ẩn; mọi thông tin định danh tờ khai, nhà xuất khẩu, tên hàng, mã HS, số lượng và nước xuất xứ được giữ nguyên vẹn như bản gốc.</li>
+    </ul>
+    {% if appendices %}
+    <div class="small" style="margin-top: 2px; font-weight: 700; color: #0b3d3a;">Hồ sơ đối chiếu đính kèm trong cùng tệp PDF ký số WIN-CA ({{ total_pages }} trang):</div>
+    <ul class="appendices">
+      {% for app_item in appendices %}
+      <li><b>{{ app_item.code }}:</b> {{ app_item.title }} ({{ app_item.pages }} trang)</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+
+  <div class="signs">
+    <div class="col-left">
+      <div class="role">Bộ phận Xuất nhập khẩu – Kho vận</div>
+      <div class="hint">(ký, ghi rõ họ tên)</div>
+      {% if qc_signature_data_uri or wet_stamp_data_uri %}
+      <div class="sign-box">
+        {% if qc_signature_data_uri %}<img class="qc-sig" src="{{ qc_signature_data_uri }}" alt="Chữ ký bộ phận kiểm tra">{% endif %}
+      </div>
+      {% else %}
+      <div class="space"></div>
+      {% endif %}
+      <b>{{ inspector_name or "Bộ phận XNK – INUT" }}</b>
+    </div>
+    <div class="col-right">
+      <div class="role">Đại diện INUT</div>
+      <div class="hint">(ký, đóng dấu và ghi rõ họ tên)</div>
+      {% if wet_stamp_data_uri %}
+      <div class="sign-box-right">
+        <img class="wet-stamp" src="{{ wet_stamp_data_uri }}" alt="Chữ ký và con dấu INUT">
+      </div>
+      <b>{{ ben_a.rep }}</b>
+      <div class="pades-slot"></div>
+      {% else %}
+      <div class="space"></div>
+      <b>{{ ben_a.rep }}</b>
+      <div class="pades-slot"></div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="footer">Tài liệu phát hành bởi INUT · Số văn bản: {{ certificate_no or "……………………" }} · Tờ khai {{ decl.ma_loai_hinh }} số {{ decl.so_to_khai }} · Bảo mật giá theo K2 Đ119 NĐ 214/2025/NĐ-CP</div>
+</body>
+</html>
