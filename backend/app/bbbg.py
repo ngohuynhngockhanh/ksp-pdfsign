@@ -186,6 +186,13 @@ def _wet_stamp_data_uri(settings: Settings) -> str:
     return ""
 
 
+def _qc_signature_data_uri(settings: Settings) -> str:
+    p = settings.data_path / "stamp_assets" / "inut_chu_ky_giam_doc.png"
+    if p.exists():
+        return "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode()
+    return ""
+
+
 def _remote_logo_data_uri(url: str) -> str:
     """Tải logo công khai với giới hạn chặt để tránh biến trình render thành proxy tùy ý."""
     if not url:
@@ -347,6 +354,7 @@ def render_factory_certificate(settings: Settings, data: dict) -> bytes:
         "batch_code": (data.get("batch_code") or "").strip(),
         "inspector_name": (data.get("inspector_name") or "").strip(),
         "wet_stamp_data_uri": _wet_stamp_data_uri(settings) if data.get("include_wet_stamp") else "",
+        "qc_signature_data_uri": _qc_signature_data_uri(settings) if data.get("include_wet_stamp") else "",
         "features": features or FACTORY_CERTIFICATE_FEATURES,
         "specs": specs,
         "quality_status": default_status,

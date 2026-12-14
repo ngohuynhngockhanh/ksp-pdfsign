@@ -14,12 +14,15 @@ from __future__ import annotations
 import argparse
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+import html
 import io
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import smtplib
 import sys
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -41,7 +44,7 @@ from sqlalchemy import desc, select  # noqa: E402
 
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from app import appearance, bbbg, nas, signing, storage, telegram, token_backend, verify  # noqa: E402
+from app import appearance, bbbg, crypto, nas, signing, storage, telegram, token_backend, verify  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import (  # noqa: E402
     AuditLog,
@@ -300,30 +303,35 @@ def _detect_right_pades_box(pdf_bytes: bytes) -> Rect:
         h = float(page.height)
         words = page.extract_words()
 
-        hint_words = [
-            wd for wd in words
-            if float(wd["x0"]) > w * 0.45 and any(k in wd["text"].lower() for k in ("(ký,", "đóng", "dấu"))
-        ]
         rep_words = [
             wd for wd in words
-            if float(wd["x0"]) > w * 0.45 and any(k in wd["text"].upper() for k in ("NGÔ", "HUỲNH", "KHÁNH"))
+            if float(wd["x0"]) > w * 0.45 and any(k in wd["text"].upper() for k in ("NGÔ", "HUỲNH", "NGỌC", "KHÁNH"))
         ]
 
-        if hint_words and rep_words:
-            hint_bottom = max(float(wd["bottom"]) for wd in hint_words)
-            rep_top = min(float(wd["top"]) for wd in rep_words)
-            y_top = h - hint_bottom - 2.0
-            y_bot = h - rep_top + 3.0
-            gap = y_top - y_bot
-            if gap < 56.0:
-                mid = (y_top + y_bot) / 2.0
-                y_bot, y_top = mid - 30.0, mid + 30.0
-            elif gap > 74.0:
-                mid = (y_top + y_bot) / 2.0
-                y_bot, y_top = mid - 36.0, mid + 36.0
-            return Rect(page=0, x1=376.0, y1=round(y_bot, 1), x2=558.0, y2=round(y_top, 1))
+        if rep_words:
+            rep_bottom = max(float(wd["bottom"]) for wd in rep_words)
+            col_center = (min(float(wd["x0"]) for wd in rep_words) + max(float(wd["x1"]) for wd in rep_words)) / 2.0
+            box_w = 212.0
+            x1 = max(310.0, min(col_center - box_w / 2.0, 558.0 - box_w))
+            x2 = x1 + box_w
+            y_top = h - rep_bottom - 5.0
+            y_bot = y_top - 62.0
 
-    return Rect(page=0, x1=376.0, y1=48.0, x2=558.0, y2=118.0)
+            footer_words = [
+                wd for wd in words
+                if float(wd["top"]) > rep_bottom and any(k in wd["text"].lower() for k in ("tài", "liệu", "phát", "hành"))
+            ]
+            if footer_words:
+                footer_top = min(float(wd["top"]) for wd in footer_words)
+                min_y_bot = h - footer_top + 4.0
+                if y_bot < min_y_bot:
+                    y_bot = min_y_bot
+                    if y_top - y_bot < 48.0:
+                        y_top = min(h - rep_bottom - 3.0, y_bot + 54.0)
+
+            return Rect(page=0, x1=round(x1, 1), y1=round(y_bot, 1), x2=round(x2, 1), y2=round(y_top, 1))
+
+    return Rect(page=0, x1=325.0, y1=82.0, x2=537.0, y2=144.0)
 
 
 def _pick_winca_cert(settings, requested_cert_id: str | None) -> str:
@@ -450,13 +458,300 @@ def _slug_filename(inv_no: str, inv_series: str, customer_name: str, count: int,
     return f"Giay_chung_nhan_xuat_xuong_So_{inv_no}_{inv_series}_{short}_{count}_bo_{prod_slug}{suffix}.pdf"
 
 
+def _extract_cert_summary_from_pdf(pdf_bytes: bytes) -> dict:
+    info = {
+        "certificate_no": "",
+        "reference": "",
+        "product_name": "",
+        "quantity": "",
+        "devices": [],
+        "customer_name": "",
+        "customer_mst": "",
+        "customer_address": "",
+        "customer_rep": "",
+    }
+    try:
+        doc = pdfium.PdfDocument(pdf_bytes)
+        txt = doc[0].get_textpage().get_text_range() if len(doc) else ""
+    except Exception:
+        return info
+
+    if m := re.search(r"Số:\s*([^\s\r\n]+)", txt):
+        info["certificate_no"] = m.group(1).strip()
+    if m := re.search(r"Căn cứ:\s*([^\r\n]+)", txt):
+        info["reference"] = m.group(1).strip()
+    if m := re.search(r"Tên đơn vị\s+([^\r\n]+)", txt):
+        info["customer_name"] = m.group(1).strip()
+    if m := re.search(r"Địa chỉ\s+([^\r\n]+)", txt[txt.find("ĐƠN VỊ NHẬN"):] if "ĐƠN VỊ NHẬN" in txt else ""):
+        info["customer_address"] = m.group(1).strip()
+    if m := re.search(r"Mã số thuế\s+(\S+)\s+Đại diện\s+([^\r\n]+)", txt):
+        info["customer_mst"] = m.group(1).strip()
+        info["customer_rep"] = m.group(2).strip()
+    if m := re.search(r"Tên sản phẩm\s+(.+?)\s+Model\s+", txt):
+        info["product_name"] = m.group(1).strip()
+    if m := re.search(r"Số lượng cấp GCN\s+([^\r\n]+?)(?:\s+(?:Lô sản xuất|Firmware))", txt):
+        info["quantity"] = m.group(1).strip()
+
+    for m in re.finditer(r"^\s*\d+\s+(\S+)\s+(\S+)\s+\d{2}/\d{2}/\d{4}\s+Đạt\b", txt, re.MULTILINE):
+        dev_id, serial = m.group(1).strip(), m.group(2).strip()
+        info["devices"].append(dev_id if dev_id == serial else f"{dev_id} ({serial})")
+    return info
+
+
+def _build_doc_email_entry(settings, db, doc_pk: int) -> dict:
+    doc = db.get(Document, doc_pk)
+    if not doc:
+        raise SystemExit(f"Khong tim thay Document #{doc_pk} trong ksp.db.")
+    pdf_bytes, _ = storage.read_doc_any(doc.doc_id)
+    summary = _extract_cert_summary_from_pdf(pdf_bytes)
+    customer = db.get(Customer, doc.customer_id) if doc.customer_id else None
+    share = db.scalar(select(Share).where(Share.document_id == doc.id).order_by(desc(Share.id)))
+    share_url = f"{settings.public_base_url.rstrip('/')}/s/{share.token}" if share else ""
+
+    sign_dt_str = ""
+    try:
+        reader = PdfFileReader(io.BytesIO(pdf_bytes), strict=False)
+        for sig in reader.embedded_signatures:
+            dt = _parse_pdf_date(sig.sig_object.get("/M"))
+            if dt is not None:
+                sign_dt_str = dt.astimezone(VN_TZ).strftime("%H:%M:%S %d/%m/%Y")
+                break
+    except Exception:
+        pass
+    if not sign_dt_str and doc.signed_upload_at:
+        sign_dt_str = (doc.signed_upload_at.replace(tzinfo=timezone.utc).astimezone(VN_TZ)).strftime("%H:%M:%S %d/%m/%Y")
+
+    return {
+        "document_pk": doc.id,
+        "filename": doc.filename,
+        "pdf_bytes": pdf_bytes,
+        "share_url": share_url,
+        "certificate_no": summary["certificate_no"] or f"DOC-{doc.id}",
+        "reference": summary["reference"],
+        "product_name": summary["product_name"],
+        "quantity": summary["quantity"],
+        "devices": summary["devices"],
+        "sign_time": sign_dt_str,
+        "note": doc.note or "",
+        "customer_id": customer.id if customer else None,
+        "customer_name": customer.name if customer else summary["customer_name"],
+        "customer_mst": customer.tax_code if customer else summary["customer_mst"],
+        "customer_address": customer.address if customer else summary["customer_address"],
+        "customer_email": (customer.email or "").strip() if customer else "",
+        "customer_rep": summary["customer_rep"],
+    }
+
+
+def _send_certificates_email(
+    settings,
+    db,
+    docs_info: list[dict],
+    *,
+    to_email: str,
+    cc_emails: list[str],
+    subject: str = "",
+    ben_b_rep: str = "",
+    ben_b_title: str = "",
+) -> dict:
+    if not docs_info:
+        raise ValueError("Khong co tai lieu nao de gui email.")
+
+    smtp_host = (settings.smtp_host or "").strip()
+    smtp_port = int(settings.smtp_port or 587)
+    smtp_user = (settings.smtp_username or "").strip()
+    smtp_pw = (settings.smtp_password or "").strip()
+    if smtp_pw.startswith("enc:"):
+        smtp_pw = crypto.decrypt(smtp_pw)
+    if not (smtp_host and smtp_user and smtp_pw):
+        raise RuntimeError("Thieu cau hinh SMTP (smtp_host / smtp_username / smtp_password) trong KSP.")
+
+    to_clean = (to_email or "").strip()
+    if not to_clean:
+        raise ValueError("Thieu dia chi email nguoi nhan (--email-to).")
+    cc_clean = [c.strip() for c in cc_emails if c.strip() and c.strip().lower() != to_clean.lower()]
+
+    first = docs_info[0]
+    cust_name = first.get("customer_name") or "Quý Công ty"
+    cust_mst = first.get("customer_mst") or ""
+    cust_addr = first.get("customer_address") or ""
+    rep_display = (
+        f"{ben_b_rep} – {ben_b_title}".strip(" –")
+        if ben_b_rep
+        else (first.get("customer_rep") or "Quý Lãnh đạo & Bộ phận Kỹ thuật")
+    )
+
+    sender_name = settings.bbbg_company or "CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT"
+    sender_addr = settings.bbbg_address or "161 Trường Chinh, Phường Tuy Hòa, Tỉnh Đắk Lắk, Việt Nam"
+    sender_mst = settings.bbbg_mst or "4401053694"
+    sender_phone = settings.bbbg_phone or "0972768491"
+    from_email = (settings.smtp_from or smtp_user).strip()
+    reply_to = (settings.dntt_email or "khanhnhn@inut.vn").strip()
+
+    if not subject.strip():
+        cert_nos = ", ".join(d["certificate_no"] for d in docs_info)
+        subject = f"[{sender_name.split()[-1]} JSC] Giấy chứng nhận xuất xưởng ({cert_nos}) – {cust_name}"
+
+    plain_lines = [
+        f"Kính gửi: {rep_display} – {cust_name},",
+        "",
+        f"{sender_name} xin trân trọng gửi tới Quý Công ty các Giấy chứng nhận xuất xưởng thiết bị đã hoàn tất đóng dấu pháp nhân và ký số điện tử WIN-CA (đính kèm file PDF trong email này):",
+        "",
+    ]
+    rows_html = []
+    att_html = []
+    for idx, d in enumerate(docs_info, start=1):
+        dev_str = ", ".join(d["devices"]) if d["devices"] else "Theo bảng kê đính kèm"
+        plain_lines.extend(
+            [
+                f"{idx}. GCN số {d['certificate_no']} — {d['product_name']} ({d['quantity']})",
+                f"   - Mã thiết bị / Serial: {dev_str}",
+                f"   - Căn cứ: {d['reference'] or d['note']}",
+                f"   - Ký số WIN-CA mốc BBBG: {d['sign_time']}",
+                f"   - File đính kèm: {d['filename']}",
+                f"   - Xem & thẩm định chữ ký số trực tuyến: {d['share_url']}",
+                "",
+            ]
+        )
+        rows_html.append(
+            f"<tr>"
+            f"<td style='text-align:center'><b>{idx}</b></td>"
+            f"<td><b>{html.escape(d['certificate_no'])}</b><br><span style='font-size:12px;color:#475569'>{html.escape(d['reference'])}</span></td>"
+            f"<td><b>{html.escape(d['product_name'])}</b> ({html.escape(d['quantity'])})<br><span style='font-size:12px;color:#0f172a'>Mã/Serial: <code>{html.escape(dev_str)}</code></span></td>"
+            f"<td>{html.escape(d['sign_time'])}</td>"
+            f"<td><a href='{html.escape(d['share_url'])}' target='_blank'>Xem &amp; Tải bản ký số</a></td>"
+            f"</tr>"
+        )
+        att_html.append(
+            f"<li><code>{html.escape(d['filename'])}</code> ({len(d['pdf_bytes']) // 1024} KB — Bản gốc PDF ký số WIN-CA)</li>"
+        )
+
+    plain_lines.extend(
+        [
+            "Quý Công ty có thể tải trực tiếp các tệp PDF đính kèm trong email hoặc mở link để xem và kiểm định tính toàn vẹn chữ ký số điện tử trực tuyến.",
+            "",
+            "Mọi yêu cầu hỗ trợ kỹ thuật hoặc bảo hành, xin vui lòng liên hệ:",
+            f"- Đại diện: Ông Ngô Huỳnh Ngọc Khánh – Giám đốc | Hotline: {sender_phone} | Email: {reply_to}",
+            "",
+            "Trân trọng cảm ơn sự tin tưởng và hợp tác của Quý Công ty!",
+            f"{sender_name}",
+            f"Địa chỉ: {sender_addr} · MST: {sender_mst}",
+        ]
+    )
+
+    html_body = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 14px; line-height: 1.6; color: #1e293b; margin: 0; padding: 16px; background: #f8fafc; }}
+  .wrap {{ max-width: 760px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 26px; }}
+  .head {{ border-bottom: 2px solid #0b6e69; padding-bottom: 12px; margin-bottom: 16px; }}
+  .co {{ font-size: 15.5px; font-weight: 700; color: #0b3d3a; text-transform: uppercase; }}
+  .sub {{ font-size: 12px; color: #64748b; margin-top: 2px; }}
+  table.tbl {{ width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 13px; }}
+  table.tbl th, table.tbl td {{ border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; vertical-align: top; }}
+  table.tbl th {{ background: #e6f4f2; color: #0b3d3a; font-weight: 700; }}
+  .box {{ background: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #0b6e69; border-radius: 4px; padding: 12px 14px; margin: 14px 0; font-size: 13px; }}
+  .footer {{ margin-top: 22px; border-top: 1px solid #e2e8f0; padding-top: 12px; font-size: 12px; color: #64748b; }}
+  a {{ color: #0052cc; font-weight: 600; }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="co">{html.escape(sender_name)}</div>
+    <div class="sub">Trụ sở: {html.escape(sender_addr)} · MST: {html.escape(sender_mst)} · Hotline: {html.escape(sender_phone)}</div>
+  </div>
+  <p><b>Kính gửi:</b> {html.escape(rep_display)} – <b>{html.escape(cust_name)}</b>{f" (MST: <code>{html.escape(cust_mst)}</code>)" if cust_mst else ""}</p>
+  {f"<p style='font-size:13px;color:#475569;margin-top:-8px'>Địa chỉ: {html.escape(cust_addr)}</p>" if cust_addr else ""}
+  <p>Công ty Cổ phần Đầu tư và Phát triển Công nghệ INUT xin trân trọng gửi tới Quý Công ty các <b>Giấy chứng nhận xuất xưởng thiết bị</b> đã hoàn tất đóng dấu pháp nhân và ký số điện tử USB Token WIN-CA theo đúng thời điểm bàn giao:</p>
+  <table class="tbl">
+    <thead>
+      <tr>
+        <th style="width:5%;text-align:center">STT</th>
+        <th style="width:22%">Số GCN &amp; Căn cứ</th>
+        <th style="width:37%">Sản phẩm &amp; Mã thiết bị</th>
+        <th style="width:17%">Mốc ký số WIN-CA</th>
+        <th style="width:19%">Hồ sơ trực tuyến</th>
+      </tr>
+    </thead>
+    <tbody>
+      {"".join(rows_html)}
+    </tbody>
+  </table>
+  <div class="box">
+    <b>Tệp PDF bản gốc ký số đính kèm trong email:</b>
+    <ul style="margin:6px 0 0;padding-left:18px">{"".join(att_html)}</ul>
+  </div>
+  <p>Quý Công ty có thể mở trực tiếp tệp PDF đính kèm hoặc nhấn vào đường link trên để xem và kiểm định tính hợp lệ của chữ ký số điện tử.</p>
+  <p>Mọi yêu cầu hỗ trợ kỹ thuật hoặc bảo hành, xin vui lòng liên hệ:<br>
+  • <b>Đại diện INUT:</b> Ông Ngô Huỳnh Ngọc Khánh – Giám đốc<br>
+  • <b>Hotline / Zalo:</b> {html.escape(sender_phone)} | <b>Email:</b> <a href="mailto:{html.escape(reply_to)}">{html.escape(reply_to)}</a> | <b>Website:</b> <a href="https://inut.vn" target="_blank">https://inut.vn</a></p>
+  <p>Trân trọng cảm ơn sự tin tưởng và hợp tác của Quý Công ty!</p>
+  <div class="footer">
+    <b>{html.escape(sender_name)}</b><br>
+    {html.escape(sender_addr)} · MST: {html.escape(sender_mst)}
+  </div>
+</div>
+</body>
+</html>"""
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f'"{sender_name}" <{from_email}>'
+    msg["To"] = to_clean
+    if cc_clean:
+        msg["Cc"] = ", ".join(cc_clean)
+    msg["Reply-To"] = reply_to
+    msg.set_content("\n".join(plain_lines))
+    msg.add_alternative(html_body, subtype="html")
+
+    for d in docs_info:
+        msg.add_attachment(
+            d["pdf_bytes"],
+            maintype="application",
+            subtype="pdf",
+            filename=d["filename"],
+        )
+
+    with smtplib.SMTP(smtp_host, smtp_port, timeout=30) as client:
+        client.ehlo()
+        client.starttls()
+        client.ehlo()
+        client.login(smtp_user, smtp_pw)
+        client.send_message(msg, to_addrs=[to_clean] + cc_clean)
+
+    now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.add(
+        AuditLog(
+            ts=now_utc,
+            username="admin",
+            role="admin",
+            ip="127.0.0.1",
+            action="mail_send",
+            target=to_clean,
+            detail=f"{subject[:120]} [cc={','.join(cc_clean)}] [{len(docs_info)} pdf]",
+        )
+    )
+    db.commit()
+
+    return {
+        "ok": True,
+        "to": to_clean,
+        "cc": cc_clean,
+        "subject": subject,
+        "attachments": [d["filename"] for d in docs_info],
+        "share_urls": [d["share_url"] for d in docs_info],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Cấp và ký số Giấy chứng nhận xuất xưởng theo hóa đơn & BBBG"
     )
-    parser.add_argument("--invoice-no", required=True, help="Số hóa đơn (vd: 53, 55)")
+    parser.add_argument("--invoice-no", default="", help="Số hóa đơn (vd: 53, 55)")
     parser.add_argument("--invoice-series", default="C26TPK", help="Ký hiệu hóa đơn (mặc định: C26TPK)")
-    parser.add_argument("--devices", required=True, help="Danh sách thiết bị: 'ID1,ID2' hoặc '7.154=inut_207_154,8.108=inut_208_108'")
+    parser.add_argument("--devices", default="", help="Danh sách thiết bị: 'ID1,ID2' hoặc '7.154=inut_207_154,8.108=inut_208_108'")
     parser.add_argument("--product-name", default="", help="Tên hàng hóa trên hóa đơn (tự khớp nếu bỏ trống)")
     parser.add_argument("--model", default="", help="Model hiển thị trên GCN (mặc định bằng product-name)")
     parser.add_argument("--certificate-no", default="", help="Số GCN (mặc định: <invoice_no>/<year>/GCXX-INUT)")
@@ -483,12 +778,41 @@ def main() -> int:
     parser.add_argument("--send-telegram", action="store_true", help="Gửi ảnh xem trước + link chia sẻ qua Telegram")
     parser.add_argument("--telegram-chat-id", default="", help="Chat ID Telegram (mặc định lấy chat active trong DB)")
     parser.add_argument("--share-days", type=int, default=365, help="Số ngày hiệu lực link chia sẻ (mặc định: 365)")
+    parser.add_argument("--replace-doc-pk", type=int, default=None, help="Cập nhật đè lên Document PK đã có (giữ nguyên link share)")
+    parser.add_argument("--send-email", action="store_true", help="Gửi email PDF ký số + link chia sẻ cho khách hàng sau khi cấp")
+    parser.add_argument("--send-email-only", action="store_true", help="Chỉ gửi email cho các Document PK trong --doc-pks (không dựng mới)")
+    parser.add_argument("--doc-pks", default="", help="Danh sách Document PK cách nhau dấu phẩy dùng với --send-email-only (vd: 528,529)")
+    parser.add_argument("--email-to", default="", help="Email người nhận (mặc định lấy từ hồ sơ khách hàng)")
+    parser.add_argument("--email-cc", default="khanhnhn@inut.vn", help="Danh sách email CC cách nhau dấu phẩy (mặc định: khanhnhn@inut.vn)")
+    parser.add_argument("--email-subject", default="", help="Tiêu đề email tùy chọn")
 
     args = parser.parse_args()
     settings = get_settings()
     init_db()
 
     with closing(next(get_session())) as db:
+        if args.send_email_only:
+            pks = [int(x.strip()) for x in (args.doc_pks or "").split(",") if x.strip()]
+            if not pks:
+                raise SystemExit("Can truyen --doc-pks (vd: 528,529) khi dung --send-email-only.")
+            docs_info = [_build_doc_email_entry(settings, db, pk) for pk in pks]
+            to_email = args.email_to.strip() or docs_info[0].get("customer_email", "")
+            cc_list = [c.strip() for c in (args.email_cc or "").split(",") if c.strip()]
+            email_res = _send_certificates_email(
+                settings,
+                db,
+                docs_info,
+                to_email=to_email,
+                cc_emails=cc_list,
+                subject=args.email_subject,
+                ben_b_rep=args.ben_b_rep.strip(),
+                ben_b_title=args.ben_b_title.strip(),
+            )
+            print(json.dumps({"send_email_only": True, **email_res}, ensure_ascii=False, indent=2))
+            return 0
+
+        if not args.invoice_no.strip() or not args.devices.strip():
+            raise SystemExit("Can truyen --invoice-no va --devices (hoac dung --send-email-only --doc-pks ...).")
         inv = db.scalar(
             select(IhoadonInvoice)
             .where(
@@ -685,26 +1009,54 @@ def main() -> int:
         if not args.dry_run:
             saved_doc_id = storage.save_upload(final_pdf)
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-            doc = Document(
-                doc_id=saved_doc_id,
-                filename=filename,
-                signer_name=signer_label,
-                signed=not args.no_sign,
-                customer_id=customer.id if customer else None,
-                doc_type="xuat_xuong",
-                note=f"{note} · Ký số WIN-CA mốc {sign_dt.astimezone(VN_TZ).strftime('%d/%m/%Y %H:%M:%S')}",
-                created_at=now_utc,
-                signed_upload_id=saved_doc_id if not args.no_sign else "",
-                signed_upload_name=filename if not args.no_sign else "",
-                signed_upload_at=sign_dt.astimezone(timezone.utc).replace(tzinfo=None) if not args.no_sign else None,
-            )
-            db.add(doc)
-            db.flush()
-
-            share_token = secrets.token_urlsafe(16)
+            full_note = f"{note} · Ký số WIN-CA mốc {sign_dt.astimezone(VN_TZ).strftime('%d/%m/%Y %H:%M:%S')}"
+            signed_up_at = sign_dt.astimezone(timezone.utc).replace(tzinfo=None) if not args.no_sign else None
             share_days = max(1, int(args.share_days or 365))
             share_expires = now_utc + timedelta(days=share_days)
-            db.add(Share(token=share_token, document_id=doc.id, expires_at=share_expires, created_at=now_utc))
+
+            if args.replace_doc_pk:
+                doc = db.get(Document, args.replace_doc_pk)
+                if not doc:
+                    raise SystemExit(f"Khong tim thay Document #{args.replace_doc_pk} de cap nhat.")
+                doc.doc_id = saved_doc_id
+                doc.filename = filename
+                doc.signer_name = signer_label
+                doc.signed = not args.no_sign
+                if customer:
+                    doc.customer_id = customer.id
+                doc.doc_type = "xuat_xuong"
+                doc.note = full_note
+                doc.signed_upload_id = saved_doc_id if not args.no_sign else ""
+                doc.signed_upload_name = filename if not args.no_sign else ""
+                doc.signed_upload_at = signed_up_at
+                existing_share = db.scalar(
+                    select(Share).where(Share.document_id == doc.id).order_by(desc(Share.id))
+                )
+                if existing_share:
+                    share_token = existing_share.token
+                    existing_share.expires_at = share_expires
+                else:
+                    share_token = secrets.token_urlsafe(16)
+                    db.add(Share(token=share_token, document_id=doc.id, expires_at=share_expires, created_at=now_utc))
+            else:
+                doc = Document(
+                    doc_id=saved_doc_id,
+                    filename=filename,
+                    signer_name=signer_label,
+                    signed=not args.no_sign,
+                    customer_id=customer.id if customer else None,
+                    doc_type="xuat_xuong",
+                    note=full_note,
+                    created_at=now_utc,
+                    signed_upload_id=saved_doc_id if not args.no_sign else "",
+                    signed_upload_name=filename if not args.no_sign else "",
+                    signed_upload_at=signed_up_at,
+                )
+                db.add(doc)
+                db.flush()
+                share_token = secrets.token_urlsafe(16)
+                db.add(Share(token=share_token, document_id=doc.id, expires_at=share_expires, created_at=now_utc))
+
             db.add(
                 AuditLog(
                     ts=now_utc,
@@ -713,7 +1065,8 @@ def main() -> int:
                     ip="127.0.0.1",
                     action="factory_certificate_generate",
                     target=filename,
-                    detail=f"{cust_name} · {certificate_no} · {len(devices)} thiết bị",
+                    detail=f"{cust_name} · {certificate_no} · {len(devices)} thiết bị"
+                    + (f" · replace #{args.replace_doc_pk}" if args.replace_doc_pk else ""),
                 )
             )
             db.commit()
@@ -764,6 +1117,22 @@ def main() -> int:
                     speak_tts=False,
                 )
                 result["telegram_message_id"] = tg_res.get("message_id")
+
+            if args.send_email:
+                doc_entry = _build_doc_email_entry(settings, db, doc.id)
+                to_email = args.email_to.strip() or doc_entry.get("customer_email", "")
+                cc_list = [c.strip() for c in (args.email_cc or "").split(",") if c.strip()]
+                email_res = _send_certificates_email(
+                    settings,
+                    db,
+                    [doc_entry],
+                    to_email=to_email,
+                    cc_emails=cc_list,
+                    subject=args.email_subject,
+                    ben_b_rep=ben_b_rep,
+                    ben_b_title=ben_b_title,
+                )
+                result["email"] = email_res
 
         print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

@@ -12,10 +12,10 @@ description: Quy trình cấp và ký số Giấy chứng nhận xuất xưởng
    - Bắt buộc tra cứu đúng hóa đơn (`ihoadon_invoices` + XML TT78) để lấy tên hàng hóa chuẩn hóa đơn, đơn vị tính, ngày hóa đơn (`NLap`), thông tin khách hàng (`customers`) và tổng số lượng đã xuất hóa đơn.
    - Tổng số lượng thiết bị trên Giấy chứng nhận xuất xưởng **bắt buộc `<=` số lượng hàng hóa** ghi trên dòng hóa đơn tương ứng.
    - Ghi rõ trong phần `Căn cứ` & `Ghi chú`: cấp cho bao nhiêu thiết bị trên tổng số bao nhiêu bộ thuộc lô hóa đơn & BBBG nào (ví dụ `05/17 Bộ ... theo HĐĐT số 53/C26TPK và BBBG số 53/2026/BBBG-INUT ngày 06/10/2026`).
-3. **Chữ ký kép (Dấu tươi + Chữ ký số WIN-CA đúng mốc thời gian BBBG)**:
-   - Bố trí cạnh nhau không chồng lấn tại mục **ĐẠI DIỆN INUT** trên **cùng 01 trang A4**:
-     - Bên trái: Ảnh con dấu đỏ + chữ ký tươi Giám đốc ([inut_chu_ky_kem_dau.png](file:///home/ksp/ksp-pdfsign/backend/data/stamp_assets/inut_chu_ky_kem_dau.png)).
-     - Bên phải: Khung chữ ký số điện tử PAdES ký bằng **USB Token WIN-CA** phần cứng (`192.168.1.12`).
+3. **Chữ ký kép (Dấu tươi + Chữ ký Giám đốc + Chữ ký số WIN-CA đúng mốc thời gian BBBG)**:
+   - Bố trí gọn gàng không chồng lấn trên **cùng 01 trang A4**:
+     - Cột trái (**BỘ PHẬN KIỂM TRA**): Ảnh chữ ký tươi Giám đốc không dấu ([inut_chu_ky_giam_doc.png](file:///home/ksp/ksp-pdfsign/backend/data/stamp_assets/inut_chu_ky_giam_doc.png)) căn giữa ngay trên dòng `Bộ phận QC – INUT`.
+     - Cột phải (**ĐẠI DIỆN INUT**): Ảnh con dấu đỏ + chữ ký tươi Giám đốc ([inut_chu_ky_kem_dau.png](file:///home/ksp/ksp-pdfsign/backend/data/stamp_assets/inut_chu_ky_kem_dau.png)) căn giữa ngay trên họ tên Giám đốc (`NGÔ HUỲNH NGỌC KHÁNH`), và **khung chữ ký số điện tử PAdES** (USB Token WIN-CA `192.168.1.12`) đặt gọn ngay phía dưới tên Giám đốc, phía trên đường kẻ footer.
    - Thời điểm ký số (`sign_dt` / `/M` & khung hiển thị) phải **khớp chính xác thời điểm ký trên Biên bản bàn giao (BBBG)** cùng hóa đơn đó (fallback về `SigningTime` của XML hóa đơn nếu BBBG chưa ký số).
 4. **Hồ sơ lưu trữ & chia sẻ**:
    - Lưu vào Kho hồ sơ `ksp-pdfsign` với `doc_type='xuat_xuong'`, `signed=1`, đồng bộ SMB lên NAS và tạo link chia sẻ công khai (`365 ngày`).
@@ -90,14 +90,33 @@ Các tùy chọn quan trọng khác:
 - `--bbbg-doc-pk <id>` hoặc `--bbbg-pdf <path>`: chỉ định thủ công file BBBG khi một khách hàng có nhiều BBBG gần giống nhau.
 - `--sign-time "2026-10-26T12:56:38+07:00"`: ghi đè thời điểm ký số (mặc định tự đọc `/M` từ BBBG).
 - `--mfg-date DD/MM/YYYY`: ép ngày sản xuất nếu thiết bị chưa có trong bảng `sanxuat_device_labels`.
+- `--replace-doc-pk <id>`: cập nhật đè lên Document PK đã có (giữ nguyên link chia sẻ cũ, đồng bộ lại NAS).
 - `--no-wet-stamp` / `--no-sign`: chỉ xuất bản chưa đóng dấu tươi / chưa ký số (khi dựng mẫu xem trước nhanh).
+- `--send-email`: gửi email đính kèm PDF ký số + link KSP PDFSign ngay sau khi phát hành (mặc định đọc `customer.email` và luôn CC `khanhnhn@inut.vn`).
+
+### Bước C — Gửi Email Khách Hàng (Gộp 1 Hoặc Nhiều GCN Đã Ký Số)
+
+```bash
+/home/ksp/ksp-pdfsign/scripts/issue_factory_certificate.py \
+  --send-email-only \
+  --doc-pks 528,529 \
+  --email-to kythuattudonghoaiot@gmail.com \
+  --email-cc khanhnhn@inut.vn \
+  --ben-b-rep "Ông Vũ Văn Thắng" \
+  --ben-b-title "Giám đốc"
+```
+
+### Hồ Sơ Khách Hàng Định Kỳ Đã Lưu
+- **CÔNG TY CỔ PHẦN KỸ THUẬT TỰ ĐỘNG HOÁ IOT** (Anh Vũ Văn Thắng – Sơn La · MST `5500649200` · `customer_id=5`):
+  - **To mặc định**: `kythuattudonghoaiot@gmail.com`
+  - **Luôn CC**: `khanhnhn@inut.vn`
 
 ---
 
 ## 4. Checklist Kiểm Định Bắt Buộc Trước Khi Gửi Khách
 
 1. **Đủ 1 trang A4**: `pages == 1`, bảng mã thiết bị & serial đầy đủ, đúng tên hàng hóa hóa đơn.
-2. **Không đè chữ/khung**: Mở ảnh `--preview-png` kiểm tra trực quan — dấu tròn + chữ ký tươi nằm bên trái, khung chữ ký số xanh WIN-CA nằm bên phải không chạm nhau, tên Giám đốc ngay dưới.
+2. **Không đè chữ/khung**: Mở ảnh `--preview-png` kiểm tra trực quan — chữ ký tươi (`inut_chu_ky_giam_doc.png`) nằm trên `Bộ phận QC – INUT`, dấu tròn + chữ ký tươi (`inut_chu_ky_kem_dau.png`) nằm giữa ngay trên tên Giám đốc, khung chữ ký số xanh WIN-CA nằm gọn bên dưới tên Giám đốc (phía trên footer) không chạm chữ/kẻ.
 3. **Thẩm định chữ ký số đạt 100%**:
    - Nội bộ: `intact == true`, `valid == true`, `trusted == true`, `signing_time` đúng giờ ký BBBG.
    - Public HTTPS: `GET https://ksp-pdf-signer.p2p.inut.io.vn/s/<token>` và `GET .../api/share/<token>/verify-neac` trả HTTP 200 hợp lệ.

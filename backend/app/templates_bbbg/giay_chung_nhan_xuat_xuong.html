@@ -43,16 +43,16 @@
   .small { font-size: 7.8px; color: #4b5563; }
   .status { font-weight: 700; color: #0b6e69; }
   .signs { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; text-align: center; page-break-inside: avoid; }
-  .signs .col-left { width: 32%; }
-  .signs .col-right { width: 66%; }
+  .signs .col-left { width: 47%; }
+  .signs .col-right { width: 49%; }
   .signs .role { font-weight: 700; text-transform: uppercase; }
   .signs .hint { font-style: italic; font-size: 8px; }
   .signs .space { height: 34px; }
-  .signs .space-tall { height: 74px; }
-  .sign-row { display: flex; align-items: center; justify-content: flex-start; gap: 6px; min-height: 74px; margin: 3px 0; }
-  .sign-wet-slot { width: 38%; padding-right: 4px; text-align: center; }
-  .sign-wet-slot img { height: 64px; width: auto; max-width: 100%; object-fit: contain; display: block; margin: 0 auto; }
-  .sign-digital-slot { width: 62%; min-height: 70px; }
+  .sign-box { height: 76px; display: flex; align-items: center; justify-content: center; margin: 2px 0; }
+  .sign-box-right { height: 76px; display: flex; align-items: center; justify-content: center; margin: 2px 0 -4px; }
+  .sign-box img.qc-sig { height: 44px; width: auto; max-width: 145px; object-fit: contain; display: block; margin: 0 auto; }
+  .sign-box-right img.wet-stamp { height: 74px; width: auto; max-width: 165px; object-fit: contain; display: block; margin: 0 auto; }
+  .pades-slot { height: 68px; margin-top: 6px; }
   .footer { border-top: 1px solid #9ca3af; margin-top: 5px; padding-top: 2px; font-size: 7.5px; color: #4b5563; text-align: center; }
 </style>
 </head>
@@ -184,23 +184,28 @@
     <div class="col-left">
       <div class="role">Bộ phận kiểm tra</div>
       <div class="hint">(ký, ghi rõ họ tên)</div>
-      <div class="{% if wet_stamp_data_uri or devices %}space-tall{% else %}space{% endif %}"></div>
-      {% if inspector_name %}<b>{{ inspector_name }}</b>{% else %}<b>Bộ phận QC – INUT</b>{% endif %}
+      {% if qc_signature_data_uri or wet_stamp_data_uri or devices %}
+      <div class="sign-box">
+        {% if qc_signature_data_uri %}<img class="qc-sig" src="{{ qc_signature_data_uri }}" alt="Chữ ký bộ phận kiểm tra">{% endif %}
+      </div>
+      {% else %}
+      <div class="space"></div>
+      {% endif %}
+      <b>{{ inspector_name or "Bộ phận QC – INUT" }}</b>
     </div>
     <div class="col-right">
       <div class="role">Đại diện INUT</div>
       <div class="hint">(ký, đóng dấu và ghi rõ họ tên)</div>
       {% if wet_stamp_data_uri or devices %}
-      <div class="sign-row">
-        <div class="sign-wet-slot">
-          {% if wet_stamp_data_uri %}<img src="{{ wet_stamp_data_uri }}" alt="Chữ ký và con dấu INUT">{% endif %}
-        </div>
-        <div class="sign-digital-slot"></div>
+      <div class="sign-box-right">
+        {% if wet_stamp_data_uri %}<img class="wet-stamp" src="{{ wet_stamp_data_uri }}" alt="Chữ ký và con dấu INUT">{% endif %}
       </div>
+      <b>{{ ben_a.rep }}</b>
+      <div class="pades-slot"></div>
       {% else %}
       <div class="space"></div>
-      {% endif %}
       <b>{{ ben_a.rep }}</b>
+      {% endif %}
     </div>
   </div>
 
