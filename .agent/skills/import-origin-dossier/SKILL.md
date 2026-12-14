@@ -14,10 +14,10 @@ description: Lập, ẩn giá tuyệt đối trên Tờ khai Hải quan A11 và 
    - **Khoản 2 Điều 119 Nghị định 214/2025/NĐ-CP** (hiệu lực 04/08/2025, kế thừa K2 Đ111 NĐ 24/2024/NĐ-CP): Thanh toán không căn cứ vào đơn giá đầu vào của nhà thầu.
    - Bản sao Tờ khai A11 đính kèm bắt buộc ghi rõ: *"BẢN SAO TỜ KHAI HẢI QUAN (ĐÃ ẨN GIÁ TRỊ & TIỀN THUẾ ĐỂ BẢO MẬT KINH DOANH THEO K2 Đ119 NĐ 214/2025/NĐ-CP — CAM KẾT ĐÚNG BẢN GỐC ĐÃ THÔNG QUAN)"* thay vì đóng dấu "Sao y" trống trơn (*NĐ 30/2020/NĐ-CP*).
 3. **Tuyệt đối KHÔNG dùng Commercial Invoice (CI) có giá nhập** để ghép vào hồ sơ. Chỉ ghép:
-   - Trang 1: Giấy xác nhận nguồn gốc xuất xứ INUT (chữ ký XNK + con dấu tròn & chữ ký tươi + ký số PAdES WIN-CA đúng mốc `/M` của BBBG).
-   - Phụ lục 1: Bản sao Tờ khai A11 đã **True-Redaction** ngay tại Excel VNACCS 7N gốc (`backend/app/customs_redaction.py`) trước khi xuất PDF qua LibreOffice + Audit Gate `0` giá lộ.
+   - Trang 1: Giấy xác nhận nguồn gốc xuất xứ INUT (chữ ký XNK + **chỉ 01 dấu tròn & chữ ký tươi trên trang bìa** + ký số PAdES WIN-CA đúng mốc `/M` của BBBG / ngày hóa đơn).
+   - Phụ lục 1: Bản sao Tờ khai A11 đã **True-Redaction** ngay tại Excel VNACCS 7N gốc (`backend/app/customs_redaction.py`) trước khi xuất PDF qua LibreOffice + Audit Gate `0` giá lộ (kèm dải ghi chú bảo mật 2 dòng, mặc định không đóng dấu lặp lại lên các trang tờ khai; chỉ truyền `--stamp-customs` nếu cần).
    - Phụ lục 2: Bảng kê Mã vạch Hải quan thông quan (`MaVach_*.pdf`) xác nhận `Trạng thái: Thông quan`.
-   - Phụ lục 3+: Phiếu đóng gói `Packing List` (đã qua OCR/text check `0` giá), `Manufacturer's CO/CQ` (nếu có), hoặc GCN kiểm định.
+   - Phụ lục 3+: Phiếu đóng gói `Packing List` (đã qua OCR/text check `0` giá), `Manufacturer's CO/CQ` (nếu có), hoặc GCN kiểm định (`--extra-pdf "<path>::<nhãn>"`).
 
 ---
 

@@ -357,6 +357,17 @@ def _find_drive_attachments(db, decl: InvCustomsDecl, decl_parsed: dict) -> tupl
     decl_drive = db.scalar(
         select(InvCustomsDriveDocument).where(InvCustomsDriveDocument.doc_id == decl.doc_id)
     )
+    if decl_drive is None:
+        # Một số tờ khai được đồng bộ lại doc_id riêng trong inv_customs_decls nên không trùng doc_id Drive.
+        # Tìm theo kind='customs_declaration' & số tờ khai, ưu tiên thư mục con (folder_id lớn hơn) chứa đủ PL/Mã vạch.
+        decl_drive = db.scalar(
+            select(InvCustomsDriveDocument)
+            .where(
+                InvCustomsDriveDocument.kind == "customs_declaration",
+                InvCustomsDriveDocument.name.contains(decl.so_to_khai),
+            )
+            .order_by(desc(InvCustomsDriveDocument.folder_id), InvCustomsDriveDocument.id)
+        )
     folder_id = decl_drive.folder_id if decl_drive else None
 
     candidates: list[InvCustomsDriveDocument] = []
@@ -810,7 +821,7 @@ def _send_dossiers_email(
     for d in docs_info:
         msg.add_attachment(d["pdf_bytes"], maintype="application", subtype="pdf", filename=d["filename"])
 
-    with smtplib.SMTP(smtp_host, smtp_port, timeout=30) as client:
+    with smtplib.SMTP(smtp_host, smtp_port, timeout=120) as client:
         client.ehlo()
         client.starttls()
         client.ehlo()
@@ -856,9 +867,10 @@ def main() -> int:
     parser.add_argument("--sign-time", default="", help="Ghi đè thời gian ký BBBG ISO-8601")
     parser.add_argument("--no-barcode", action="store_true", help="Không đính kèm Bảng kê Mã vạch HQ")
     parser.add_argument("--no-pl", action="store_true", help="Không đính kèm Packing List")
-    parser.add_argument("--extra-pdf", action="append", default=[], help="Đường dẫn PDF bổ sung (không chứa giá)")
+    parser.add_argument("--extra-pdf", action="append", default=[], help="Đường dẫn PDF bổ sung ('<path>' hoặc '<path>::<nhãn hiển thị>')")
     parser.add_argument("--no-sign", action="store_true", help="Không ký số WIN-CA")
-    parser.add_argument("--no-wet-stamp", action="store_true", help="Không nhúng dấu tròn + chữ ký tươi")
+    parser.add_argument("--no-wet-stamp", action="store_true", help="Không nhúng dấu tròn + chữ ký tươi ở trang bìa")
+    parser.add_argument("--stamp-customs", action="store_true", help="Đóng thêm dấu tròn INUT lên từng trang tờ khai (mặc định tắt, chỉ đóng 1 dấu ở trang bìa + ký số)")
     parser.add_argument("--cert-id", default="", help="Cert ID WIN-CA trên USB Token")
     parser.add_argument("--noi-lap", default="Đắk Lắk", help="Nơi lập trên văn bản")
     parser.add_argument("--location", default="Tuy Hòa, Đắk Lắk", help="Location trên chữ ký số")
@@ -985,13 +997,13 @@ def main() -> int:
         inv_date_vn = _iso_to_vn_date(inv_iso_date)
         cert_no = args.certificate_no.strip() or f"{inv.invoice_number}/{inv_date_dict['year']}/XNXX-INUT"
 
-        # 1. Đọc & True-Redaction Excel Tờ khai A11
+        # 1. Đọc & True-Redaction Excel Tờ khai A11 (mặc định không đóng dấu lặp trên tờ khai, chỉ đóng 1 dấu ở trang bìa)
         xlsx_bytes, _ = storage.read_doc_any(decl.doc_id)
         stamp_path = settings.data_path / "stamp_assets" / "inut_con_dau_tron.png"
         redacted_decl_pdf, redact_meta = customs_redaction.redact_customs_xlsx_to_pdf(
             xlsx_bytes,
             keep_lines=keep_lines or None,
-            stamp_png_path=stamp_path if not args.no_wet_stamp else None,
+            stamp_png_path=stamp_path if (args.stamp_customs and not args.no_wet_stamp) else None,
         )
 
         # 2. Tìm & kiểm tra không giá các phụ lục (Mã vạch + Packing List + extra PDFs)
@@ -1042,18 +1054,24 @@ def main() -> int:
             next_idx += 1
 
         for extra_str in args.extra_pdf:
-            ep = Path(extra_str)
+            if "::" in extra_str:
+                path_str, display_label = extra_str.split("::", 1)
+                ep = Path(path_str.strip())
+                display_label = display_label.strip() or ep.name
+            else:
+                ep = Path(extra_str)
+                display_label = ep.name
             if not ep.is_file():
                 raise FileNotFoundError(f"Khong tim thay extra PDF: {ep}")
             eb = ep.read_bytes()
-            echk = customs_redaction.check_pdf_no_prices(eb, label=ep.name)
+            echk = customs_redaction.check_pdf_no_prices(eb, label=display_label)
             price_checks.append(echk)
-            e_stamped = customs_redaction.overlay_appendix_footer(eb, f"Phụ lục {next_idx} — {ep.name}")
+            e_stamped = customs_redaction.overlay_appendix_footer(eb, f"Phụ lục {next_idx} — {display_label}")
             appendix_pdfs.append(e_stamped)
             appendices_meta.append(
                 {
                     "code": f"Phụ lục {next_idx}",
-                    "title": ep.name,
+                    "title": display_label,
                     "pages": echk["pages"],
                 }
             )
