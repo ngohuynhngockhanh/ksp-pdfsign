@@ -71,3 +71,34 @@ def test_factory_certificate_defaults_serial_and_manufacture_date():
     compact = re.sub(r"\s+", " ", _text(pdf))
     assert "cast207.32" in compact
     assert "17/08/2026" in compact
+
+
+def test_render_factory_certificate_multi_device_with_wet_stamp():
+    data = {
+        **SAMPLE,
+        "certificate_no": "53/2026/GCXX-INUT",
+        "ngay": {"day": 6, "month": 10, "year": 2026},
+        "ma_thiet_bi": "",
+        "quantity": 0,
+        "product_name": "iNut Smartcity: RS485 WIFI",
+        "model": "iNut Smartcity: RS485 WIFI",
+        "reference_invoice": "HĐĐT số 53/C26TPK (06/10/2026)",
+        "reference_bbbg": "BBBG số 53/2026/BBBG-INUT",
+        "batch_code": "SX-RS485-20261006",
+        "include_wet_stamp": True,
+        "devices": [
+            {"ma_thiet_bi": f"M3_102026_00{i}"}
+            for i in range(1, 6)
+        ],
+    }
+    pdf = bbbg.render_factory_certificate(get_settings(), data)
+    doc = pdfium.PdfDocument(pdf)
+    assert len(doc) == 1
+    compact = re.sub(r"\s+", " ", _text(pdf))
+    assert "53/2026/GCXX-INUT" in compact
+    assert "HĐĐT số 53/C26TPK" in compact
+    assert "SX-RS485-20261006" in compact
+    assert "5 Bộ" in compact
+    for i in range(1, 6):
+        assert f"M3_102026_00{i}" in compact
+    assert classify.detect_doc_type(pdf) == "xuat_xuong"

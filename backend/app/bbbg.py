@@ -179,6 +179,13 @@ def _logo_data_uri(settings: Settings) -> str:
     return ""
 
 
+def _wet_stamp_data_uri(settings: Settings) -> str:
+    p = settings.data_path / "stamp_assets" / "inut_chu_ky_kem_dau.png"
+    if p.exists():
+        return "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode()
+    return ""
+
+
 def _remote_logo_data_uri(url: str) -> str:
     """Tải logo công khai với giới hạn chặt để tránh biến trình render thành proxy tùy ý."""
     if not url:
@@ -250,13 +257,69 @@ def render_factory_certificate(settings: Settings, data: dict) -> bytes:
         raise ValueError(f"Template khong ton tai: {key}")
     if not (data.get("product_name") or data.get("model")):
         raise ValueError("Thieu ten san pham hoac model")
-    if not (data.get("ma_thiet_bi") or "").strip():
-        raise ValueError("Thieu ma thiet bi")
+
     ngay = data.get("ngay")
     if not ngay:
         today = date.today()
         ngay = {"day": today.day, "month": today.month, "year": today.year}
-    ngay_san_xuat = data.get("ngay_san_xuat") or ngay
+    ngay_norm = {
+        "day": int(ngay.get("day", 1)),
+        "month": int(ngay.get("month", 1)),
+        "year": int(ngay.get("year", 2026)),
+    }
+    raw_mfg = data.get("ngay_san_xuat") or ngay_norm
+    ngay_san_xuat = (
+        {
+            "day": int(raw_mfg.get("day", 1)),
+            "month": int(raw_mfg.get("month", 1)),
+            "year": int(raw_mfg.get("year", 2026)),
+        }
+        if raw_mfg
+        else None
+    )
+
+    default_hw = (data.get("hardware_revision") or "").strip() or "Theo lô sản xuất"
+    default_fw = (data.get("firmware_version") or "").strip() or "Theo cấu hình bàn giao"
+    default_status = (data.get("quality_status") or "Đạt").strip()
+
+    devices: list[dict] = []
+    for item in data.get("devices") or []:
+        if not isinstance(item, dict):
+            continue
+        dev_id = (item.get("ma_thiet_bi") or "").strip()
+        if not dev_id:
+            continue
+        item_mfg = item.get("ngay_san_xuat") or ngay_san_xuat
+        dev_mfg = (
+            {
+                "day": int(item_mfg.get("day", 1)),
+                "month": int(item_mfg.get("month", 1)),
+                "year": int(item_mfg.get("year", 2026)),
+            }
+            if item_mfg
+            else None
+        )
+        devices.append(
+            {
+                "ma_thiet_bi": dev_id,
+                "serial_number": (item.get("serial_number") or dev_id).strip(),
+                "ngay_san_xuat": dev_mfg,
+                "hardware_revision": (item.get("hardware_revision") or "").strip() or default_hw,
+                "firmware_version": (item.get("firmware_version") or "").strip() or default_fw,
+                "quality_status": (item.get("quality_status") or "").strip() or default_status,
+            }
+        )
+
+    ma_thiet_bi = (data.get("ma_thiet_bi") or "").strip()
+    if not ma_thiet_bi and not devices:
+        raise ValueError("Thieu ma thiet bi")
+    if not ma_thiet_bi and devices:
+        ma_thiet_bi = ", ".join(d["ma_thiet_bi"] for d in devices)
+
+    quantity = data.get("quantity")
+    if not quantity:
+        quantity = len(devices) if devices else 1
+
     features = [str(x).strip() for x in (data.get("features") or []) if str(x).strip()]
     specs = [
         {"label": str(item.get("label") or "").strip(), "value": str(item.get("value") or "").strip()}
@@ -266,33 +329,27 @@ def render_factory_certificate(settings: Settings, data: dict) -> bytes:
     ctx = {
         "certificate_no": (data.get("certificate_no") or "").strip(),
         "noi_lap": data.get("noi_lap") or settings.default_location,
-        "ngay": {
-            "day": int(ngay.get("day", 1)),
-            "month": int(ngay.get("month", 1)),
-            "year": int(ngay.get("year", 2026)),
-        },
-        "ngay_san_xuat": (
-            {
-                "day": int(ngay_san_xuat.get("day", 1)),
-                "month": int(ngay_san_xuat.get("month", 1)),
-                "year": int(ngay_san_xuat.get("year", 2026)),
-            }
-            if ngay_san_xuat
-            else None
-        ),
+        "ngay": ngay_norm,
+        "ngay_san_xuat": ngay_san_xuat,
         "ben_a": {**default_ben_a(settings), **(data.get("ben_a") or {})},
         "ben_b": data.get("ben_b") or {},
         "product_name": (data.get("product_name") or "").strip(),
         "model": (data.get("model") or data.get("product_name") or "").strip(),
-        "ma_thiet_bi": (data.get("ma_thiet_bi") or "").strip(),
-        "serial_number": (data.get("serial_number") or f"cast20{(data.get('ma_thiet_bi') or '').strip()}").strip(),
-        "quantity": data.get("quantity") or 1,
+        "ma_thiet_bi": ma_thiet_bi,
+        "serial_number": (data.get("serial_number") or f"cast20{ma_thiet_bi}").strip(),
+        "quantity": quantity,
         "unit": (data.get("unit") or "Bộ").strip(),
         "firmware_version": (data.get("firmware_version") or "").strip(),
         "hardware_revision": (data.get("hardware_revision") or "").strip(),
+        "devices": devices,
+        "reference_invoice": (data.get("reference_invoice") or "").strip(),
+        "reference_bbbg": (data.get("reference_bbbg") or "").strip(),
+        "batch_code": (data.get("batch_code") or "").strip(),
+        "inspector_name": (data.get("inspector_name") or "").strip(),
+        "wet_stamp_data_uri": _wet_stamp_data_uri(settings) if data.get("include_wet_stamp") else "",
         "features": features or FACTORY_CERTIFICATE_FEATURES,
         "specs": specs,
-        "quality_status": (data.get("quality_status") or "Đạt").strip(),
+        "quality_status": default_status,
         "quality_note": (data.get("quality_note") or "").strip(),
         "reference_quote": (data.get("reference_quote") or "").strip(),
         "warranty": (data.get("warranty") or "").strip(),

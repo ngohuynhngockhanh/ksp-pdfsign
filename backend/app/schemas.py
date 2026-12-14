@@ -272,6 +272,15 @@ class FactoryCertificateSpec(BaseModel):
     value: str = ""
 
 
+class FactoryCertificateDevice(BaseModel):
+    ma_thiet_bi: str
+    serial_number: str = ""
+    ngay_san_xuat: BBBGDate | None = None
+    hardware_revision: str = ""
+    firmware_version: str = ""
+    quality_status: str = "Đạt"
+
+
 class FactoryCertificateGenerate(BaseModel):
     certificate_no: str = ""
     noi_lap: str = "Đắk Lắk"
@@ -286,6 +295,12 @@ class FactoryCertificateGenerate(BaseModel):
     ngay_san_xuat: BBBGDate | None = None
     firmware_version: str = ""
     hardware_revision: str = ""
+    devices: list[FactoryCertificateDevice] = Field(default_factory=list)
+    reference_invoice: str = ""
+    reference_bbbg: str = ""
+    batch_code: str = ""
+    include_wet_stamp: bool = False
+    inspector_name: str = ""
     features: list[str] = Field(default_factory=list)
     specs: list[FactoryCertificateSpec] = Field(default_factory=list)
     quality_status: str = "Đạt"
