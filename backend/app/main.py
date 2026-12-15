@@ -1613,13 +1613,21 @@ def create_customer(
     user: CurrentUser = Depends(require_admin),
     db: Session = Depends(get_session),
 ):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ten khach hang khong duoc de trong")
     c = Customer(
-        name=body.name, tax_code=body.tax_code, contact=body.contact, note=body.note,
-        logo_url=body.logo_url,
+        name=name,
+        tax_code=body.tax_code.strip(),
+        contact=body.contact.strip(),
+        address=body.address.strip(),
+        email=body.email.strip(),
+        note=body.note.strip(),
+        logo_url=body.logo_url.strip(),
     )
     db.add(c)
     db.flush()
-    _audit(db, user, "customer_create", body.name, body.tax_code)
+    _audit(db, user, "customer_create", name, body.tax_code.strip())
     # Tao luon tai khoan neu co
     if body.account_username and body.account_password:
         if db.scalar(select(User).where(User.username == body.account_username)):
@@ -1655,10 +1663,18 @@ def update_customer(
     c = db.get(Customer, cid)
     if not c:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Khong tim thay khach hang")
-    for f in ("name", "tax_code", "contact", "note", "logo_url"):
+    changed: list[str] = []
+    for f in ("name", "tax_code", "contact", "address", "email", "note", "logo_url"):
         v = getattr(body, f)
         if v is not None:
-            setattr(c, f, v)
+            clean = v.strip()
+            if f == "name" and not clean:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ten khach hang khong duoc de trong")
+            if clean != (getattr(c, f) or ""):
+                setattr(c, f, clean)
+                changed.append(f)
+    if changed:
+        _audit(db, user, "customer_update", c.name, f"id={c.id} fields={','.join(changed)}")
     db.commit()
     db.refresh(c)
     return _customer_out(db, c)

@@ -550,3 +550,65 @@ def test_finalized_contract_session_is_immutable_and_next_session_gets_new_versi
     assert next_session.status_code == 200, next_session.text
     assert next_session.json()["version"] == 2
     assert next_session.json()["status"] == "draft"
+
+
+def test_customer_create_and_patch_address_email(client):
+    _login(client)
+
+    created = client.post("/api/customers", json={
+        "name": "  Cong Ty Demo Dia Chi  ",
+        "tax_code": " 5500649200 ",
+        "contact": " Ong A - Giam doc ",
+        "address": " So 01A, Ngo 5, Duong 8/3, To 5 Quyet Tam, Son La ",
+        "email": " a@iot.vn; b@iot.vn ",
+        "note": " Ho so demo ",
+    })
+    assert created.status_code == 200, created.text
+    c = created.json()
+    cid = c["id"]
+    assert c["name"] == "Cong Ty Demo Dia Chi"
+    assert c["tax_code"] == "5500649200"
+    assert c["address"] == "So 01A, Ngo 5, Duong 8/3, To 5 Quyet Tam, Son La"
+    assert c["email"] == "a@iot.vn; b@iot.vn"
+
+    # Partial PATCH updates only address & email without clobbering other fields
+    patched = client.patch(f"/api/customers/{cid}", json={
+        "address": "So 01A, Ngo 5, Duong 8/3, To 21, Phuong To Hieu, Tinh Son La, Viet Nam",
+        "email": "kythuattudonghoaiot@gmail.com; ketoan@iot.vn",
+    })
+    assert patched.status_code == 200, patched.text
+    p = patched.json()
+    assert p["name"] == "Cong Ty Demo Dia Chi"
+    assert p["tax_code"] == "5500649200"
+    assert p["contact"] == "Ong A - Giam doc"
+    assert p["note"] == "Ho so demo"
+    assert p["address"] == "So 01A, Ngo 5, Duong 8/3, To 21, Phuong To Hieu, Tinh Son La, Viet Nam"
+    assert p["email"] == "kythuattudonghoaiot@gmail.com; ketoan@iot.vn"
+
+    # Partial PATCH updates name/contact/note and allows clearing address/email
+    cleared = client.patch(f"/api/customers/{cid}", json={
+        "name": "Cong Ty Demo Updated",
+        "contact": "Ong B",
+        "note": "Da cap nhat",
+        "address": "",
+        "email": "   ",
+    })
+    assert cleared.status_code == 200, cleared.text
+    cl = cleared.json()
+    assert cl["name"] == "Cong Ty Demo Updated"
+    assert cl["contact"] == "Ong B"
+    assert cl["note"] == "Da cap nhat"
+    assert cl["address"] == ""
+    assert cl["email"] == ""
+
+    # Validation & 404 guards
+    blank_name = client.patch(f"/api/customers/{cid}", json={"name": "   "})
+    assert blank_name.status_code == 400
+    missing = client.patch("/api/customers/999999", json={"address": "X"})
+    assert missing.status_code == 404
+
+    fetched = client.get(f"/api/customers/{cid}")
+    assert fetched.status_code == 200
+    assert fetched.json()["name"] == "Cong Ty Demo Updated"
+    assert fetched.json()["address"] == ""
+    assert fetched.json()["email"] == ""

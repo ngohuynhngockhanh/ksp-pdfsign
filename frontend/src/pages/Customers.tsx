@@ -40,9 +40,23 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
     name: "",
     tax_code: "",
     contact: "",
+    address: "",
+    email: "",
     note: "",
     account_username: "",
     account_password: "",
+  });
+
+  // Edit customer modal
+  const [editTarget, setEditTarget] = useState<Customer | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    tax_code: "",
+    contact: "",
+    address: "",
+    email: "",
+    note: "",
   });
 
   // Manual account modal
@@ -81,6 +95,8 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
         name: "",
         tax_code: "",
         contact: "",
+        address: "",
+        email: "",
         note: "",
         account_username: "",
         account_password: "",
@@ -112,6 +128,35 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
       load();
     } catch (e) {
       toast.error((e as Error).message);
+    }
+  }
+
+  function openEdit(c: Customer) {
+    setEditTarget(c);
+    setEditForm({
+      name: c.name || "",
+      tax_code: c.tax_code || "",
+      contact: c.contact || "",
+      address: c.address || "",
+      email: c.email || "",
+      note: c.note || "",
+    });
+  }
+
+  async function submitEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget || !editForm.name.trim()) return;
+    setErr("");
+    setSavingEdit(true);
+    try {
+      await api.updateCustomer(editTarget.id, editForm);
+      setEditTarget(null);
+      toast.success("Đã cập nhật thông tin khách hàng.");
+      load();
+    } catch (ex) {
+      setErr((ex as Error).message);
+    } finally {
+      setSavingEdit(false);
     }
   }
 
@@ -165,6 +210,8 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
         c.name.toLowerCase().includes(q) ||
         (c.tax_code || "").toLowerCase().includes(q) ||
         (c.contact || "").toLowerCase().includes(q) ||
+        (c.address || "").toLowerCase().includes(q) ||
+        (c.email || "").toLowerCase().includes(q) ||
         c.account_usernames.some((u) => u.toLowerCase().includes(q)) ||
         c.aliases.some((a) => a.toLowerCase().includes(q)),
     );
@@ -199,7 +246,7 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
         search={{
           value: searchQuery,
           onChange: setSearchQuery,
-          placeholder: "Tìm theo tên công ty, MST, liên hệ, tài khoản…",
+          placeholder: "Tìm theo tên công ty, MST, địa chỉ, email, liên hệ, tài khoản…",
           ariaLabel: "Tìm khách hàng",
         }}
         activeCount={searchQuery ? 1 : 0}
@@ -290,6 +337,7 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
                         </td>
                         <td className="ui-col-wide">
                           <strong>{c.name}</strong>
+                          {c.address && <div className="muted">{c.address}</div>}
                           {c.aliases.length > 0 && (
                             <div className="ui-row ui-mt-2">
                               {c.aliases.map((a) => (
@@ -303,6 +351,7 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
                         <td>
                           <div>{c.tax_code ? `MST: ${c.tax_code}` : <span className="muted">Chưa có MST</span>}</div>
                           {c.contact && <div className="muted">{c.contact}</div>}
+                          {c.email && <div className="muted">{c.email}</div>}
                         </td>
                         <td className="num">
                           <StatusBadge tone={c.document_count > 0 ? "brand" : "neutral"} size="sm">
@@ -334,6 +383,14 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
                                 Công nợ
                               </AppButton>
                             )}
+                            <AppButton
+                              variant="secondary"
+                              size="sm"
+                              leftIcon="edit"
+                              onClick={() => openEdit(c)}
+                            >
+                              Sửa
+                            </AppButton>
                             <AppButton
                               variant="primary"
                               size="sm"
@@ -397,6 +454,8 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
                     <MobileCardGrid>
                       <MobileCardRow label="MST" value={c.tax_code || "—"} mono />
                       <MobileCardRow label="Liên hệ" value={c.contact || "—"} />
+                      <MobileCardRow label="Email" value={c.email || "—"} />
+                      <MobileCardRow label="Địa chỉ" value={c.address || "—"} fullWidth />
                       <MobileCardRow
                         label="Tài khoản"
                         value={c.account_usernames.length ? c.account_usernames.join(", ") : "(chưa có)"}
@@ -423,6 +482,14 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
                           Công nợ
                         </AppButton>
                       )}
+                      <AppButton
+                        variant="secondary"
+                        size="sm"
+                        leftIcon="edit"
+                        onClick={() => openEdit(c)}
+                      >
+                        Sửa
+                      </AppButton>
                       <AppButton
                         variant="primary"
                         size="sm"
@@ -507,10 +574,30 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
                 }
               />
             </FormField>
-            <FormField label="Liên hệ" htmlFor="cust-contact">
+            <FormField label="Email" htmlFor="cust-email">
+              <input
+                id="cust-email"
+                className="ui-input"
+                type="text"
+                placeholder="email1@domain.vn; email2@domain.vn"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Địa chỉ" htmlFor="cust-address" fullWidth>
+              <input
+                id="cust-address"
+                className="ui-input"
+                placeholder="Số nhà, đường, phường/xã, tỉnh/thành phố..."
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Liên hệ" htmlFor="cust-contact" fullWidth>
               <input
                 id="cust-contact"
                 className="ui-input"
+                placeholder="Người đại diện · Chức vụ · Số điện thoại"
                 value={form.contact}
                 onChange={(e) => setForm({ ...form, contact: e.target.value })}
               />
@@ -538,6 +625,91 @@ export function Customers({ onOpenDebt }: { onOpenDebt?: (mst: string) => void }
                 type="text"
                 value={form.account_password}
                 onChange={(e) => setForm({ ...form, account_password: e.target.value })}
+              />
+            </FormField>
+          </FormGrid>
+        </form>
+      </AppModal>
+
+      {/* Edit Customer Modal */}
+      <AppModal
+        open={!!editTarget}
+        onClose={() => setEditTarget(null)}
+        title="Sửa thông tin khách hàng"
+        subtitle={editTarget ? (editTarget.tax_code ? `MST: ${editTarget.tax_code}` : editTarget.name) : undefined}
+        size="md"
+        footer={
+          <>
+            <AppButton variant="secondary" onClick={() => setEditTarget(null)} disabled={savingEdit}>
+              Hủy
+            </AppButton>
+            <AppButton
+              type="submit"
+              form="edit-customer-form"
+              variant="primary"
+              loading={savingEdit}
+              disabled={!editForm.name.trim()}
+              leftIcon="save"
+            >
+              Lưu thay đổi
+            </AppButton>
+          </>
+        }
+      >
+        <form id="edit-customer-form" onSubmit={submitEdit} className="ui-stack">
+          <FormGrid cols={2}>
+            <FormField label="Tên khách hàng" htmlFor="edit-cust-name" required fullWidth>
+              <input
+                id="edit-cust-name"
+                className="ui-input"
+                required
+                value={editForm.name}
+                onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Mã số thuế" htmlFor="edit-cust-tax">
+              <input
+                id="edit-cust-tax"
+                className="ui-input"
+                value={editForm.tax_code}
+                onChange={(e) => setEditForm({ ...editForm, tax_code: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Email" htmlFor="edit-cust-email">
+              <input
+                id="edit-cust-email"
+                className="ui-input"
+                type="text"
+                placeholder="email1@domain.vn; email2@domain.vn"
+                value={editForm.email}
+                onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Địa chỉ" htmlFor="edit-cust-address" fullWidth>
+              <input
+                id="edit-cust-address"
+                className="ui-input"
+                placeholder="Số nhà, đường, phường/xã, tỉnh/thành phố..."
+                value={editForm.address}
+                onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Liên hệ" htmlFor="edit-cust-contact" fullWidth>
+              <input
+                id="edit-cust-contact"
+                className="ui-input"
+                placeholder="Người đại diện · Chức vụ · Số điện thoại"
+                value={editForm.contact}
+                onChange={(e) => setEditForm({ ...editForm, contact: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Ghi chú" htmlFor="edit-cust-note" fullWidth>
+              <textarea
+                id="edit-cust-note"
+                className="ui-textarea"
+                rows={3}
+                value={editForm.note}
+                onChange={(e) => setEditForm({ ...editForm, note: e.target.value })}
               />
             </FormField>
           </FormGrid>

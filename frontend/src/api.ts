@@ -2087,7 +2087,10 @@ export const api = {
     name: string;
     tax_code?: string;
     contact?: string;
+    address?: string;
+    email?: string;
     note?: string;
+    logo_url?: string;
     account_username?: string;
     account_password?: string;
   }) {

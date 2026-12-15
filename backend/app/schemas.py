@@ -93,6 +93,8 @@ class CustomerCreate(BaseModel):
     name: str
     tax_code: str = ""
     contact: str = ""
+    address: str = ""
+    email: str = ""
     note: str = ""
     logo_url: str = ""
     # Tao luon tai khoan cho khach hang (tuy chon)
@@ -104,6 +106,8 @@ class CustomerUpdate(BaseModel):
     name: str | None = None
     tax_code: str | None = None
     contact: str | None = None
+    address: str | None = None
+    email: str | None = None
     note: str | None = None
     logo_url: str | None = None
 

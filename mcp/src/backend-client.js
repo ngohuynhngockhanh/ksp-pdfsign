@@ -377,7 +377,7 @@ export class BackendClient {
       const result = await this.request(path, { query })
       if (toolName === 'crm_customers_search' && args?.query && Array.isArray(result)) {
         const needle = String(args.query).trim().toLocaleLowerCase()
-        return result.filter((customer) => [customer.name, customer.tax_code, customer.contact, customer.email]
+        return result.filter((customer) => [customer.name, customer.tax_code, customer.contact, customer.address, customer.email]
           .filter(Boolean).some((value) => String(value).toLocaleLowerCase().includes(needle)))
       }
       return result
