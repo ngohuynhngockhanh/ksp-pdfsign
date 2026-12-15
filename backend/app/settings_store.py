@@ -62,10 +62,19 @@ ALLOWED_KEYS: dict[str, str] = {
     "scanner_ocr_use_ai": "bool",
     "scanner_auto_deskew": "bool",
     "scanner_timeout": "float",
+    "vneid_otp_webhook_key": "str",
+    "vneid_otp_default_ttl_seconds": "int",
 }
 
 # Key bi mat — che khi tra ra web (GET /settings)
-SECRET_KEYS = {"ai_api_key", "nas_password", "ihoadon_password", "smtp_password", "scanner_api_token"}
+SECRET_KEYS = {
+    "ai_api_key",
+    "nas_password",
+    "ihoadon_password",
+    "smtp_password",
+    "scanner_api_token",
+    "vneid_otp_webhook_key",
+}
 _ENC_PREFIX = "enc:"
 
 

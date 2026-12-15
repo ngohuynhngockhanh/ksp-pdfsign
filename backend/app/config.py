@@ -281,6 +281,10 @@ class Settings(BaseSettings):
     def _normalize_scanner_vision_model(cls, v: object) -> str:
         return normalize_scanner_vision_model(None if v is None else str(v))
 
+    # VNeID SMS OTP Webhook (iPhone Shortcuts -> Arm/Wait & Orphan Intrusion Alarm)
+    vneid_otp_webhook_key: str = ""
+    vneid_otp_default_ttl_seconds: int = 180
+
     # Luu tru
     data_dir: str = "./backend/data"
 

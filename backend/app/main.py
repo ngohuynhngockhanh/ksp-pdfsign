@@ -188,6 +188,7 @@ from .drive_api import router as drive_router  # noqa: E402
 from .ci_preview_api import router as ci_preview_router, start_ci_preview_sweeper  # noqa: E402
 from .brother_print_api import router as brother_print_router  # noqa: E402
 from .scanner_api import router as scanner_router  # noqa: E402
+from .vneid_otp_api import router as vneid_otp_router  # noqa: E402
 
 app = FastAPI(title="ksp-pdfsign", version="2.0.0")
 app.include_router(inv_router)
@@ -208,6 +209,7 @@ app.include_router(ci_preview_router)
 app.include_router(brother_print_router)
 app.include_router(partner_debt_router)
 app.include_router(scanner_router)
+app.include_router(vneid_otp_router)
 
 
 
@@ -228,6 +230,7 @@ _DEV_CORS_ORIGINS = {
 _CSRF_REFERER_EXEMPT_PREFIXES = (
     "/webhooks/",
     "/api/lio-signer/webhook",
+    "/api/vneid-otp/webhook",
     "/internal/",
     "/api/mail/send",
     "/api/telegram/send",
