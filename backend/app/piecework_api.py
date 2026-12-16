@@ -1232,8 +1232,8 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
     is_kaly = "KALY" in code_up
     if is_dossier:
         if "01122026-09" in code_up or c.contract_date == "2026-12-01":
-            app2_dt = datetime(2026, 12, 16, 14, 35, 22)
-            app3_dt = datetime(2026, 12, 16, 16, 10, 45)
+            app2_dt = datetime(2026, 12, 16, 11, 18, 27)
+            app3_dt = datetime(2026, 12, 16, 11, 57, 43)
         else:
             try:
                 base_dt = datetime.strptime(c.contract_date, "%Y-%m-%d")
