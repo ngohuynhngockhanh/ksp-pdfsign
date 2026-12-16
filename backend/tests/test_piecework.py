@@ -482,3 +482,81 @@ def test_piecework_sync_drive(client, monkeypatch):
     qdata = q_res.json()
     assert qdata["ok"] is True
     assert qdata["synced_count"] >= 1
+
+
+def test_piecework_ho_so_dossier_contract_and_pdfs(client):
+    """Verify ho_so contract type tax exemption (<5M) and context-specific PDF templates."""
+    client.post("/api/login", json={"username": "admin", "password": "NhapHang123@"})
+
+    create_res = client.post(
+        "/api/piecework/contracts",
+        json={
+            "contract_code": "01122026-99/HĐGK-INUT-HSKH",
+            "contract_type": "ho_so",
+            "title": "Hợp đồng giao khoán rà soát và số hóa hồ sơ chứng từ",
+            "project_name": "Gói rà soát bộ chứng từ bàn giao doanh nghiệp 2026",
+            "location": "Làm việc trực tuyến từ xa qua mạng Internet",
+            "contract_date": "2026-12-01",
+            "worker_name": "Nguyễn Thị Kiểm Thử",
+            "worker_id_card": "054198001234",
+            "worker_address": "TP. Hồ Chí Minh",
+            "worker_phone": "0901234567",
+            "worker_bank_account": "1234567890",
+            "worker_bank_name": "Vietcombank",
+            "total_amount": 4000000.0,
+            "items": [
+                {
+                    "ten": "Rà soát và đóng gói số hóa bộ hồ sơ hóa đơn, biên bản bàn giao",
+                    "dvt": "Bộ",
+                    "so_luong": 1,
+                    "don_gia": 4000000.0,
+                    "thanh_tien": 4000000.0,
+                }
+            ],
+        },
+    )
+    assert create_res.status_code == 200
+    created = create_res.json()
+    cid = created["id"]
+    token = created["portal_token"]
+
+    try:
+        det_res = client.get(f"/api/piecework/contracts/{cid}")
+        assert det_res.status_code == 200
+        det = det_res.json()
+        assert det["tax_amount"] == 0.0
+        assert det["deficiency"]["is_sub_5m"] is True
+
+        p1 = client.get(f"/api/public/khoan/{token}/pdf")
+        p2 = client.get(f"/api/public/khoan/{token}/phu-luc-2/pdf")
+        p3 = client.get(f"/api/public/khoan/{token}/phu-luc-3/pdf")
+        for res in (p1, p2, p3):
+            assert res.status_code == 200
+            assert res.content.startswith(b"%PDF-")
+
+        import pypdfium2 as pdfium
+
+        def _pdf_text(pdf_bytes: bytes) -> str:
+            doc = pdfium.PdfDocument(pdf_bytes)
+            text = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+            doc.close()
+            return text
+
+        t1 = _pdf_text(p1.content)
+        t2 = _pdf_text(p2.content)
+        t3 = _pdf_text(p3.content)
+
+        assert "01122026-99/HĐGK-INUT-HSKH" in t1
+        assert "01 tháng 12 năm 2026" in t1
+        assert "16/12/2026" in t1
+        assert "253/2026/NĐ-CP" in t1
+
+        assert "16 tháng 12 năm 2026" in t2
+        assert "hệ thống lưu trữ hồ sơ trực tuyến" in t2
+        for bad in ("CheckVar", "PoE", "24 tháng 09"):
+            assert bad not in t2
+
+        assert "16 tháng 12 năm 2026" in t3
+        assert "Bốn triệu đồng" in t3
+    finally:
+        client.delete(f"/api/piecework/contracts/{cid}")
