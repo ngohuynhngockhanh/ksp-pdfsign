@@ -247,6 +247,8 @@ def verify_unsigned_tt78_xml(
     nlap = (root.findtext(".//TTChung/NLap") or "").strip()
     shdon = (root.findtext(".//TTChung/SHDon") or "").strip()
     buyer_mst = (root.findtext(".//NMua/MST") or "").strip()
+    xml_cccd = (root.findtext(".//NMua/CCCDan") or "").strip()
+    xml_buyer_name = (root.findtext(".//NMua/HVTNMHang") or "").strip()
     items = root.findall(".//DSHHDVu/HHDVu")
     expected_prods = expected_invoice.get("invoice_products") or []
 
@@ -257,6 +259,12 @@ def verify_unsigned_tt78_xml(
         errors.append("XML chưa có số hóa đơn <SHDon>")
     if buyer_mst != str(expected_invoice.get("buyer_tax_code") or "").strip():
         errors.append(f"MST người mua trên XML ({buyer_mst}) không khớp ({expected_invoice.get('buyer_tax_code')})")
+    expected_cccd = str(expected_invoice.get("buyer_id_card") or "").strip()
+    if expected_cccd and xml_cccd != expected_cccd:
+        errors.append(f"CCCD người mua <CCCDan> trên XML ({xml_cccd}) không khớp ({expected_cccd})")
+    expected_buyer_name = str(expected_invoice.get("buyer_name") or "").strip()
+    if expected_buyer_name and _norm_text(xml_buyer_name) != _norm_text(expected_buyer_name):
+        errors.append(f"Tên người mua <HVTNMHang> trên XML ({xml_buyer_name}) không khớp ({expected_buyer_name})")
     if len(items) != len(expected_prods):
         errors.append(f"Số dòng hàng trên XML ({len(items)}) khác bản nháp ({len(expected_prods)})")
 
@@ -299,6 +307,8 @@ def verify_unsigned_tt78_xml(
     return {
         "invoice_number": shdon,
         "invoice_date": nlap,
+        "buyer_id_card": xml_cccd,
+        "buyer_name": xml_buyer_name,
         "line_count": len(items),
         "tax_summary": xml_tax_rows,
         "amount": xml_pre,
@@ -317,6 +327,7 @@ def _check_pdf_completeness(detail: dict[str, Any], pdf_bytes: bytes) -> tuple[b
 
     required_header = [
         ("customer_name", str(detail.get("customer_name") or "")),
+        ("buyer_name", str(detail.get("buyer_name") or "")),
         ("buyer_tax_code", str(detail.get("buyer_tax_code") or "")),
         ("buyer_address", str(detail.get("buyer_address") or "")),
         ("total_payment_in_word", str(detail.get("total_payment_in_word") or "")),
@@ -444,12 +455,37 @@ def preflight_check_draft(
     if not status_ok:
         errors.append(f"Hóa đơn đang ở trạng thái '{inv_status}' (chỉ được ký GHI_TAM hoặc GIU_SO)")
 
-    # Gate 2: Thông tin bên mua & số tiền bằng chữ
-    missing_buyer = [
-        k for k in ("customer_name", "buyer_tax_code", "buyer_address", "total_payment_in_word")
-        if not str(detail.get(k) or "").strip()
-    ]
-    checks["buyer_fields"] = {"ok": not missing_buyer, "missing": missing_buyer}
+    # Gate 2: Thông tin bên mua & số tiền bằng chữ (hỗ trợ cả DOANH_NGHIEP & CA_NHAN có CCCD)
+    obj_code = str(detail.get("customer_object_code") or "").strip().upper()
+    is_individual = (
+        obj_code == "CA_NHAN"
+        or (
+            not str(detail.get("buyer_tax_code") or "").strip()
+            and bool(str(detail.get("buyer_id_card") or "").strip())
+        )
+    )
+    missing_buyer: list[str] = []
+    if is_individual:
+        if not (str(detail.get("buyer_name") or "").strip() or str(detail.get("customer_name") or "").strip()):
+            missing_buyer.append("buyer_name")
+        if not (str(detail.get("buyer_id_card") or "").strip() or str(detail.get("buyer_passport") or "").strip()):
+            missing_buyer.append("buyer_id_card")
+        if not str(detail.get("buyer_address") or "").strip():
+            missing_buyer.append("buyer_address")
+        if not str(detail.get("total_payment_in_word") or "").strip():
+            missing_buyer.append("total_payment_in_word")
+    else:
+        missing_buyer = [
+            k for k in ("customer_name", "buyer_tax_code", "buyer_address", "total_payment_in_word")
+            if not str(detail.get(k) or "").strip()
+        ]
+    checks["buyer_fields"] = {
+        "ok": not missing_buyer,
+        "missing": missing_buyer,
+        "customer_object_code": obj_code or ("CA_NHAN" if is_individual else "DOANH_NGHIEP"),
+        "buyer_name": detail.get("buyer_name"),
+        "buyer_id_card": detail.get("buyer_id_card"),
+    }
     if missing_buyer:
         errors.append("Thiếu thông tin bắt buộc: " + ", ".join(missing_buyer))
 
@@ -569,8 +605,11 @@ def preflight_check_draft(
         "status": inv_status,
         "template_code": detail.get("template_code"),
         "invoice_series": detail.get("invoice_series"),
+        "customer_object_code": detail.get("customer_object_code"),
         "customer_name": detail.get("customer_name"),
+        "buyer_name": detail.get("buyer_name"),
         "buyer_tax_code": detail.get("buyer_tax_code"),
+        "buyer_id_card": detail.get("buyer_id_card"),
         "amount": detail.get("amount"),
         "total_amount_vat": detail.get("total_amount_vat"),
         "total_payment": detail.get("total_payment"),
@@ -613,6 +652,10 @@ def _build_edit_payload_for_sign(detail: dict[str, Any], *, invoice_date_str: st
         "customer_name": detail.get("customer_name"),
         "buyer_tax_code": detail.get("buyer_tax_code"),
         "buyer_name": detail.get("buyer_name") or "",
+        "buyer_id_card": detail.get("buyer_id_card"),
+        "buyer_passport": detail.get("buyer_passport"),
+        "buyer_budgetary_unit_code": detail.get("buyer_budgetary_unit_code"),
+        "buyer_mobile": detail.get("buyer_mobile"),
         "buyer_email": detail.get("buyer_email") or "",
         "buyer_address": detail.get("buyer_address") or "",
         "payment_method_name": detail.get("payment_method_name") or "TM/CK",

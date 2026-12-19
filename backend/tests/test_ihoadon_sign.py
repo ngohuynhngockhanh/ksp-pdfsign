@@ -341,3 +341,176 @@ def test_sign_endpoint_requires_explicit_confirm(client):
     )
     assert res.status_code == 400
     assert "confirm=true" in res.json()["detail"]
+
+
+def _sample_individual_kct_detail(buyer_id_card: str | None = "046170009832") -> dict:
+    return ihoadon.populate_vat_summary({
+        "id": "draft-ca-nhan-1",
+        "status": "GHI_TAM",
+        "template_id": "tpl-1",
+        "template_code": "1",
+        "invoice_series": "C26TPK",
+        "customer_object_code": "CA_NHAN",
+        "customer_name": None,
+        "buyer_tax_code": None,
+        "buyer_name": "Lê Thị Bích Lệ",
+        "buyer_id_card": buyer_id_card,
+        "buyer_address": "Khu phố 2, Phường Nam Đông Hà, Tỉnh Quảng Trị",
+        "total_payment_in_word": "Chín triệu đồng chẵn",
+        "invoice_products": [
+            {
+                "product_name": "iNut Manager Prime v2: License Phần mềm iNut HLS và MP4",
+                "unit_name": "Gói",
+                "quantity": 8,
+                "price": 1000000,
+                "vat": "-1",
+                "amount": 8000000,
+                "amount_vat": None,
+                "amount_after_vat": 8000000,
+            },
+            {
+                "product_name": "iNut Manager Prime v2: License Phần mềm iNut quản trị camera tại biên",
+                "unit_name": "Gói",
+                "quantity": 1,
+                "price": 1000000,
+                "vat": "-1",
+                "amount": 1000000,
+                "amount_vat": None,
+                "amount_after_vat": 1000000,
+            },
+        ],
+    })
+
+
+def _sample_individual_kct_pdf() -> bytes:
+    html = """
+    <html><body>
+      <p>Lê Thị Bích Lệ</p>
+      <p>Khu phố 2, Phường Nam Đông Hà, Tỉnh Quảng Trị</p>
+      <p>1 iNut Manager Prime v2: License Phần mềm iNut HLS và MP4 Gói 8 1.000.000 8.000.000 - 8.000.000</p>
+      <p>2 iNut Manager Prime v2: License Phần mềm iNut quản trị camera tại biên Gói 1 1.000.000 1.000.000 - 1.000.000</p>
+      <p>Tổng cộng tiền thanh toán 9.000.000</p>
+      <p>Chín triệu đồng chẵn</p>
+    </body></html>
+    """
+    return HTML(string=html).write_pdf()
+
+
+def _sample_individual_kct_xml(inv_date: str, cccd: str = "046170009832") -> bytes:
+    cccd_xml = f"<CCCDan>{cccd}</CCCDan>" if cccd else ""
+    return (
+        f'<HDon><DLHDon Id="InvoiceData">'
+        f"<TTChung><PBan>2.1.0</PBan><SHDon>64</SHDon><NLap>{inv_date}</NLap></TTChung>"
+        f"<NDHDon><NBan><MST>4401053694</MST></NBan>"
+        f"<NMua><HVTNMHang>Lê Thị Bích Lệ</HVTNMHang>{cccd_xml}"
+        f"<DChi>Khu phố 2, Phường Nam Đông Hà, Tỉnh Quảng Trị</DChi></NMua>"
+        f"<DSHHDVu>"
+        f"<HHDVu><STT>1</STT><THHDVu>iNut Manager Prime v2</THHDVu><ThTien>8000000</ThTien><TSuat>KCT</TSuat></HHDVu>"
+        f"<HHDVu><STT>2</STT><THHDVu>iNut Manager Prime v2 bien</THHDVu><ThTien>1000000</ThTien><TSuat>KCT</TSuat></HHDVu>"
+        f"</DSHHDVu>"
+        f"<TToan><THTTLTSuat><LTSuat><TSuat>KCT</TSuat><ThTien>9000000</ThTien><TThue>0</TThue></LTSuat></THTTLTSuat>"
+        f"<TgTCThue>9000000</TgTCThue><TgTThue>0</TgTThue><TgTTTBSo>9000000</TgTTTBSo>"
+        f"</TToan></NDHDon></DLHDon><DSCKS><NBan/><NMua/></DSCKS></HDon>"
+    ).encode("utf-8")
+
+
+def test_individual_ca_nhan_cccd_preflight_xml_and_issue(monkeypatch):
+    key, _cert, cert_der = _make_test_key_and_cert()
+    settings = SimpleNamespace(
+        agent_default_ip="192.168.1.12",
+        agent_admin_password="pw",
+        token_pin="12345678",
+        ihoadon_tax_code="4401053694",
+    )
+    monkeypatch.setattr(
+        token_backend,
+        "list_certs",
+        lambda *_a, **_kw: [
+            CertInfo(
+                id="CERT1",
+                subject="OID.0.9.2342.19200300.100.1.1=MST:4401053694, CN=INUT",
+                issuer="CN=WINCA",
+                serial="540116541CB8FB02E1F2B9EC34486DDF",
+                valid_from="2024-04-27T00:00:00",
+                valid_to="2028-06-15T00:00:00",
+            )
+        ],
+    )
+    monkeypatch.setattr(token_backend, "get_cert_chain", lambda *_a, **_kw: [cert_der])
+    monkeypatch.setattr(
+        token_backend,
+        "sign_raw",
+        lambda _s, _ag, _cid, data, _alg: key.sign(data, padding.PKCS1v15(), hashes.SHA256()),
+    )
+
+    today_iso = datetime.now(ihoadon_sign.VN_TZ).strftime("%Y-%m-%d")
+    today_ts = datetime.now(ihoadon_sign.VN_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    pdf_bytes = _sample_individual_kct_pdf()
+
+    class FakeIndividualClient:
+        base_url = "https://ihoadon.com.vn"
+
+        def __init__(self, buyer_id_card: str | None = "046170009832"):
+            self.buyer_id_card = buyer_id_card
+            self.issued = False
+            self.reserved_payload = None
+
+        def login(self):
+            return {"account": {"tax_code": "4401053694", "cert_serial": "540116541CB8FB02E1F2B9EC34486DDF"}}
+
+        def invoice_detail(self, _iid):
+            d = _sample_individual_kct_detail(self.buyer_id_card)
+            if self.issued:
+                d = {
+                    **d,
+                    "status": "DA_XUAT",
+                    "invoice_number": "64",
+                    "invoice_date": today_ts,
+                    "tax_authority_code": "00MOCKCQT64",
+                    "verify_code": "VERIFY64",
+                }
+            return d
+
+        def invoice_pdf(self, _iid):
+            return "draft.pdf", pdf_bytes
+
+        def issued_page(self, **_kw):
+            return {"invoices": [{"invoice_number": "63", "invoice_date": "2026-12-10 16:57:26"}]}
+
+        def reserve_for_sign(self, _iid, payload):
+            self.reserved_payload = payload
+            return {
+                "invoice_number": "64",
+                "invoice_date": today_ts,
+                "invoice_sign_date": today_ts,
+                "is_new_xml": True,
+                "xml_string": base64.b64encode(_sample_individual_kct_xml(today_iso)).decode("ascii"),
+            }
+
+        def export_signed_invoice(self, _iid, xml_b64):
+            signed_xml = base64.b64decode(xml_b64)
+            assert ihoadon_sign.verify_tt78_xml_signature(signed_xml)["valid"] is True
+            self.issued = True
+            return {"status": "success"}
+
+    # Missing buyer_id_card must fail preflight for CA_NHAN
+    bad_pf = ihoadon_sign.preflight_check_draft(FakeIndividualClient(buyer_id_card=None), "draft-ca-nhan-1", settings)
+    assert bad_pf["ok"] is False
+    assert "buyer_id_card" in bad_pf["checks"]["buyer_fields"]["missing"]
+
+    # XML verification must reject missing or mismatched <CCCDan>
+    detail = _sample_individual_kct_detail()
+    with pytest.raises(ihoadon_sign.IhoadonSignError, match="CCCDan"):
+        ihoadon_sign.verify_unsigned_tt78_xml(_sample_individual_kct_xml(today_iso, cccd=""), detail, today_iso)
+    with pytest.raises(ihoadon_sign.IhoadonSignError, match="CCCDan"):
+        ihoadon_sign.verify_unsigned_tt78_xml(_sample_individual_kct_xml(today_iso, cccd="000000000000"), detail, today_iso)
+
+    # Full mock sign & issue preserves buyer_id_card and customer_object_code
+    fake = FakeIndividualClient()
+    live = ihoadon_sign.sign_and_issue_draft(fake, "draft-ca-nhan-1", settings, dry_run=False)
+    assert live["issued"] is True
+    assert live["invoice_number"] == "64"
+    assert live["xml_check"]["buyer_id_card"] == "046170009832"
+    assert fake.reserved_payload["customer_object_code"] == "CA_NHAN"
+    assert fake.reserved_payload["buyer_id_card"] == "046170009832"
+
