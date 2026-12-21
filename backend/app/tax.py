@@ -14,7 +14,9 @@ Gioi han: khoang tim kiem toi da 1 THANG/lan, size toi da 50, phan trang bang 's
 from __future__ import annotations
 
 import calendar
+import logging
 import re
+import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import uuid
@@ -22,6 +24,8 @@ import uuid
 import httpx
 
 from .security_utils import get_gov_tls_verify
+
+logger = logging.getLogger(__name__)
 
 BASE = "https://hoadondientu.gdt.gov.vn/api"
 _TIMEOUT = 30.0
@@ -114,28 +118,135 @@ def authenticate(mst: str, password: str, ckey: str, cvalue: str) -> str:
     except Exception:  # noqa: BLE001
         msg = r.text[:120]
     raise TaxError(msg or f"Đăng nhập thất bại ({r.status_code})")
-def _solve_captcha_pair() -> tuple[str, str]:
-    """Lấy và giải tự động 1 captcha SVG cho các endpoint /sco-query/ yêu cầu ckey/cvalue."""
-    try:
-        from bs4 import BeautifulSoup
-        import cairosvg
+
+
+# ---------------------------------------------------------------------------
+# Captcha SVG solver (dung chung cho login va cac endpoint /sco-query/)
+#
+# Mo hinh: loc duong nhieu -> rasterize da bien the (denoise/raw x 2 do phong
+# do x gray/nhi phan) -> chay 2 model ddddocr (default + beta) tren moi bien the
+# -> bau chon theo trong so. Model nao tot hon thi phu thuoc bien the (beta tot
+# hon tren anh con nhieu, default tot hon sau khi loc).
+# ---------------------------------------------------------------------------
+
+_OCR_MODELS: tuple | None = None
+_OCR_LOCK = threading.Lock()
+
+
+def _get_ocr_models() -> tuple:
+    """Khoi tao 1 lan 2 model ddddocr (default + beta), dung chung qua cac lan goi."""
+    global _OCR_MODELS
+    if _OCR_MODELS is None:
         import ddddocr
 
-        cap = get_captcha()
-        ckey = cap.get("key", "")
-        svg_str = cap.get("svg", "")
-        if not ckey or not svg_str:
-            return "", ""
-        soup = BeautifulSoup(svg_str, "html.parser")
-        for p in soup.find_all("path"):
-            if p.get("fill") == "none" or p.get("stroke"):
-                p.decompose()
-        png_bytes = cairosvg.svg2png(bytestring=str(soup).encode("utf-8"), scale=2.5)
-        ocr = ddddocr.DdddOcr(show_ad=False)
-        cvalue = str(ocr.classification(png_bytes)).strip()
-        return ckey, cvalue
-    except Exception:
+        _OCR_MODELS = (
+            ddddocr.DdddOcr(show_ad=False),
+            ddddocr.DdddOcr(show_ad=False, beta=True),
+        )
+    return _OCR_MODELS
+
+
+def _captcha_png_variants(svg_str: str) -> tuple[int, list[tuple[str, bytes]]]:
+    """Chuyen SVG captcha thanh nhieu dang PNG (loc nhieu + tang cuong) de OCR.
+
+    Tra ve (so ky tu chu captcha, cac bien the PNG). Chu captcha moi la 1 path
+    co fill dam; nhieu la duong ke fill="none" / co stroke — dem so path con lai
+    de biet captcha may ky tu, ep ket qua OCR dung do dai do.
+    """
+    import io
+
+    import cairosvg
+    from bs4 import BeautifulSoup
+    from PIL import Image, ImageOps
+
+    soup = BeautifulSoup(svg_str, "html.parser")
+    glyph_count = 0
+    for el in soup.find_all(["path", "line", "polyline", "polygon", "rect", "circle", "ellipse"]):
+        if el.get("fill") == "none" or el.get("stroke"):
+            el.decompose()
+        else:
+            glyph_count += 1
+
+    sources = (("denoise", str(soup)), ("raw", svg_str))
+    out: list[tuple[str, bytes]] = []
+    for src_name, src in sources:
+        for scale in (2.5, 4.0):
+            try:
+                png = cairosvg.svg2png(bytestring=src.encode("utf-8"), scale=scale, background_color="white")
+                gray = ImageOps.autocontrast(Image.open(io.BytesIO(png)).convert("L"))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"Rasterize captcha SVG that bai ({src_name}/{scale}): {exc}")
+                continue
+            variants = (
+                ("gray", gray),
+                ("bin", gray.point(lambda p: 255 if p > 140 else 0)),
+            )
+            for var_name, img in variants:
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                out.append((f"{src_name}:{scale}:{var_name}", buf.getvalue()))
+    return glyph_count, out
+
+
+def solve_svg_captcha(svg_str: str) -> str:
+    """Giai captcha SVG cua cong thue. Tra ve chuoi da giai hoac "" neu khong nhan di duoc.
+
+    Mo hinh: moi bien the PNG chay ca 2 model ddddocr -> gop theo chuoi (khong phan
+    biet HOA/thuong) de khong pha le bau chon -> chot tung vi tri HOA/thuong bang
+    bau chon theo trong so. Ung vien phai co dung so ky tu = so glyph trong SVG.
+    """
+    if not svg_str:
+        return ""
+    try:
+        models = _get_ocr_models()
+        glyph_count, variants = _captcha_png_variants(svg_str)
+        preds: list[tuple[str, float]] = []
+        for var_name, png in variants:
+            is_raw = var_name.startswith("raw")
+            for model_idx, ocr in enumerate(models):
+                # default model tin cay hon sau khi loc nhieu; beta tin cay hon tren anh goc.
+                weight = (1.0 if model_idx == 0 else 2.0) if is_raw else (2.0 if model_idx == 0 else 1.0)
+                with _OCR_LOCK:
+                    text = str(ocr.classification(png) or "")
+                text = re.sub(r"[^0-9A-Za-z]", "", text)
+                if 4 <= len(text) <= 8:
+                    preds.append((text, weight))
+        if not preds:
+            return ""
+
+        exact = [p for p in preds if len(p[0]) == glyph_count] if glyph_count else []
+        pool = exact or preds
+
+        groups: dict[str, list[tuple[str, float]]] = {}
+        for text, weight in pool:
+            groups.setdefault(text.lower(), []).append((text, weight))
+        best_key = max(groups, key=lambda k: sum(w for _, w in groups[k]))
+
+        members = groups[best_key]
+        chars: list[str] = []
+        for i in range(len(best_key)):
+            case_votes: dict[str, float] = {}
+            for text, weight in members:
+                case_votes[text[i]] = case_votes.get(text[i], 0.0) + weight
+            chars.append(max(case_votes, key=lambda ch: (case_votes[ch], ch)))
+        best = "".join(chars)
+        logger.info(
+            f"Giai captcha SVG: {best} (votes={sum(w for _, w in members):.1f}/{sum(w for _, w in pool):.1f}, glyphs={glyph_count})"
+        )
+        return best
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"Loi giai captcha SVG: {exc}")
+        return ""
+
+
+def _solve_captcha_pair() -> tuple[str, str]:
+    """Lấy và giải tự động 1 captcha SVG cho các endpoint /sco-query/ yêu cầu ckey/cvalue."""
+    cap = get_captcha()
+    ckey = cap.get("key", "")
+    svg_str = cap.get("svg", "")
+    if not ckey or not svg_str:
         return "", ""
+    return ckey, solve_svg_captcha(svg_str)
 
 
 def _query_range(token: str, url: str, tu: str, den: str, chunk_days: int = 7) -> list[dict]:
@@ -180,6 +291,11 @@ def _query_range(token: str, url: str, tu: str, den: str, chunk_days: int = 7) -
                         r = c.get(url, params=req_params)
                         if r.status_code == 200:
                             break
+                        if r.status_code == 429:
+                            # Cong thue bat gioi han tan suat — doi roi thu lai chu
+                            # khong mat captcha vua giai xong.
+                            _t.sleep(3)
+                            continue
                         if needs_captcha and r.status_code in (400, 500):
                             _t.sleep(0.5)
                             continue
@@ -253,42 +369,65 @@ def invoice_detail(token: str, h: dict) -> dict | None:
     return None
 
 
-def download_invoice_xml(token: str, h: dict) -> bytes | None:
-    """Tai ZIP export-xml cua 1 HD tu cong, boc ra invoice.xml (ban goc phap ly).
+def _is_missing_original(r) -> bool:
+    """Cổng báo dứt điểm 'Không tồn tại hồ sơ gốc của hóa đơn.' -> không có gì để tải."""
+    try:
+        return "hồ sơ gốc" in str(r.json().get("message", "")).lower()
+    except Exception:  # noqa: BLE001
+        return False
 
-    Cong KHONG co API PDF; XML la ban goc (co chu ky so). Thu ca 2 endpoint.
+
+def _fetch_invoice_zip(token: str, h: dict) -> bytes | None:
+    """Tai ZIP hoa don (invoice.xml + invoice.html + details.js + anh) tu cong.
+
+    Thu ca 2 dataset (co ma / khong ma). Loi 500 'khong ton tai ho so goc' la DUT
+    DIEM (cong khong luu ban goc — vi du hoa don may tinh tien) -> khong retry,
+    tranh dot hang chuc request vo ich moi dem.
     """
-    import io
-    import zipfile
-
     import time as _t
 
     qp = {
         "nbmst": h.get("nbmst"), "khhdon": h.get("khhdon"),
         "khmshdon": h.get("khmshdon"), "shdon": h.get("shdon"), "tdlap": h.get("tdlap"),
     }
+    headers = {"Authorization": f"Bearer {token}", "User-Agent": "Mozilla/5.0"}
     with _client() as c:
-        c.headers["Authorization"] = f"Bearer {token}"
         for path in ("/sco-query/invoices/export-xml", "/query/invoices/export-xml"):
             for _ in range(5):  # cong cham -> retry
                 try:
                     c.headers["request-id"] = str(uuid.uuid4())
-                    r = c.get(f"{BASE}{path}", params=qp)
+                    r = c.get(f"{BASE}{path}", params=qp, headers=headers)
                 except Exception:  # noqa: BLE001
                     _t.sleep(2)
                     continue
                 if r.status_code == 200 and r.content[:2] == b"PK":
-                    try:
-                        z = zipfile.ZipFile(io.BytesIO(r.content))
-                        for name in z.namelist():
-                            if name.lower().endswith(".xml"):
-                                return z.read(name)
-                    except Exception:  # noqa: BLE001
-                        pass
-                    break  # tra ve 200 nhung khong co xml -> thu endpoint khac
-                if r.status_code == 404:
-                    break  # sai dataset -> thu endpoint khac
-                _t.sleep(2)  # 500/timeout khac -> retry
+                    return r.content
+                if r.status_code in (200, 404):
+                    break  # khong phai ZIP / sai dataset -> thu endpoint khac
+                if _is_missing_original(r):
+                    break  # cong khong co ho so goc -> dung ngay, khong retry
+                _t.sleep(2)  # 500 tam thoi / timeout -> retry
+    return None
+
+
+def download_invoice_xml(token: str, h: dict) -> bytes | None:
+    """Tai ZIP export-xml cua 1 HD tu cong, boc ra invoice.xml (ban goc phap ly).
+
+    Cong KHONG co API PDF; XML la ban goc (co chu ky so).
+    """
+    import io
+    import zipfile
+
+    zc = _fetch_invoice_zip(token, h)
+    if not zc:
+        return None
+    try:
+        z = zipfile.ZipFile(io.BytesIO(zc))
+        for name in z.namelist():
+            if name.lower().endswith(".xml"):
+                return z.read(name)
+    except Exception:  # noqa: BLE001
+        pass
     return None
 
 
@@ -299,30 +438,7 @@ def download_invoice_html(token: str, h: dict) -> bytes | None:
     import io
     import zipfile
 
-    import time as _t
-
-    headers = {"Authorization": f"Bearer {token}", "User-Agent": "Mozilla/5.0"}
-    qp = {
-        "nbmst": h.get("nbmst"), "khhdon": h.get("khhdon"),
-        "khmshdon": h.get("khmshdon"), "shdon": h.get("shdon"), "tdlap": h.get("tdlap"),
-    }
-    zc = None
-    with _client() as c:
-        for path in ("/sco-query/invoices/export-xml", "/query/invoices/export-xml"):
-            for _ in range(5):
-                try:
-                    r = c.get(f"{BASE}{path}", params=qp, headers=headers)
-                except Exception:  # noqa: BLE001
-                    _t.sleep(2)
-                    continue
-                if r.status_code == 200 and r.content[:2] == b"PK":
-                    zc = r.content
-                    break
-                if r.status_code == 404:
-                    break
-                _t.sleep(2)
-            if zc:
-                break
+    zc = _fetch_invoice_zip(token, h)
     if not zc:
         return None
     try:
@@ -481,16 +597,45 @@ def _attach_xml(db, token: str, inv, h: dict) -> bool:
         return bool(inv.doc_id)
 
 
+def _find_invoice_header(token: str, inv) -> dict | None:
+    """Tim header tren cong cho HD da import truoc do (nam ngoai cua so fetch hien tai).
+
+    Lay dung ngay phat hanh tim tren ca 2 dataset (co ma / khong ma); khop dung
+    shdon + khhdon + MST goc thi moi nhan, tranh gan nham XML cua HD khac.
+    """
+    ngay = str(getattr(inv, "ngay", "") or "")
+    if len(ngay) < 10:
+        return None
+    want = (_norm(inv.so_hd), str(inv.ky_hieu or ""), _base_mst(inv.mst_ban))
+    for url in (f"{BASE}/query/invoices/purchase", f"{BASE}/sco-query/invoices/purchase"):
+        for h in _query_range(token, url, ngay, ngay):
+            if (
+                _norm(h.get("shdon")),
+                str(h.get("khhdon") or ""),
+                _base_mst(h.get("nbmst")),
+            ) == want:
+                return h
+    return None
+
+
 def attach_missing_xml(db, token: str, tax_mua: list[dict]) -> dict:
     """Gan XML goc cho moi HD source=tax_gdt chua co file. Tra {attached, failed}."""
     from sqlalchemy import select
 
     from .db import InvPurchase
 
-    byso = {_norm(x.get("shdon")): x for x in tax_mua}
+    def _key(h) -> tuple:
+        return (_norm(h.get("shdon")), str(h.get("khhdon") or ""), _base_mst(h.get("nbmst")))
+
+    byso = {_key(x): x for x in tax_mua}
     attached = failed = 0
     for inv in db.scalars(select(InvPurchase).where(InvPurchase.source == "tax_gdt", InvPurchase.doc_id == "")):
-        h0 = byso.get(_norm(inv.so_hd))
+        want = (_norm(inv.so_hd), str(inv.ky_hieu or ""), _base_mst(inv.mst_ban))
+        h0 = byso.get(want)
+        if not h0:
+            # HD cu nam ngoai cua so fetch: tim lai header tren cong theo ngay
+            # truoc khi danh dau that bai (truoc day khong he thu tai).
+            h0 = _find_invoice_header(token, inv)
         if not h0:
             failed += 1
             continue

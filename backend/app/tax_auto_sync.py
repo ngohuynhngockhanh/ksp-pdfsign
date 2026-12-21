@@ -11,13 +11,11 @@ Cac tinh nang chinh:
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from bs4 import BeautifulSoup
-import cairosvg
-import ddddocr
 from sqlalchemy.orm import Session
 
 from . import crypto, tax, telegram
@@ -26,25 +24,12 @@ from .db import AppSetting
 
 logger = logging.getLogger(__name__)
 
-
-def solve_tax_svg_captcha(svg_str: str) -> str:
-    """Xoa cac duong ke gay nhieu trong SVG va giai ma bang ddddocr."""
-    try:
-        soup = BeautifulSoup(svg_str, "html.parser")
-        # Xoa cac duong line/curve nhieu (fill="none" hoac co stroke)
-        for p in soup.find_all("path"):
-            if p.get("fill") == "none" or p.get("stroke"):
-                p.decompose()
-
-        clean_svg = str(soup)
-        png_bytes = cairosvg.svg2png(bytestring=clean_svg.encode("utf-8"), scale=2.5)
-
-        ocr = ddddocr.DdddOcr(show_ad=False)
-        res = ocr.classification(png_bytes)
-        return str(res).strip()
-    except Exception as e:
-        logger.warning(f"Loi giai captcha SVG: {e}")
-        return ""
+# Loi dang nhap MAU MAT KHAU / KHOA TAI KHOAN (khong phai loi Captcha):
+# dung ngay, khong retry — retry sai captcha dai dai co the khoa tai khoan thue.
+_FATAL_LOGIN_ERROR_RE = re.compile(
+    r"mật khẩu|mat khau|tài khoản bị|tai khoan bi|khóa tài khoản|khoa tai khoan|vô hiệu|vo hieu|locked|disabled",
+    re.IGNORECASE,
+)
 
 
 def resolve_sync_range(
@@ -96,7 +81,7 @@ def get_or_refresh_tax_token(db: Session, max_retries: int = 10) -> str:
         try:
             c = tax.get_captcha()
             ckey = c.get("key", "")
-            cvalue = solve_tax_svg_captcha(c.get("svg", ""))
+            cvalue = tax.solve_svg_captcha(c.get("svg", ""))
 
             if not cvalue:
                 time.sleep(0.5)
@@ -114,6 +99,10 @@ def get_or_refresh_tax_token(db: Session, max_retries: int = 10) -> str:
             return token
 
         except tax.TaxError as exc:
+            if _FATAL_LOGIN_ERROR_RE.search(str(exc)):
+                raise tax.TaxError(
+                    f"Đăng nhập Cổng Thuế bị từ chối (không phải lỗi Captcha, dừng để tránh khóa tài khoản): {exc}"
+                ) from exc
             logger.warning(f"Thử đăng nhập thuế lần {attempt} thất bại: {exc}")
             time.sleep(1)
         except Exception as exc:

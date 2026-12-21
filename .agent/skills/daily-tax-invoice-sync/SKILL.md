@@ -15,11 +15,14 @@ Skill này cung cấp quy trình tự động hóa 100% đối soát và nạp h
 1. **Kiểm tra phiên đăng nhập (JWT Token)**:
    - Nếu token còn hạn (`tax.check_token` trả về `True`) -> Tiếp tục sử dụng ngay.
    - Nếu token hết hạn -> Kích hoạt cơ chế Vượt Captcha tự động.
-2. **Vượt Captcha SVG thông minh**:
-   - Tải file ảnh vector SVG từ `/api/captcha`.
-   - Thuật toán bóc tách DOM loại bỏ toàn bộ các đường cong/đường thẳng gây nhiễu (`fill="none"` / `stroke`).
-   - Rasterize sang PNG độ phân giải cao và giải mã bằng `ddddocr`.
-   - Xác thực tại `/api/security-taxpayer/authenticate` và mã hóa lưu token mới vào CSDL `AppSetting`.
+2. **Vượt Captcha SVG thông minh** (`tax.solve_svg_captcha`):
+   - Tải file ảnh vector SVG từ `/api/captcha`; đếm số glyph (mỗi ký tự = 1 path có `fill` đậm) để biết captcha mấy ký tự.
+   - Bóc tách DOM loại bỏ toàn bộ đường cong/đường thẳng gây nhiễu (`fill="none"` / `stroke`).
+   - Rasterize thành **nhiều biến thể PNG** (đã lọc nhiễu / ảnh gốc × 2 độ phóng đại × thang xám / nhị phân) và chạy **2 model `ddddocr` (default + beta)** trên từng biến thể.
+   - Bầu chọn theo trọng số: gom ứng viên không phân biệt HOA/thường (tránh phá phiếu), ứng viên phải đúng số ký tự = số glyph, chốt từng vị trí HOA/thường bằng bầu chọn.
+   - Xác thực tại `/api/security-taxpayer/authenticate` và mã hóa lưu token mới vào CSDL `AppSetting`. Gặp lỗi **mật khẩu / khóa tài khoản** (không phải lỗi Captcha) thì dừng ngay, không retry.
+   - Các endpoint `/sco-query/` cũng tự giải Captcha theo cùng thuật toán; request bị `429` sẽ lùi nhịp rồi thử lại để không phí Captcha vừa giải.
+   - Tải XML/HTML dùng chung 1 lần tải ZIP; cổng báo dứt điểm **"Không tồn tại hồ sơ gốc của hóa đơn."** (hóa đơn máy tính tiền/`K…`) thì bỏ qua ngay — cổng không lưu bản gốc, không phí retry.
 3. **Thu thập & Bóc tách Hóa đơn**:
    - **Hóa đơn mua vào có mã CQT**: `/api/query/invoices/purchase`
    - **Hóa đơn mua vào không mã / Máy tính tiền**: `/api/sco-query/invoices/purchase`

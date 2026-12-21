@@ -226,6 +226,16 @@ def daily_range(today: date | None = None) -> tuple[str, str]:
     return first.isoformat(), today.isoformat()
 
 
+def _try_auto_tax_login(db) -> str:
+    """Chu dong vuot Captcha dang nhap lai cong thue. Tra ve token moi, "" neu that bai."""
+    try:
+        from .tax_auto_sync import get_or_refresh_tax_token
+
+        return get_or_refresh_tax_token(db)
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def run_tax_sync(db, tu: str | None = None, den: str | None = None, existing_run: JobRun | None = None) -> JobRun:
     default_tu, default_den = daily_range()
     tu, den = tu or default_tu, den or default_den
@@ -242,17 +252,23 @@ def run_tax_sync(db, tu: str | None = None, den: str | None = None, existing_run
         token_row = db.get(AppSetting, "tax_token_enc")
         token = crypto.decrypt(token_row.value) if token_row else ""
         if not tax.check_token(token):
-            notice = ""
-            try:
-                from .config import get_settings
-                challenge = request_tax_captcha(db, get_settings(), run.id)
-                if challenge.get("sent"):
-                    notice = " Đã gửi CAPTCHA qua Telegram cho quản trị viên."
-                elif challenge.get("reason") == "telegram_unavailable":
-                    notice = " Chưa gửi được CAPTCHA qua Telegram; hãy kiểm tra liên kết quản trị viên."
-            except Exception as exc:  # noqa: BLE001
-                notice = f" Không tạo được CAPTCHA tự động: {type(exc).__name__}."
-            raise PermissionError("Phiên cổng thuế hết hạn; cần nhập CAPTCHA để gia hạn." + notice)
+            # Chu dong vuot Captcha: tu dong giai Captcha + dang nhap lai truoc khi
+            # nho nguoi. Chi khi tu dong that bai moi gui CAPTCHA qua Telegram.
+            renewed = _try_auto_tax_login(db)
+            if renewed:
+                token = renewed
+            else:
+                notice = ""
+                try:
+                    from .config import get_settings
+                    challenge = request_tax_captcha(db, get_settings(), run.id)
+                    if challenge.get("sent"):
+                        notice = " Đã gửi CAPTCHA qua Telegram cho quản trị viên."
+                    elif challenge.get("reason") == "telegram_unavailable":
+                        notice = " Chưa gửi được CAPTCHA qua Telegram; hãy kiểm tra liên kết quản trị viên."
+                except Exception as exc:  # noqa: BLE001
+                    notice = f" Không tạo được CAPTCHA tự động: {type(exc).__name__}."
+                raise PermissionError("Phiên cổng thuế hết hạn; cần nhập CAPTCHA để gia hạn." + notice)
         invoices = tax.fetch_invoices(token, tu, den)
         result = tax.reconcile(db, invoices, tu, den)
         result["import"] = tax.import_missing_purchases(db, token, result["missing_mua"])
