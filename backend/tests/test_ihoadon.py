@@ -1,6 +1,10 @@
 from types import SimpleNamespace
 
-from app import ihoadon
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from app import ihoadon, ihoadon_sync
+from app.db import Base, IhoadonInvoice
 
 
 def _settings():
@@ -178,3 +182,40 @@ def test_update_draft_populates_vat_and_rejects_issued():
         assert "GHI_TAM" in str(exc)
     else:
         raise AssertionError("Expected IhoadonError when updating DA_XUAT invoice")
+
+
+def test_upsert_metadata_matches_external_id_case_insensitively():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine)
+    with SessionLocal() as db:
+        payload_upper = {
+            "id": "86EB9FBE-DC34-4A53-93DB-F05C6B8B1FCD",
+            "invoice_number": "62",
+            "invoice_series": "C26TPK",
+            "invoice_date": "2026-12-02",
+            "buyer_tax_code": "5500649200",
+            "buyer_name": "CÔNG TY CỔ PHẦN KỸ THUẬT TỰ ĐỘNG HOÁ IOT",
+            "total_payment": 34905600,
+            "status": "DA_XUAT",
+            "adjustment_type": "1",
+            "updated_at": "2026-12-02 15:19:35.760",
+        }
+        row1, created1 = ihoadon_sync._upsert_metadata(db, payload_upper, {})
+        db.commit()
+        assert created1 is True
+        assert row1.external_id == "86EB9FBE-DC34-4A53-93DB-F05C6B8B1FCD"
+
+        payload_lower = {
+            **payload_upper,
+            "id": "86eb9fbe-dc34-4a53-93db-f05c6b8b1fcd",
+            "updated_at": "2026-12-02T08:19:35.760000Z",
+        }
+        row2, created2 = ihoadon_sync._upsert_metadata(db, payload_lower, {})
+        db.commit()
+        assert created2 is False
+        assert row2.id == row1.id
+        assert row2.external_id == "86eb9fbe-dc34-4a53-93db-f05c6b8b1fcd"
+
+        rows = db.scalars(select(IhoadonInvoice)).all()
+        assert len(rows) == 1

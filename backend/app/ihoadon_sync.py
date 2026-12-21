@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import storage
@@ -80,15 +80,27 @@ def _customer_matches(db: Session) -> dict[str, list[int]]:
     return out
 
 
+def _find_existing_invoice(db: Session, external_id: str) -> IhoadonInvoice | None:
+    if not external_id:
+        return None
+    return db.scalar(
+        select(IhoadonInvoice).where(
+            func.lower(IhoadonInvoice.external_id) == external_id.lower()
+        )
+    )
+
+
 def _upsert_metadata(db: Session, source: dict, matches: dict[str, list[int]]) -> tuple[IhoadonInvoice, bool]:
     external_id = str(source.get("id") or "")
     if not external_id:
         raise IhoadonError("Hóa đơn thiếu ID iHOADON")
-    row = db.scalar(select(IhoadonInvoice).where(IhoadonInvoice.external_id == external_id))
+    row = _find_existing_invoice(db, external_id)
     created = row is None
     if row is None:
         row = IhoadonInvoice(external_id=external_id)
         db.add(row)
+    elif row.external_id != external_id:
+        row.external_id = external_id
 
     tax_code = str(source.get("buyer_tax_code") or "").strip()
     tax_norm = normalize_tax_code(tax_code)
@@ -132,9 +144,7 @@ def run_sync(db: Session, settings, from_date: str = "") -> JobRun:
                             stats["skipped_before"] += 1
                             continue
                         external_id = str(source.get("id") or "")
-                        existing = db.scalar(
-                            select(IhoadonInvoice).where(IhoadonInvoice.external_id == external_id)
-                        ) if external_id else None
+                        existing = _find_existing_invoice(db, external_id)
                         old_updated = existing.source_updated_at if existing else ""
                         row, created = _upsert_metadata(db, source, matches)
                         changed = created or (old_updated != row.source_updated_at)
