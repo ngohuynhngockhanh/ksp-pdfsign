@@ -1,3 +1,4 @@
+import base64
 from types import SimpleNamespace
 
 from sqlalchemy import create_engine, select
@@ -42,6 +43,17 @@ class FakeHTTP:
             return FakeResponse({"access_token": "token", "account": {"name": "INUT"}})
         if url.endswith("/api/new/invoices"):
             return FakeResponse({"invoice": {"id": "draft-1", "status": "GHI_TAM"}})
+        if url.endswith("/api/invoice-reports"):
+            return FakeResponse({"invoice_report": {"id": "rep-1", "status": "HOAT_DONG"}})
+        if url.endswith("/api/invoices/export-report-false-invoice"):
+            return FakeResponse({
+                "invoice": {
+                    "file_name": "Bien_ban_DIEU_CHINH_46.pdf",
+                    "file_content": base64.b64encode(b"%PDF-1.4\n%fake\n").decode("ascii"),
+                }
+            })
+        if url.endswith("/api/invoice-reports/send-email"):
+            return FakeResponse({})
         raise AssertionError(url)
 
     def put(self, url, json=None, headers=None):
@@ -66,6 +78,31 @@ class FakeHTTP:
                 "invoice_series": "C26TPK",
                 "adjustment_type": "1",
             }})
+        if url.endswith("/api/invoices/orig-46"):
+            return FakeResponse({
+                "invoice": {
+                    "id": "orig-46",
+                    "status": "DA_XUAT",
+                    "template_id": "tpl-1",
+                    "template_code": "1",
+                    "invoice_series": "C26TPK",
+                    "invoice_number": "46",
+                    "invoice_date": "2026-10-05 10:20:08",
+                    "customer_name": "CÔNG TY TNHH 99 BILLIARDS",
+                    "buyer_name": "ĐỊA ĐIỂM KINH DOANH 08",
+                    "buyer_tax_code": "0111188974",
+                    "buyer_address": "Hà Nội",
+                    "buyer_email": "99billiards.ads@gmail.com",
+                    "payment_method_name": "CK",
+                    "currency_code": "VND",
+                    "customer_object_code": "DOANH_NGHIEP",
+                }
+            })
+        if url.endswith("/api/invoice-reports"):
+            return FakeResponse({
+                "meta": {"total": 1},
+                "invoice_reports": [{"id": "rep-old", "doc_relate_symbol": "01/2026/BB-ĐCHĐ"}],
+            })
         if url.endswith("/api/invoices"):
             status = params.get("filter_groups[0][filters][0][value]", "")
             totals = {"": 238, "GHI_TAM": 3, "DA_XUAT": 22, "GIU_SO": 0}
@@ -219,3 +256,93 @@ def test_upsert_metadata_matches_external_id_case_insensitively():
 
         rows = db.scalars(select(IhoadonInvoice)).all()
         assert len(rows) == 1
+
+
+def test_populate_vat_summary_supports_giam_adjustment():
+    kct = ihoadon.populate_vat_summary({
+        "adjustment_type": "5",
+        "adjustment_form": "TANG_GIAM",
+        "invoice_products": [{
+            "product_name": "License phần mềm",
+            "quantity": 5,
+            "price": 1000000,
+            "amount": 5000000,
+            "vat": "-1",
+            "adjustment_form": "GIAM",
+        }],
+    })
+    assert kct["amount"] == -5000000
+    assert kct["total_amount_product_vatx"] == -5000000
+    assert kct["amount_after_vatx"] == -5000000
+    assert kct["total_payment"] == -5000000
+    assert kct["invoice_products"][0]["amount"] == 5000000
+
+    vat8 = ihoadon.populate_vat_summary({
+        "adjustment_type": "5",
+        "invoice_products": [{
+            "product_name": "Hàng A",
+            "quantity": 1,
+            "price": 1000000,
+            "vat": "8",
+            "adjustment_form": "GIAM",
+        }],
+    })
+    assert vat8["amount"] == -1000000
+    assert vat8["total_amount_vat"] == -80000
+    assert vat8["amount_vat8"] == -80000
+    assert vat8["total_payment"] == -1080000
+
+
+def test_adjustment_draft_and_report_helpers():
+    client = ihoadon.Client(_settings())
+    client._http.close()
+    fake = FakeHTTP()
+    client._http = fake
+
+    assert client.next_report_symbol(2026) == "02/2026/BB-ĐCHĐ"
+
+    draft = client.create_adjustment_draft(
+        "orig-46",
+        products=[{
+            "product_name": "License iNut",
+            "unit_code": "goi",
+            "unit_name": "Gói",
+            "quantity": 5,
+            "price": 1000000,
+            "amount": 5000000,
+            "vat": "-1",
+            "adjustment_form": "GIAM",
+        }],
+        destroy_reason="Dừng dịch vụ cơ sở 08",
+        doc_relate_symbol="02/2026/BB-ĐCHĐ",
+        doc_relate_date="2026-12-22",
+    )
+    assert draft["status"] == "GHI_TAM"
+    assert draft["total_payment"] == -5000000
+    sent_inv = fake.posted[-1][1]["invoice"]
+    assert sent_inv["origin_id"] == "orig-46"
+    assert sent_inv["adjustment_type"] == "5"
+    assert sent_inv["adjustment_form"] == "TANG_GIAM"
+    assert sent_inv["adjustment_object"] == "HH_DV"
+    assert sent_inv["note_view_on_invoice"] == (
+        "Hóa đơn này điều chỉnh cho hóa đơn số 46, mẫu số 1, ký hiệu C26TPK ngày 05/10/2026"
+    )
+
+    origin = client.invoice_detail("orig-46")
+    rep_payload = client.build_adjustment_report_payload(
+        origin,
+        doc_relate_symbol="02/2026/BB-ĐCHĐ",
+        doc_relate_date="2026-12-22",
+        adjustment_reason="Dừng dịch vụ cơ sở 08",
+        adjustment_content_before="5 gói = 5.000.000 đ",
+        adjustment_content_after="-5 gói = -5.000.000 đ",
+    )
+    fname, pdf_bytes = client.preview_invoice_report_pdf(rep_payload)
+    assert fname == "Bien_ban_DIEU_CHINH_46.pdf"
+    assert pdf_bytes.startswith(b"%PDF")
+
+    created_rep = client.create_invoice_report(rep_payload)
+    assert created_rep["id"] == "rep-1"
+    mail_res = client.send_invoice_report_email("rep-1", ["a@test.vn", "b@test.vn"])
+    assert mail_res["status"] == "success"
+    assert fake.posted[-1][1] == {"invoice_report": {"id": "rep-1", "email": "a@test.vn;b@test.vn"}}
