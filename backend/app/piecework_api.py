@@ -1172,7 +1172,8 @@ def render_piecework_pdf(c: PieceworkContract) -> bytes:
         or ("10122026-10" in code_up)
         or ("05122026-10" in code_up)
     )
-    not_custom = (not is_dossier) and (not is_kaly_nguyenhue)
+    is_hoang_sa = (c.contract_type != "mua_ban_ca_nhan") and ("HOANGSA" in code_up or "HOANG_SA" in code_up)
+    not_custom = (not is_dossier) and (not is_kaly_nguyenhue) and (not is_hoang_sa)
 
     ctx = {
         "contract_code": c.contract_code,
@@ -1218,6 +1219,7 @@ def render_piecework_pdf(c: PieceworkContract) -> bytes:
         "is_nebi": not_custom and ("NEBI" in code_up or "PYMID" in code_up or c.id == 7),
         "is_kaly": not_custom and ("KALY" in code_up),
         "is_kaly_nguyenhue": is_kaly_nguyenhue,
+        "is_hoang_sa": is_hoang_sa,
         "is_dossier": is_dossier,
         "payment_method": "cash" if is_cash else "bank_transfer",
         "is_cash": is_cash,
@@ -1236,14 +1238,19 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
         or ("10122026-10" in code_up)
         or ("05122026-10" in code_up)
     )
+    is_hoang_sa = (c.contract_type != "mua_ban_ca_nhan") and ("HOANGSA" in code_up or "HOANG_SA" in code_up)
     is_fuji = "FUJI" in code_up or c.id == 2
     is_mkt = "MKT" in code_up or c.id == 3
     is_rk = "RK3528" in code_up or "RK3518" in code_up or c.id == 4
     is_pickleball = (not is_kaly_nguyenhue) and ("PICKLE" in code_up or c.id == 5)
     is_viethung = "VIETHUNG" in code_up or "VHP" in code_up or c.id == 6
-    is_nebi = "NEBI" in code_up or "PYMID" in code_up or c.id == 7
+    is_nebi = (not is_hoang_sa) and ("NEBI" in code_up or "PYMID" in code_up or c.id == 7)
     is_kaly = (not is_kaly_nguyenhue) and ("KALY" in code_up)
-    if is_kaly_nguyenhue:
+    if is_hoang_sa:
+        # HĐ Khoán hiệu chuẩn 06 cảm biến Oxy RS485 (CWT-O2-V) & chuẩn bị hàng bộ iNut Nebi (HĐĐT 66/C26TPK & BBBG 66/2026/BBBG-INUT ngày 23/12/2026 — CÔNG TY TNHH PYMID / Nhà anh Hoàng Sa)
+        app2_dt = datetime(2026, 12, 23, 18, 45, 12)
+        app3_dt = datetime(2026, 12, 23, 22, 55, 18)
+    elif is_kaly_nguyenhue:
         # HĐ Khoán Maintain T12 Kaly Pickleball (inut_204_157) & Remote Setup Sân Pickleball Nguyễn Huệ — Bà Lê Thị Bích Lệ (inut_204_165, HĐĐT 64/C26TPK ngày 19/12/2026), ký 10/12/2026, nghiệm thu KSPCam 23/12/2026, thanh toán UNC Techcombank FT26357362158164 lúc 12:48:53 ngày 23/12/2026
         app2_dt = datetime(2026, 12, 23, 11, 36, 27)
         app3_dt = datetime(2026, 12, 23, 12, 56, 37)
@@ -1335,7 +1342,8 @@ def render_appendix2_pdf(c: PieceworkContract) -> bytes:
         or ("10122026-10" in code_up_app2)
         or ("05122026-10" in code_up_app2)
     )
-    not_custom_app2 = (not is_dossier_app2) and (not is_kaly_nguyenhue_app2)
+    is_hoang_sa_app2 = (c.contract_type != "mua_ban_ca_nhan") and ("HOANGSA" in code_up_app2 or "HOANG_SA" in code_up_app2)
+    not_custom_app2 = (not is_dossier_app2) and (not is_kaly_nguyenhue_app2) and (not is_hoang_sa_app2)
     ctx = {
         "contract_code": c.contract_code,
         "contract_date_display": contract_date_display,
@@ -1361,6 +1369,7 @@ def render_appendix2_pdf(c: PieceworkContract) -> bytes:
         "is_viethung": not_custom_app2 and ("VIETHUNG" in code_up_app2 or "VHP" in code_up_app2 or c.id == 6),
         "is_kaly": not_custom_app2 and ("KALY" in code_up_app2),
         "is_kaly_nguyenhue": is_kaly_nguyenhue_app2,
+        "is_hoang_sa": is_hoang_sa_app2,
         "is_dossier": is_dossier_app2,
         "payment_method": "cash" if (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash" else "bank_transfer",
         "is_cash": (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash",
