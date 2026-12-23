@@ -189,6 +189,7 @@ from .ci_preview_api import router as ci_preview_router, start_ci_preview_sweepe
 from .brother_print_api import router as brother_print_router  # noqa: E402
 from .scanner_api import router as scanner_router  # noqa: E402
 from .vneid_otp_api import router as vneid_otp_router  # noqa: E402
+from .hkd_contract_api import router as hkd_router  # noqa: E402
 
 app = FastAPI(title="ksp-pdfsign", version="2.0.0")
 app.include_router(inv_router)
@@ -210,6 +211,7 @@ app.include_router(brother_print_router)
 app.include_router(partner_debt_router)
 app.include_router(scanner_router)
 app.include_router(vneid_otp_router)
+app.include_router(hkd_router)
 
 
 
@@ -299,10 +301,15 @@ async def security_middleware(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     p_path = request.url.path
+    response.headers["Permissions-Policy"] = (
+        "camera=(self), microphone=(), geolocation=()"
+        if p_path.startswith("/hkd/")
+        else "camera=(), microphone=(), geolocation=()"
+    )
     is_portal = (
         p_path.startswith("/khoan/")
+        or p_path.startswith("/hkd/")
         or p_path.startswith("/s/")
         or p_path.startswith("/md/")
         or p_path.startswith("/api/share/")

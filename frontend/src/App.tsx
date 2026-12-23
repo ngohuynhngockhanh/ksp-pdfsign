@@ -83,6 +83,7 @@ const PieceworkContracts = lazyPage(
   () => import("./pages/PieceworkContracts"),
   "PieceworkContracts",
 );
+const HkdContracts = lazyPage(() => import("./pages/HkdContracts"), "HkdContracts");
 const DocTracking = lazyPage(() => import("./pages/DocTracking"), "DocTracking");
 const GovRadar = lazyPage(() => import("./pages/GovRadar"), "GovRadar");
 const WebAdsLeads = lazyPage(() => import("./pages/WebAdsLeads"), "WebAdsLeads");
@@ -110,6 +111,7 @@ type Tab =
   | "contract"
   | "tonkho"
   | "khoan"
+  | "hkd"
   | "nhaphang"
   | "tokhai"
   | "banra"
@@ -150,6 +152,7 @@ const ROUTES: Record<Tab, string> = {
   quote: "/bao-gia",
   contract: "/soan-hop-dong",
   khoan: "/hop-dong-khoan",
+  hkd: "/hop-dong-hkd",
   tonkho: "/ton-kho",
   nhaphang: "/nhap-hang",
   tokhai: "/to-khai-nk",
@@ -287,6 +290,7 @@ const TAB_ICONS: Record<Tab, IconName> = {
   bbbg: "file-check",
   contract: "file-text",
   khoan: "briefcase",
+  hkd: "file-signature",
   audit: "activity",
 };
 
@@ -298,6 +302,7 @@ const ROUTE_KEYWORDS: Partial<Record<Tab, string[]>> = {
   quote: ["bao gia", "quote"],
   contract: ["soan hop dong", "contract"],
   khoan: ["hop dong giao khoan", "giao khoan", "ctv", "cong tac vien", "piecework"],
+  hkd: ["hop dong ho kinh doanh", "hkd", "lio", "ky tay", "ekyc", "rd", "ma nguon"],
   tonkho: ["ton kho", "inventory", "kho"],
   nhaphang: ["hoa don mua", "nhap hang", "purchase"],
   tokhai: ["/to-khai-hai-quan", "to khai hai quan", "hai quan", "nhap khau", "customs"],
@@ -465,7 +470,7 @@ function AppShell() {
         const allowed = isAdmin
           ? ([
               "home", "sign", "scanner", "bbbg", "quote", "contract", "tonkho", "nhaphang", "thuesync", "thuebct", "tokhai", "banra", "hoadonnhap", "xuatkho", "sanxuat", "congthuc",
-              "documents", "drive", "customers", "nas", "audit", "settings", "payroll", "khoan", "verify", "training", "messenger", "telegram",
+              "documents", "drive", "customers", "nas", "audit", "settings", "payroll", "khoan", "hkd", "verify", "training", "messenger", "telegram",
               "pymidcoop", "shippingspx", "bidding", "standards", "taxdefense", "congno", "trademarks", "doctracking", "govradar", "webads",
             ] as Tab[])
           : isPymidStaff
@@ -614,6 +619,7 @@ function AppShell() {
           ["customers", "Khách hàng"],
           ["nas", "NAS"],
           ["khoan", "HĐ Khoán & CTV"],
+          ["hkd", "HĐ Hộ Kinh Doanh"],
           ["audit", "Nhật ký"],
           ["settings", "Cài đặt"],
         ],
@@ -702,6 +708,15 @@ function AppShell() {
           meta: ROUTES.khoan,
           keywords: ["hop dong khoan", "giao khoan", "ctv", "khoan"],
           onSelect: () => openRoute("khoan"),
+        },
+        {
+          id: "action-hkd-contract",
+          label: "Hợp đồng Hộ Kinh Doanh (Ký tay eKYC)",
+          group: "Thao tác nhanh",
+          icon: "file-signature",
+          meta: ROUTES.hkd,
+          keywords: ["hop dong hkd", "ho kinh doanh", "lio", "ekyc", "ky tay"],
+          onSelect: () => openRoute("hkd"),
         },
         {
           id: "action-tax-sync",
@@ -1137,6 +1152,7 @@ function AppShell() {
               <Verify docPk={verifyDocPk} onConsumed={() => setVerifyDocPk(null)} />
             )}
             {tab === "khoan" && isAdmin && <PieceworkContracts />}
+            {tab === "hkd" && isAdmin && <HkdContracts />}
             {tab === "doctracking" && isAdmin && <DocTracking />}
             {tab === "govradar" && isAdmin && <GovRadar />}
             {tab === "webads" && isAdmin && (

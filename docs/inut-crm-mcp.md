@@ -44,3 +44,9 @@ systemctl --user status inut-crm-mcp.service --no-pager
 ```
 
 Không expose qua MCP các webhook inbound, public share page, raw SQL, shell hoặc endpoint tùy ý.
+
+## Hợp đồng Hộ Kinh Doanh (eKYC Ký tay)
+
+- `hkd_contracts_read` (read): Tra cứu danh bạ Hộ Kinh Doanh (`filters.resource="partners"`), danh sách hợp đồng (`contracts`), chi tiết (`detail` + `id`), hoặc thẩm định chữ ký số (`verify` + `id`).
+- `hkd_contracts` (high_risk `prepare_execute`): Tạo/cập nhật HKD (`create_partner`, `update_partner`), tạo/cập nhật hợp đồng (`create_contract`, `update_contract`), tái sử dụng chữ ký eKYC (`reuse_ekyc`), mở khóa ký lại (`unlock_owner`), ký số WIN-CA chọn ngày (`sign_inut`), và đồng bộ Drive Kế toán (`sync_drive`).
+- Cổng ký tay di động công khai `/hkd/{token}` (không mở qua MCP) dành riêng cho Chủ Hộ Kinh Doanh ký tay + chụp ảnh chân dung eKYC trực tuyến.

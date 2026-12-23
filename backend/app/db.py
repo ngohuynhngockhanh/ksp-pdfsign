@@ -619,6 +619,151 @@ class PieceworkContract(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
+
+class HkdPartner(Base):
+    """Danh bạ Hộ Kinh Doanh đối tác (MST, GCN ĐKHKD, ngành nghề, Chủ hộ, kho chữ ký eKYC)."""
+    __tablename__ = "hkd_partners"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    tax_code: Mapped[str] = mapped_column(String(30), index=True)
+    reg_number: Mapped[str] = mapped_column(String(60), default="")
+    reg_date: Mapped[str] = mapped_column(String(20), default="")
+    address: Mapped[str] = mapped_column(String(500), default="")
+
+    owner_name: Mapped[str] = mapped_column(String(150), index=True)
+    owner_id_card: Mapped[str] = mapped_column(String(30), default="")
+    owner_id_card_date: Mapped[str] = mapped_column(String(20), default="")
+    owner_id_card_place: Mapped[str] = mapped_column(String(150), default="Cục Cảnh sát QLHC về TTXH")
+    owner_phone: Mapped[str] = mapped_column(String(30), default="")
+    owner_email: Mapped[str] = mapped_column(String(150), default="")
+
+    bank_account: Mapped[str] = mapped_column(String(50), default="")
+    bank_name: Mapped[str] = mapped_column(String(150), default="")
+    bank_account_holder: Mapped[str] = mapped_column(String(255), default="")
+
+    # Danh sách ngành nghề ĐKHKD (JSON: [{"code","name","detail","is_primary"}])
+    business_lines_json: Mapped[str] = mapped_column(Text, default="[]")
+
+    # Hồ sơ pháp lý & kho eKYC tái sử dụng
+    dkkd_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    dkkd_extra_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    id_card_front_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    id_card_back_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    cached_signature_data: Mapped[str] = mapped_column(Text, default="")
+    cached_face_photo_data: Mapped[str] = mapped_column(Text, default="")
+    cached_face_doc_id: Mapped[str] = mapped_column(String(64), default="")
+
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class HkdContract(Base):
+    """Hợp đồng Hộ Kinh Doanh ký tay eKYC (hỗ trợ 2 giai đoạn, Hướng B R&D, chuyển giao 100% IP)."""
+    __tablename__ = "hkd_contracts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    partner_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None, index=True)
+    contract_code: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    decision_code: Mapped[str] = mapped_column(String(80), default="")
+    contract_category: Mapped[str] = mapped_column(String(40), default="rd_software", index=True)
+    accounting_mode: Mapped[str] = mapped_column(String(30), default="rd_expense")  # rd_expense (Hướng B) | intangible_asset (Hướng A)
+
+    title: Mapped[str] = mapped_column(String(300), default="")
+    project_name: Mapped[str] = mapped_column(String(300), default="")
+    location: Mapped[str] = mapped_column(String(255), default="Đắk Lắk")
+
+    # Bộ ngày linh hoạt (hỗ trợ lùi ngày thỏa thuận trước)
+    decision_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD (QĐ R&D / Báo giá)
+    contract_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD (Ngày ký HĐ)
+    expected_acceptance_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD
+    acceptance_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD (Ngày ký BBNT & Thanh lý)
+
+    # Snapshot thông tin Bên B (Hộ kinh doanh)
+    hkd_name: Mapped[str] = mapped_column(String(255), default="")
+    hkd_tax_code: Mapped[str] = mapped_column(String(30), default="", index=True)
+    hkd_reg_number: Mapped[str] = mapped_column(String(60), default="")
+    hkd_address: Mapped[str] = mapped_column(String(500), default="")
+    owner_name: Mapped[str] = mapped_column(String(150), default="")
+    owner_id_card: Mapped[str] = mapped_column(String(30), default="")
+    owner_id_card_date: Mapped[str] = mapped_column(String(20), default="")
+    owner_id_card_place: Mapped[str] = mapped_column(String(150), default="Cục Cảnh sát QLHC về TTXH")
+    owner_phone: Mapped[str] = mapped_column(String(30), default="")
+    owner_email: Mapped[str] = mapped_column(String(150), default="")
+    bank_account: Mapped[str] = mapped_column(String(50), default="")
+    bank_name: Mapped[str] = mapped_column(String(150), default="")
+    bank_account_holder: Mapped[str] = mapped_column(String(255), default="")
+    business_lines_json: Mapped[str] = mapped_column(Text, default="[]")
+
+    # Giá trị, rủi ro & sở hữu trí tuệ
+    total_amount: Mapped[float] = mapped_column(default=0.0)
+    deposit_amount: Mapped[float] = mapped_column(default=0.0)
+    warranty_months: Mapped[int] = mapped_column(Integer, default=6)
+    pay_on_acceptance_only: Mapped[bool] = mapped_column(default=True)  # 0% cọc, không đạt KPI = 0 đồng
+    full_ip_transfer: Mapped[bool] = mapped_column(default=True)  # INUT JSC nắm 100% quyền sở hữu
+    include_rd_decision: Mapped[bool] = mapped_column(default=True)  # Kèm Quyết định phê duyệt R&D (Hướng B)
+
+    # Chi tiết 05 gói WBS / KPI / Mã ngành (JSON list)
+    items_json: Mapped[str] = mapped_column(Text, default="[]")
+    custom_terms: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+
+    # Đợt 1: Ký Hợp đồng Online eKYC (Chủ HKD) + Ký số WIN-CA (INUT)
+    is_signed_by_owner: Mapped[bool] = mapped_column(default=False)
+    owner_signature_data: Mapped[str] = mapped_column(Text, default="")
+    owner_signed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # Có thể chỉnh/lùi theo ngày HĐ
+    owner_signed_actual_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # Audit thời điểm bấm ký thực
+    owner_signed_ip: Mapped[str] = mapped_column(String(64), default="")
+    owner_face_photo_data: Mapped[str] = mapped_column(Text, default="")
+    owner_face_doc_id: Mapped[str] = mapped_column(String(64), default="")
+
+    is_signed_by_inut: Mapped[bool] = mapped_column(default=False)
+    inut_signed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    contract_pdf_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    decision_pdf_doc_id: Mapped[str] = mapped_column(String(64), default="")
+
+    # Đợt 2: Nghiệm thu, Bàn giao Source Code & Thanh lý
+    acceptance_enabled: Mapped[bool] = mapped_column(default=False)
+    deliverable_package_name: Mapped[str] = mapped_column(String(255), default="")
+    deliverable_sha256: Mapped[str] = mapped_column(String(128), default="")
+    test_summary: Mapped[str] = mapped_column(String(500), default="")
+    acceptance_notes: Mapped[str] = mapped_column(Text, default="")
+    result_photos_json: Mapped[str] = mapped_column(Text, default="[]")  # [{"doc_id","caption"}]
+
+    is_acceptance_signed_by_owner: Mapped[bool] = mapped_column(default=False)
+    acceptance_owner_signed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    acceptance_owner_signature_data: Mapped[str] = mapped_column(Text, default="")
+    acceptance_owner_face_photo_data: Mapped[str] = mapped_column(Text, default="")
+
+    is_acceptance_signed_by_inut: Mapped[bool] = mapped_column(default=False)
+    acceptance_inut_signed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    acceptance_pdf_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    liquidation_pdf_doc_id: Mapped[str] = mapped_column(String(64), default="")
+
+    # Chứng từ pháp lý & kế toán kèm theo
+    dkkd_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    dkkd_extra_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    id_card_front_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    id_card_back_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    bank_proof_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    invoice_doc_id: Mapped[str] = mapped_column(String(64), default="")
+    invoice_number: Mapped[str] = mapped_column(String(60), default="")
+    invoice_date: Mapped[str] = mapped_column(String(20), default="")
+
+    # Token cổng ký online eKYC (/hkd/{token}) & trạng thái
+    portal_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    status: Mapped[str] = mapped_column(String(30), default="waiting_owner_sign", index=True)
+
+    # Đồng bộ Google Drive Kế toán
+    drive_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    drive_folder: Mapped[str] = mapped_column(String(255), default="")
+    drive_link: Mapped[str] = mapped_column(String(500), default="")
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
 class AuditLog(Base):
     """Nhat ky thao tac de truy vet."""
 

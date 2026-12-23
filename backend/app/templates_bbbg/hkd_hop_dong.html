@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hợp đồng Hộ Kinh Doanh — {{ contract_code }}</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 12mm 14mm 13mm 15mm;
+    @bottom-left {
+      content: "Hợp đồng số {{ contract_code }} (INUT JSC ↔ {{ hkd_name }})";
+      font-family: "DejaVu Serif", "Times New Roman", serif;
+      font-size: 7.8pt;
+      font-style: italic;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Trang " counter(page) " / " counter(pages);
+      font-family: "DejaVu Serif", "Times New Roman", serif;
+      font-size: 8.2pt;
+      font-weight: bold;
+      color: #1e293b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "DejaVu Serif", "Times New Roman", serif;
+    font-size: 9.2pt;
+    line-height: 1.35;
+    color: #0f172a;
+    margin: 0;
+  }
+  table.hdr { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+  table.hdr td { vertical-align: top; text-align: center; padding: 0; }
+  .org { font-size: 9pt; font-weight: bold; text-transform: uppercase; color: #0f3d68; line-height: 1.2; }
+  .docno { font-size: 8.8pt; margin-top: 3px; color: #334155; }
+  .nat { font-size: 9.6pt; font-weight: bold; text-transform: uppercase; }
+  .motto { font-size: 9.3pt; font-weight: bold; margin-top: 1px; }
+  .motto span { display: inline-block; border-bottom: 1px solid #0f172a; padding-bottom: 1.5px; }
+  .dated { font-size: 8.8pt; font-style: italic; margin-top: 3px; color: #334155; }
+
+  h1.title {
+    text-align: center; font-size: 11.6pt; font-weight: bold; text-transform: uppercase;
+    color: #0f3d68; margin: 6px 0 2px 0; line-height: 1.25;
+  }
+  .subtitle {
+    text-align: center; font-size: 8.8pt; font-style: italic; color: #334155; margin-bottom: 6px;
+  }
+  .basis { font-size: 8.6pt; font-style: italic; text-align: justify; margin-bottom: 6px; color: #1e293b; }
+  .basis p { margin: 1.5px 0; }
+
+  .party-box {
+    border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 5px;
+    padding: 6px 8px; margin-bottom: 7px;
+  }
+  table.party-tbl { width: 100%; border-collapse: collapse; font-size: 8.6pt; }
+  table.party-tbl td { vertical-align: top; padding: 1px 0; }
+  .party-head { font-weight: bold; font-size: 8.9pt; color: #0f3d68; text-transform: uppercase; margin-bottom: 3px; }
+
+  .sec {
+    font-size: 9.4pt; font-weight: bold; text-transform: uppercase; color: #0f3d68;
+    border-bottom: 1.2px solid #94a3b8; padding-bottom: 2px; margin: 8px 0 4px 0;
+    page-break-after: avoid;
+  }
+  p { margin: 3px 0; text-align: justify; }
+  ul.tight { margin: 2px 0 4px 0; padding-left: 16px; }
+  ul.tight li { margin-bottom: 2px; text-align: justify; }
+
+  table.tbl { width: 100%; border-collapse: collapse; margin: 5px 0 6px 0; font-size: 8.3pt; }
+  table.tbl tr { page-break-inside: avoid; }
+  table.tbl th, table.tbl td { border: 1px solid #94a3b8; padding: 3.5px 5px; vertical-align: top; }
+  table.tbl th { background: #eff6ff; color: #0f3d68; font-weight: bold; text-align: center; }
+  .c { text-align: center; }
+  .r { text-align: right; }
+
+  .highlight-box {
+    border-left: 3.5px solid #b91c1c; background: #fef2f2; border-top: 1px solid #fecaca;
+    border-right: 1px solid #fecaca; border-bottom: 1px solid #fecaca;
+    padding: 6px 9px; margin: 5px 0; font-size: 8.7pt; text-align: justify;
+    page-break-inside: avoid;
+  }
+  .ip-box {
+    border-left: 3.5px solid #0f3d68; background: #eff6ff; border-top: 1px solid #bfdbfe;
+    border-right: 1px solid #bfdbfe; border-bottom: 1px solid #bfdbfe;
+    padding: 6px 9px; margin: 5px 0; font-size: 8.7pt; text-align: justify;
+    page-break-inside: avoid;
+  }
+  .bank-box {
+    border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 5px;
+    padding: 6px 9px; margin: 5px 0; font-size: 8.7pt;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    page-break-inside: avoid;
+  }
+  .badge {
+    display: inline-block; background: #dbeafe; color: #1e40af; font-weight: bold;
+    padding: 0.5px 4px; border-radius: 3px; font-size: 7.8pt;
+  }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 8pt; background: #f1f5f9; padding: 0 3px; border-radius: 2px; }
+
+  .signs {
+    display: flex; justify-content: space-between; gap: 16px;
+    margin-top: 12px; page-break-inside: avoid;
+  }
+  .signs .col { width: 48%; text-align: center; }
+  .signs .role { font-weight: bold; font-size: 9.2pt; text-transform: uppercase; color: #0f172a; }
+  .signs .hint { font-size: 8.2pt; font-style: italic; color: #475569; margin-top: 1px; }
+  .signs .space { min-height: 82px; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 4px 0; }
+  .signs .name { font-weight: bold; font-size: 9.4pt; text-transform: uppercase; }
+  .signs .title-role { font-size: 8.5pt; color: #334155; }
+
+  .annex-title {
+    text-align: center; font-weight: bold; font-size: 11pt; text-transform: uppercase;
+    color: #0f3d68; border-bottom: 2px solid #0f3d68; padding-bottom: 4px; margin-bottom: 4px;
+  }
+  .annex-sub { text-align: center; font-size: 8.6pt; font-style: italic; color: #475569; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<table class="hdr">
+  <tr>
+    <td style="width:46%;">
+      <div class="org">CÔNG TY CP ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT<br>&ndash; {{ hkd_name }}</div>
+      <div class="docno">Số: <strong>{{ contract_code }}</strong></div>
+    </td>
+    <td style="width:54%;">
+      <div class="nat">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+      <div class="motto"><span>Độc lập – Tự do – Hạnh phúc</span></div>
+      <div class="dated">{{ location }}, ngày {{ contract_day }} tháng {{ contract_month }} năm {{ contract_year }}</div>
+    </td>
+  </tr>
+</table>
+
+<h1 class="title">{{ contract_heading }}</h1>
+<div class="subtitle">(V/v: {{ title }} &mdash; Dự án {{ project_name }})</div>
+
+<div class="basis">
+  <p>- Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015 và Luật Thương mại số 36/2005/QH11;</p>
+  <p>- Căn cứ Luật Sở hữu trí tuệ hợp nhất (Điều 20 về Quyền tài sản; Điều 39 về Chủ sở hữu quyền tác giả đối với tác phẩm sáng tạo theo hợp đồng) và Luật Khoa học, Công nghệ và Đổi mới sáng tạo năm 2025;</p>
+  <p>- Căn cứ Luật Giao dịch điện tử số 20/2023/QH15, Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 356/2025/NĐ-CP;</p>
+  {% if decision_code %}<p>- Căn cứ Quyết định phê duyệt Nhiệm vụ R&amp;D số <strong>{{ decision_code }}</strong> ngày {{ decision_date_vn }} của Giám đốc Công ty Cổ phần Đầu tư và Phát triển Công nghệ INUT;</p>{% endif %}
+  <p>- Căn cứ Giấy chứng nhận Đăng ký Hộ kinh doanh (Mã số thuế: <strong>{{ hkd_tax_code }}</strong>) của <strong>{{ hkd_name }}</strong> và nhu cầu, năng lực thực tế của hai Bên.</p>
+</div>
+
+<p>Hôm nay, ngày <strong>{{ contract_day }} tháng {{ contract_month }} năm {{ contract_year }}</strong>, tại tỉnh <strong>{{ location }}</strong>, chúng tôi gồm có:</p>
+
+<div class="party-box">
+  <table class="party-tbl">
+    <tr>
+      <td style="width:50%; padding-right:8px; border-right:1px solid #cbd5e1;">
+        <div class="party-head">BÊN A (BÊN ĐẶT HÀNG &amp; CHỦ SỞ HỮU):<br>CÔNG TY CP ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT</div>
+        - <strong>Mã số doanh nghiệp / MST:</strong> <strong>4401053694</strong> (GCN DN KH&amp;CN: <code>03/DNKHCN</code>)<br>
+        - <strong>Trụ sở:</strong> 161 Trường Chinh, phường Tuy Hòa, tỉnh Đắk Lắk<br>
+        - <strong>Đại diện:</strong> Ông <strong>NGÔ HUỲNH NGỌC KHÁNH</strong> &ndash; <strong>Giám đốc</strong><br>
+        - <strong>Điện thoại:</strong> 0972 768 491 &bull; <strong>Email:</strong> <code>khanhnhn@inut.vn</code><br>
+        - <strong>Tài khoản:</strong> <strong>79713</strong> tại <strong>Ngân hàng TMCP Kỹ Thương Việt Nam (Techcombank)</strong>
+      </td>
+      <td style="width:50%; padding-left:8px;">
+        <div class="party-head">BÊN B (BÊN THỰC HIỆN NGHIÊN CỨU &amp; BÀN GIAO):<br>{{ hkd_name }}</div>
+        - <strong>Mã số thuế / ĐKHKD:</strong> <strong>{{ hkd_tax_code }}</strong>{% if hkd_reg_number %} (Số ĐK: {{ hkd_reg_number }}){% endif %}<br>
+        - <strong>Địa chỉ:</strong> {{ hkd_address }}<br>
+        - <strong>Đại diện:</strong> Ông/Bà <strong>{{ owner_name }}</strong> &ndash; <strong>Chủ hộ kinh doanh</strong>{% if owner_id_card %} (CCCD: {{ owner_id_card }}){% endif %}<br>
+        - <strong>Điện thoại:</strong> {{ owner_phone or '—' }}{% if owner_email %} &bull; <strong>Email:</strong> <code>{{ owner_email }}</code>{% endif %}<br>
+        - <strong>Tài khoản:</strong> <strong>{{ bank_account }}</strong> tại <strong>{{ bank_name }}</strong> &ndash; Chủ TK: <strong>{{ bank_account_holder or hkd_name }}</strong>
+      </td>
+    </tr>
+  </table>
+  {% if business_lines %}
+  <div style="margin-top:5px; padding-top:4px; border-top:1px dashed #cbd5e1; font-size:8pt; color:#334155;">
+    <strong>Ngành nghề kinh doanh phù hợp trên GCN ĐKHKD Bên B:</strong>
+    {% for bl in business_lines %}
+      <span class="badge">{{ bl.code }}{% if bl.is_primary %} (Chính){% endif %}</span> {{ bl.name }}{% if not loop.last %}; {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+<p>Hai Bên tự nguyện thỏa thuận ký kết Hợp đồng với các điều khoản cụ thể sau đây:</p>
+
+<div class="sec">ĐIỀU 1. ĐỐI TƯỢNG HỢP ĐỒNG, PHẠM VI NGHIÊN CỨU &amp; BẢNG PHÂN RÃ KHỐI LƯỢNG (WBS / KPI)</div>
+<p><strong>1.1. Mục tiêu và bản chất giao dịch:</strong> Bên A đặt hàng và Bên B nhận thực hiện trọn gói nhiệm vụ <strong>{{ title }}</strong> (Dự án <strong>{{ project_name }}</strong>), bàn giao đầy đủ <strong>toàn bộ mã nguồn (source code), kịch bản biên dịch/đóng gói, bộ kiểm thử tự động, tài liệu kỹ thuật kiến trúc – triển khai và kết quả thực nghiệm</strong> phục vụ hoạt động nghiên cứu phát triển công nghệ (R&amp;D) và thương mại hóa sản phẩm của Bên A.</p>
+<p><strong>1.2. Phân rã khối lượng công việc, đối chiếu ngành nghề ĐKHKD và chỉ tiêu nghiệm thu bắt buộc (KPI):</strong></p>
+
+<table class="tbl">
+  <thead>
+    <tr>
+      <th style="width:7%;">Mã gói</th>
+      <th style="width:33%;">Hạng mục nghiên cứu, phát triển &amp; bàn giao</th>
+      <th style="width:11%;">Mã ngành GCN</th>
+      <th style="width:33%;">Chỉ tiêu nghiệm thu bắt buộc (KPI Pass/Fail)</th>
+      <th style="width:16%;">Giá trị trọn gói (VNĐ)</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for it in items %}
+    <tr>
+      <td class="c"><strong>{{ it.code or ('WP-%02d' % loop.index) }}</strong></td>
+      <td>
+        <strong>{{ it.name }}</strong>
+        {% if it.scope %}<div style="font-size:7.9pt; color:#334155; margin-top:2px;">{{ it.scope }}</div>{% endif %}
+      </td>
+      <td class="c"><span class="badge">{{ it.vsic or '7212' }}</span></td>
+      <td style="font-size:8pt;">{{ it.kpi }}</td>
+      <td class="r"><strong>{{ "{:,.0f}".format(it.amount or 0) }}</strong></td>
+    </tr>
+    {% endfor %}
+    <tr style="background:#eff6ff; font-weight:bold;">
+      <td colspan="4" class="r">TỔNG GIÁ TRỊ HỢP ĐỒNG TRỌN GÓI (Đã bao gồm thuế, phí theo quy định HKD, nếu có)</td>
+      <td class="r" style="color:#b91c1c; font-size:9pt;">{{ "{:,.0f}".format(total_amount) }} đ</td>
+    </tr>
+  </tbody>
+</table>
+<p><em>Bằng chữ: <strong>{{ total_amount_words }}</strong>.</em></p>
+
+<p><strong>1.3. Thời hạn thực hiện &amp; dự kiến nghiệm thu:</strong> Từ ngày <strong>{{ contract_date_vn }}</strong> đến ngày <strong>{{ expected_acceptance_date_vn }}</strong>. Hai Bên chỉ tiến hành nghiệm thu và bàn giao khi Bên B hoàn tất đồng bộ toàn bộ {{ items|length }} gói công việc nêu tại Khoản 1.2.</p>
+
+<div class="sec">ĐIỀU 2. CƠ CHẾ KHOÁN KẾT QUẢ, RỦI RO NGHIÊN CỨU &amp; PHƯƠNG THỨC THANH TOÁN</div>
+{% if pay_on_acceptance_only %}
+<div class="highlight-box">
+  <strong>2.1. Nguyên tắc “Không đặt cọc – Nghiệm thu đạt 100% mới thanh toán – Rủi ro thuộc Bên B” (Success-Based / No Cure, No Pay):</strong><br>
+  - <strong>Tạm ứng / Đặt cọc:</strong> <strong>0 VNĐ (0%)</strong>. Bên A không ứng trước bất kỳ chi phí nghiên cứu, thiết bị hay nhân lực nào cho Bên B.<br>
+  - <strong>Phân bổ rủi ro R&amp;D:</strong> Bên B tự đầu tư, tự chủ toàn bộ chi phí nghiên cứu, nhân lực, phần cứng thử nghiệm và <strong>chịu hoàn toàn rủi ro kỹ thuật</strong> trong quá trình phát triển. Bên A chỉ thanh toán khi kết quả bàn giao đáp ứng đầy đủ <strong>100% các chỉ tiêu KPI bắt buộc</strong> của cả {{ items|length }} gói công việc tại Điều 1.2.<br>
+  - <strong>Trường hợp không đạt yêu cầu:</strong> Đến hết thời hạn nghiệm thu (ngày <strong>{{ expected_acceptance_date_vn }}</strong>, cộng tối đa 05 ngày khắc phục nếu Bên A chấp thuận gia hạn bằng văn bản) mà sản phẩm không đạt bất kỳ KPI bắt buộc nào hoặc không vận hành đồng bộ, <strong>Bên A có quyền từ chối nghiệm thu và đơn phương chấm dứt Hợp đồng mà KHÔNG phải thanh toán bất kỳ khoản chi phí nào (0 đồng)</strong> và không phát sinh nghĩa vụ bồi thường. Khi đó, Bên A xóa/hoàn trả bản chạy thử và không sử dụng mã nguồn của Bên B; Bên B tự chịu mọi chi phí đã bỏ ra.
+</div>
+{% else %}
+<p><strong>2.1. Thanh toán &amp; tạm ứng:</strong> Đặt cọc/tạm ứng: <strong>{{ "{:,.0f}".format(deposit_amount or 0) }} VNĐ</strong>; phần còn lại thanh toán sau khi hai Bên ký Biên bản nghiệm thu kỹ thuật &amp; bàn giao.</p>
+{% endif %}
+
+<p><strong>2.2. Điều kiện, thời hạn thanh toán &amp; Hóa đơn điện tử:</strong> Trong vòng <strong>03 (ba) ngày làm việc</strong> kể từ khi đồng thời hoàn tất: (i) Hai Bên ký <strong>Biên bản Nghiệm thu Kỹ thuật &amp; Bàn giao Mã nguồn</strong> (kèm mã băm <code>SHA-256</code> gói mã nguồn, báo cáo kiểm thử và bộ ảnh chụp kết quả thực tế); (ii) Hai Bên ký <strong>Biên bản Thanh lý &amp; Xác nhận Chuyển giao Quyền sở hữu</strong>; và (iii) Bên B lập, phát hành <strong>Hóa đơn bán hàng điện tử có mã của cơ quan thuế</strong> hợp lệ tương ứng tổng giá trị <strong>{{ "{:,.0f}".format(total_amount) }} VNĐ</strong> — Bên A thanh toán chuyển khoản 100% vào tài khoản của Hộ kinh doanh Bên B:</p>
+
+<div class="bank-box">
+  <div style="flex:1;">
+    <strong>Thông tin tài khoản thụ hưởng chính thức của Bên B (Bắt buộc chuyển khoản B2B):</strong><br>
+    - Chủ tài khoản: <strong>{{ bank_account_holder or hkd_name }}</strong><br>
+    - Số tài khoản: <strong>{{ bank_account }}</strong> tại <strong>{{ bank_name }}</strong><br>
+    - Thanh toán từ tài khoản Bên A: <strong>79713</strong> tại <strong>Techcombank</strong> (CÔNG TY CP ĐT&amp;PT CÔNG NGHỆ INUT)<br>
+    - Nội dung chuyển khoản: <code>INUT thanh toan HD {{ contract_code }} {{ project_name }}</code>
+  </div>
+  {% if vietqr_data_uri %}
+  <div style="text-align:center; width:96px; flex-shrink:0;">
+    <img src="{{ vietqr_data_uri }}" style="width:88px; height:auto; border:1px solid #cbd5e1; border-radius:4px; padding:2px; background:#fff;" alt="VietQR Bên B">
+    <div style="font-size:7.5pt; color:#64748b;">VietQR HKD Bên B</div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="sec">ĐIỀU 3. CHUYỂN GIAO 100% TOÀN QUYỀN SỞ HỮU TRÍ TUỆ &amp; QUYỀN SỞ HỮU MÃ NGUỒN</div>
+{% if full_ip_transfer %}
+<div class="ip-box">
+  <p style="margin-top:0;"><strong>3.1. Xác lập Chủ sở hữu duy nhất (theo Điều 20 &amp; Điều 39 Luật Sở hữu trí tuệ):</strong> Hai Bên thỏa thuận dứt khoát rằng ngay tại thời điểm Bên A hoàn tất thanh toán đủ <strong>{{ "{:,.0f}".format(total_amount) }} VNĐ</strong>, <strong>100% quyền sở hữu trí tuệ, quyền tài sản tác giả và quyền sở hữu vật lý/kỹ thuật số</strong> đối với toàn bộ kết quả nghiên cứu, thuật toán, mã nguồn (source code), mã biên dịch, tệp cấu hình, kịch bản tự động hóa, bộ kiểm thử, tài liệu kiến trúc và mọi phiên bản phái sinh của <strong>{{ project_name }}</strong> được chuyển giao vĩnh viễn và thuộc <strong>toàn quyền sở hữu duy nhất của Bên A (CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT)</strong>.</p>
+  <p><strong>3.2. Toàn quyền đăng ký bảo hộ &amp; thương mại hóa:</strong> Bên A có toàn quyền tự đứng tên nộp hồ sơ đăng ký <strong>Giấy chứng nhận Đăng ký Quyền tác giả Chương trình máy tính</strong> tại Cục Bản quyền tác giả, đăng ký sáng chế/giải pháp hữu ích, bổ sung vào danh mục sản phẩm <strong>Doanh nghiệp KH&amp;CN (03/DNKHCN)</strong>, đóng gói bán thương mại, tích hợp sản phẩm, sửa đổi, nâng cấp và cấp phép cho bên thứ ba không giới hạn lãnh thổ và thời gian mà không cần xin phép hay trả thêm bất kỳ khoản nhuận bút, phí bản quyền nào khác cho Bên B.</p>
+  <p><strong>3.3. Độc quyền tuyệt đối &amp; Xóa bản lưu thương mại (Non-Compete):</strong> Sau khi bàn giao và thanh lý, Bên B không được giữ lại mã nguồn để khai thác thương mại, không được bán, chuyển nhượng, cho thuê, công bố công khai hoặc cung cấp sản phẩm tương tự sử dụng chung mã nguồn đã bàn giao cho bất kỳ tổ chức, cá nhân nào khác.</p>
+  <p style="margin-bottom:0;"><strong>3.4. Cam kết sạch bản quyền mã nguồn mở:</strong> Bên B cam kết sản phẩm bàn giao không xâm phạm quyền SHTT của bên thứ ba; chỉ sử dụng các thư viện/mô hình có giấy phép cho phép thương mại hóa (<code>MIT</code>, <code>Apache-2.0</code>, <code>BSD</code>), tuyệt đối không sử dụng thư viện lây nhiễm <code>AGPL-3.0</code> không có bản quyền thương mại.</p>
+</div>
+{% else %}
+<p><strong>3.1.</strong> Quyền sử dụng và chuyển giao mã nguồn thực hiện theo thỏa thuận cụ thể giữa hai Bên tại Phụ lục nghiệm thu.</p>
+{% endif %}
+
+<div class="sec">ĐIỀU 4. NGHIỆM THU, BẢO HÀNH KỸ THUẬT &amp; BẢO MẬT THÔNG TIN</div>
+<p><strong>4.1. Hồ sơ nghiệm thu &amp; Bàn giao:</strong> Bên B bàn giao gói mã nguồn phát hành sạch (<code>.zip</code> / <code>.tar.gz</code> kèm bảng mã băm <code>SHA-256</code>), toàn bộ kết quả chạy bộ kiểm thử tự động, báo cáo benchmark phần cứng và bộ ảnh chụp màn hình kết quả hoạt động thực tế để đính kèm vào Biên bản Nghiệm thu Kỹ thuật &amp; Bàn giao Mã nguồn.</p>
+<p><strong>4.2. Bảo hành kỹ thuật:</strong> Bên B có trách nhiệm hỗ trợ kỹ thuật chuyển giao vận hành và <strong>bảo hành khắc phục lỗi mã nguồn (bugfix) miễn phí trong thời hạn {{ warranty_months }} ({{ warranty_months_words }}) tháng</strong> kể từ ngày ký Biên bản Nghiệm thu.</p>
+<p><strong>4.3. Bảo mật &amp; Dữ liệu cá nhân:</strong> Bên B bảo mật tuyệt đối toàn bộ tài liệu kỹ thuật, dữ liệu mẫu, hình ảnh thực nghiệm và thông tin kinh doanh của Bên A trong suốt quá trình thực hiện và tối thiểu 03 năm sau khi thanh lý; tuân thủ đầy đủ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 356/2025/NĐ-CP.</p>
+
+<div class="sec">ĐIỀU 5. TÍNH ĐỘC LẬP CỦA QUAN HỆ THƯƠNG MẠI B2B &amp; ĐIỀU KHOẢN CHUNG</div>
+<p><strong>5.1. Độc lập pháp lý &amp; Nghĩa vụ thuế:</strong> Quan hệ giữa Bên A và Bên B là quan hệ <strong>hợp đồng nghiên cứu – phát triển công nghệ và cung ứng dịch vụ thương mại độc lập giữa Doanh nghiệp và Hộ kinh doanh</strong>, trong đó Bên B tự chủ hạ tầng, phương tiện, phương pháp nghiên cứu và tự chịu toàn bộ rủi ro tài chính theo Điều 2.1; hoàn toàn độc lập, không liên quan đến quan hệ lao động. Bên B tự chịu trách nhiệm kê khai, nộp thuế hộ kinh doanh (nếu phát sinh theo ngưỡng doanh thu quy định của pháp luật thuế hiện hành) và xuất hóa đơn điện tử hợp lệ đúng ngành nghề đăng ký.</p>
+{% if custom_terms %}<p><strong>5.2. Điều khoản thỏa thuận bổ sung:</strong> {{ custom_terms }}</p>{% endif %}
+<p><strong>{% if custom_terms %}5.3{% else %}5.2{% endif %}. Hiệu lực &amp; Giá trị pháp lý điện tử:</strong> Hợp đồng này được lập thành văn bản điện tử có giá trị pháp lý tương đương bản giấy theo Luật Giao dịch điện tử số 20/2023/QH15. Chữ ký số của Bên A (Công ty CP INUT) và chữ ký tay điện tử kèm ảnh xác thực danh tính eKYC của Chủ Hộ kinh doanh Bên B trên cổng ký điện tử bảo mật của Bên A có đầy đủ giá trị pháp lý ràng buộc hai Bên kể từ ngày <strong>{{ contract_date_vn }}</strong>. Mọi tranh chấp (nếu có) được giải quyết trước hết bằng thương lượng; nếu không thành sẽ đưa ra Tòa án nhân dân có thẩm quyền tại tỉnh Đắk Lắk giải quyết./.</p>
+
+<div class="signs">
+  <div class="col">
+    <div class="role">ĐẠI DIỆN BÊN A (CHỦ SỞ HỮU)</div>
+    <div class="hint">(Ký số, đóng dấu)</div>
+    <div class="space">
+      <!-- Vị trí ký số điện tử PAdES WIN-CA của INUT JSC -->
+    </div>
+    <div class="name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
+    <div class="title-role">Giám đốc Công ty CP ĐT&amp;PT Công nghệ INUT</div>
+  </div>
+  <div class="col">
+    <div class="role">ĐẠI DIỆN BÊN B ({{ hkd_name }})</div>
+    <div class="hint">(Chủ hộ ký điện tử eKYC)</div>
+    <div class="space">
+      {% if owner_signature_data %}
+      <div style="display:flex; justify-content:center; align-items:center; gap:10px; margin:2px 0;">
+        <img src="{{ owner_signature_data }}" alt="Chữ ký Chủ HKD" style="max-height:66px; max-width:155px; object-fit:contain;">
+        {% if owner_face_photo_data %}
+        <img src="{{ owner_face_photo_data }}" alt="Ảnh eKYC Chủ HKD" style="width:46px; height:58px; object-fit:cover; border-radius:4px; border:1.5px solid #0284c7;">
+        {% endif %}
+      </div>
+      <div style="font-size:8pt; color:#475569; margin-top:2px;">Đã ký eKYC ngày: <strong>{{ owner_signed_date_display }}</strong></div>
+      {% else %}
+      <div style="color:#94a3b8; font-style:italic; font-size:8.6pt; padding-top:24px;">(Chờ Chủ Hộ kinh doanh ký điện tử eKYC)</div>
+      {% endif %}
+    </div>
+    <div class="name">{{ owner_name }}</div>
+    <div class="title-role">Chủ {{ hkd_name }}</div>
+  </div>
+</div>
+
+{% if dkkd_data_uri or dkkd_extra_data_uri or id_card_front_data_uri or id_card_back_data_uri %}
+<div style="page-break-before: always; margin-top: 4px;">
+  <div class="annex-title">PHỤ LỤC HỒ SƠ PHÁP LÝ BÊN B (GCN ĐĂNG KÝ HỘ KINH DOANH &amp; CCCD CHỦ HỘ)</div>
+  <div class="annex-sub">(Đính kèm không tách rời Hợp đồng số {{ contract_code }} ngày {{ contract_date_vn }})</div>
+
+  {% if dkkd_data_uri or dkkd_extra_data_uri %}
+  <div style="margin-bottom: 12px;">
+    <div style="font-size:9pt; font-weight:bold; color:#0f3d68; margin-bottom:6px;">I. BẢN CHỤP GIẤY CHỨNG NHẬN ĐĂNG KÝ HỘ KINH DOANH &amp; NGÀNH NGHỀ KINH DOANH ({{ hkd_name }} — MST: {{ hkd_tax_code }}):</div>
+    <div style="display:flex; justify-content:center; gap:12px; flex-wrap:wrap;">
+      {% if dkkd_extra_data_uri %}
+      <div style="flex:1; min-width:45%; text-align:center;">
+        <img src="{{ dkkd_extra_data_uri }}" style="max-width:100%; max-height:330px; object-fit:contain; border:1px solid #94a3b8; border-radius:5px;" alt="GCN ĐKHKD (Mặt 1)">
+      </div>
+      {% endif %}
+      {% if dkkd_data_uri %}
+      <div style="flex:1; min-width:45%; text-align:center;">
+        <img src="{{ dkkd_data_uri }}" style="max-width:100%; max-height:330px; object-fit:contain; border:1px solid #94a3b8; border-radius:5px;" alt="GCN ĐKHKD (Ngành nghề)">
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if id_card_front_data_uri or id_card_back_data_uri %}
+  <div style="margin-top: 10px;">
+    <div style="font-size:9pt; font-weight:bold; color:#0f3d68; margin-bottom:6px;">II. BẢN CHỤP CĂN CƯỚC CÔNG DÂN CHỦ HỘ KINH DOANH ({{ owner_name }}):</div>
+    <div style="display:flex; justify-content:space-around; gap:14px;">
+      {% if id_card_front_data_uri %}
+      <div style="width:48%; text-align:center;">
+        <div style="font-size:8.2pt; font-weight:bold; color:#475569; margin-bottom:3px;">Mặt trước CCCD</div>
+        <img src="{{ id_card_front_data_uri }}" style="width:100%; max-height:190px; object-fit:contain; border:1px solid #94a3b8; border-radius:5px;" alt="Mặt trước CCCD">
+      </div>
+      {% endif %}
+      {% if id_card_back_data_uri %}
+      <div style="width:48%; text-align:center;">
+        <div style="font-size:8.2pt; font-weight:bold; color:#475569; margin-bottom:3px;">Mặt sau CCCD</div>
+        <img src="{{ id_card_back_data_uri }}" style="width:100%; max-height:190px; object-fit:contain; border:1px solid #94a3b8; border-radius:5px;" alt="Mặt sau CCCD">
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+</body>
+</html>

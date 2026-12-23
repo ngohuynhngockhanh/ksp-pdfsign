@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Biên bản Nghiệm thu &amp; Bàn giao Mã nguồn — {{ contract_code }}</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 13mm 14mm 13mm 15mm;
+    @bottom-left {
+      content: "Biên bản Nghiệm thu Kỹ thuật & Bàn giao Mã nguồn — HĐ {{ contract_code }}";
+      font-family: "DejaVu Serif", "Times New Roman", serif;
+      font-size: 7.8pt;
+      font-style: italic;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Trang " counter(page) " / " counter(pages);
+      font-family: "DejaVu Serif", "Times New Roman", serif;
+      font-size: 8.2pt;
+      font-weight: bold;
+      color: #1e293b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "DejaVu Serif", "Times New Roman", serif;
+    font-size: 9.4pt;
+    line-height: 1.38;
+    color: #0f172a;
+    margin: 0;
+  }
+  table.hdr { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  table.hdr td { vertical-align: top; text-align: center; padding: 0; }
+  .org { font-size: 9pt; font-weight: bold; text-transform: uppercase; color: #0f3d68; }
+  .nat { font-size: 9.6pt; font-weight: bold; text-transform: uppercase; }
+  .motto { font-size: 9.3pt; font-weight: bold; margin-top: 1px; }
+  .motto span { display: inline-block; border-bottom: 1px solid #0f172a; padding-bottom: 1.5px; }
+  .dated { font-size: 8.8pt; font-style: italic; margin-top: 3px; color: #334155; }
+  h1 { text-align: center; font-size: 11.8pt; font-weight: bold; text-transform: uppercase; color: #0f3d68; margin: 6px 0 2px 0; }
+  .sub { text-align: center; font-size: 8.8pt; font-style: italic; color: #334155; margin-bottom: 8px; }
+  .sec { font-size: 9.5pt; font-weight: bold; text-transform: uppercase; color: #0f3d68; border-bottom: 1px solid #94a3b8; padding-bottom: 2px; margin: 8px 0 4px 0; }
+  p { margin: 3px 0; text-align: justify; }
+  table.tbl { width: 100%; border-collapse: collapse; margin: 5px 0; font-size: 8.4pt; }
+  table.tbl th, table.tbl td { border: 1px solid #94a3b8; padding: 4px 5px; vertical-align: top; }
+  table.tbl th { background: #eff6ff; color: #0f3d68; text-align: center; font-weight: bold; }
+  .c { text-align: center; }
+  .r { text-align: right; }
+  .pass-tag { display: inline-block; background: #dcfce7; color: #166534; font-weight: bold; padding: 1px 6px; border-radius: 3px; font-size: 7.8pt; }
+  .pkg-box {
+    border: 1px solid #bfdbfe; background: #f0f9ff; border-radius: 5px;
+    padding: 7px 10px; margin: 6px 0; font-size: 8.7pt; page-break-inside: avoid;
+  }
+  code { font-family: "DejaVu Sans Mono", monospace; font-size: 7.8pt; background: #e2e8f0; padding: 1px 4px; border-radius: 2px; word-break: break-all; }
+  .signs { display: flex; justify-content: space-between; gap: 16px; margin-top: 12px; page-break-inside: avoid; }
+  .signs .col { width: 48%; text-align: center; }
+  .signs .role { font-weight: bold; font-size: 9.2pt; text-transform: uppercase; }
+  .signs .hint { font-size: 8.2pt; font-style: italic; color: #475569; }
+  .signs .space { min-height: 82px; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 4px 0; }
+  .signs .name { font-weight: bold; font-size: 9.4pt; text-transform: uppercase; }
+  .photo-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+  .photo-card {
+    width: 48.5%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px;
+    background: #fff; page-break-inside: avoid; text-align: center;
+  }
+  .photo-card img { width: 100%; max-height: 215px; object-fit: contain; border-radius: 4px; background: #f8fafc; }
+  .photo-cap { font-size: 8.2pt; font-weight: bold; color: #1e293b; margin-top: 4px; }
+</style>
+</head>
+<body>
+<table class="hdr">
+  <tr>
+    <td style="width:46%;">
+      <div class="org">CÔNG TY CP ĐT&amp;PT CÔNG NGHỆ INUT<br>&ndash; {{ hkd_name }}</div>
+      <div style="font-size:8.6pt; margin-top:3px;">Kèm theo HĐ số: <strong>{{ contract_code }}</strong></div>
+    </td>
+    <td style="width:54%;">
+      <div class="nat">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+      <div class="motto"><span>Độc lập – Tự do – Hạnh phúc</span></div>
+      <div class="dated">{{ location }}, ngày {{ acc_day }} tháng {{ acc_month }} năm {{ acc_year }}</div>
+    </td>
+  </tr>
+</table>
+
+<h1>BIÊN BẢN NGHIỆM THU KỸ THUẬT &amp; BÀN GIAO MÃ NGUỒN</h1>
+<div class="sub">(Nghiệm thu hoàn thành nhiệm vụ R&amp;D: {{ title }} — Dự án {{ project_name }})</div>
+
+<p>Hôm nay, ngày <strong>{{ acc_day }} tháng {{ acc_month }} năm {{ acc_year }}</strong>, căn cứ Hợp đồng số <strong>{{ contract_code }}</strong> ký ngày <strong>{{ contract_date_vn }}</strong>, đại diện hai Bên gồm:</p>
+<p>- <strong>BÊN A (BÊN ĐẶT HÀNG &amp; CHỦ SỞ HỮU):</strong> CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT (MST: 4401053694) — Đại diện: Ông <strong>NGÔ HUỲNH NGỌC KHÁNH</strong> (Giám đốc).</p>
+<p>- <strong>BÊN B (BÊN THỰC HIỆN &amp; BÀN GIAO):</strong> <strong>{{ hkd_name }}</strong> (MST: {{ hkd_tax_code }}) — Đại diện: Ông/Bà <strong>{{ owner_name }}</strong> (Chủ hộ kinh doanh).</p>
+
+<div class="sec">I. KẾT QUẢ NGHIỆM THU TỪNG GÓI CÔNG VIỆC &amp; CHỈ TIÊU KPI</div>
+<table class="tbl">
+  <thead>
+    <tr>
+      <th style="width:8%;">Mã gói</th>
+      <th style="width:36%;">Hạng mục nghiên cứu &amp; bàn giao</th>
+      <th style="width:28%;">Tiêu chí KPI đã kiểm chứng</th>
+      <th style="width:12%;">Đánh giá</th>
+      <th style="width:16%;">Giá trị nghiệm thu (VNĐ)</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for it in items %}
+    <tr>
+      <td class="c"><strong>{{ it.code or ('WP-%02d' % loop.index) }}</strong></td>
+      <td><strong>{{ it.name }}</strong>{% if it.vsic %} <span style="font-size:7.6pt; color:#0369a1;">[Mã {{ it.vsic }}]</span>{% endif %}</td>
+      <td style="font-size:8pt;">{{ it.kpi }}</td>
+      <td class="c"><span class="pass-tag">ĐẠT 100%</span></td>
+      <td class="r"><strong>{{ "{:,.0f}".format(it.amount or 0) }}</strong></td>
+    </tr>
+    {% endfor %}
+    <tr style="background:#eff6ff; font-weight:bold;">
+      <td colspan="4" class="r">TỔNG GIÁ TRỊ NGHIỆM THU ĐẠT YÊU CẦU (100% KPI)</td>
+      <td class="r" style="color:#b91c1c;">{{ "{:,.0f}".format(total_amount) }} đ</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="sec">II. XÁC NHẬN BÀN GIAO GÓI MÃ NGUỒN (SOURCE CODE) &amp; KẾT QUẢ KIỂM THỬ</div>
+<div class="pkg-box">
+  - <strong>Gói mã nguồn bàn giao sạch:</strong> <code>{{ deliverable_package_name or ('inut-ai-edge-v1.0.0-release.zip') }}</code><br>
+  - <strong>Mã băm toàn vẹn SHA-256:</strong> <code>{{ deliverable_sha256 or '(Đính kèm tệp SHA256SUMS.txt cùng gói bàn giao)' }}</code><br>
+  - <strong>Kết quả bộ kiểm thử tự động:</strong> <strong>{{ test_summary or 'Đạt 100% bài kiểm thử đơn vị và kiểm định giao thức tích hợp' }}</strong><br>
+  {% if acceptance_notes %}- <strong>Ghi chú kiểm chứng thực tế:</strong> {{ acceptance_notes }}{% endif %}
+</div>
+
+<div class="sec">III. KẾT LUẬN NGHIỆM THU</div>
+<p>1. Bên A xác nhận Bên B đã hoàn thành đầy đủ, đúng tiến độ và đạt <strong>100% tiêu chuẩn kỹ thuật (KPI)</strong> cho toàn bộ {{ items|length }} gói công việc; đồng thời đã bàn giao trọn vẹn mã nguồn, cấu hình, bộ kiểm thử và tài liệu kỹ thuật dự án <strong>{{ project_name }}</strong>.</p>
+<p>2. Biên bản này là căn cứ để Bên B lập, phát hành <strong>Hóa đơn bán hàng điện tử hợp lệ</strong> và Bên A thực hiện thanh toán <strong>100% giá trị Hợp đồng ({{ "{:,.0f}".format(total_amount) }} VNĐ — {{ total_amount_words }})</strong>, đồng thời xác lập toàn bộ quyền sở hữu trí tuệ duy nhất của Bên A theo Điều 3 Hợp đồng./.</p>
+
+<div class="signs">
+  <div class="col">
+    <div class="role">ĐẠI DIỆN BÊN A (NGHIỆM THU &amp; NHẬN BÀN GIAO)</div>
+    <div class="hint">(Ký số, đóng dấu)</div>
+    <div class="space"></div>
+    <div class="name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
+  </div>
+  <div class="col">
+    <div class="role">ĐẠI DIỆN BÊN B (BÀN GIAO MÃ NGUỒN)</div>
+    <div class="hint">(Chủ hộ ký điện tử eKYC)</div>
+    <div class="space">
+      {% if acc_owner_signature_data %}
+      <div style="display:flex; justify-content:center; align-items:center; gap:10px;">
+        <img src="{{ acc_owner_signature_data }}" alt="Chữ ký Chủ HKD" style="max-height:66px; max-width:155px; object-fit:contain;">
+        {% if acc_owner_face_photo_data %}
+        <img src="{{ acc_owner_face_photo_data }}" alt="Ảnh eKYC" style="width:46px; height:58px; object-fit:cover; border-radius:4px; border:1.5px solid #0284c7;">
+        {% endif %}
+      </div>
+      <div style="font-size:8pt; color:#475569; margin-top:2px;">Đã ký eKYC ngày: <strong>{{ acc_owner_signed_display }}</strong></div>
+      {% else %}
+      <div style="color:#94a3b8; font-style:italic; font-size:8.6pt;">(Chờ Chủ Hộ kinh doanh ký nghiệm thu)</div>
+      {% endif %}
+    </div>
+    <div class="name">{{ owner_name }}</div>
+  </div>
+</div>
+
+{% if result_photos %}
+<div style="page-break-before: always;">
+  <div style="text-align:center; font-weight:bold; font-size:11pt; text-transform:uppercase; color:#0f3d68; border-bottom:2px solid #0f3d68; padding-bottom:4px; margin-bottom:4px;">
+    PHỤ LỤC HÌNH ẢNH CHỨNG MINH KẾT QUẢ CHẠY THỰC TẾ ({{ project_name }})
+  </div>
+  <div style="text-align:center; font-size:8.6pt; font-style:italic; color:#475569; margin-bottom:8px;">
+    (Đính kèm Biên bản Nghiệm thu Kỹ thuật ngày {{ acceptance_date_vn }} — Hợp đồng số {{ contract_code }})
+  </div>
+  <div class="photo-grid">
+    {% for p in result_photos %}
+    <div class="photo-card">
+      <img src="{{ p.data_uri }}" alt="{{ p.caption }}">
+      <div class="photo-cap">Hình {{ loop.index }}: {{ p.caption }}</div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+</body>
+</html>

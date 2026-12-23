@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Quyết định phê duyệt nhiệm vụ R&amp;D — {{ decision_code }}</title>
+<style>
+  @page {
+    size: A4 portrait;
+    margin: 15mm 16mm 15mm 18mm;
+    @bottom-left {
+      content: "Quyết định phê duyệt nhiệm vụ R&D số {{ decision_code }} — INUT JSC";
+      font-family: "DejaVu Serif", "Times New Roman", serif;
+      font-size: 8pt;
+      font-style: italic;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Trang " counter(page) " / " counter(pages);
+      font-family: "DejaVu Serif", "Times New Roman", serif;
+      font-size: 8.5pt;
+      font-weight: bold;
+      color: #334155;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "DejaVu Serif", "Times New Roman", serif;
+    font-size: 10pt;
+    line-height: 1.42;
+    color: #0f172a;
+    margin: 0;
+  }
+  table.hdr { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+  table.hdr td { vertical-align: top; text-align: center; padding: 0; }
+  .org { font-size: 9.8pt; font-weight: bold; text-transform: uppercase; color: #0f3d68; line-height: 1.25; }
+  .docno { font-size: 9.5pt; margin-top: 4px; }
+  .nat { font-size: 10pt; font-weight: bold; text-transform: uppercase; }
+  .motto { font-size: 10pt; font-weight: bold; margin-top: 2px; }
+  .motto span { display: inline-block; border-bottom: 1px solid #0f172a; padding-bottom: 2px; }
+  .dated { font-size: 9.5pt; font-style: italic; margin-top: 5px; color: #334155; }
+  h1 {
+    text-align: center; font-size: 13pt; font-weight: bold; text-transform: uppercase;
+    color: #0f3d68; margin: 8px 0 3px 0;
+  }
+  .sub { text-align: center; font-size: 10pt; font-weight: bold; margin-bottom: 10px; color: #1e293b; }
+  .director { text-align: center; font-size: 10.5pt; font-weight: bold; text-transform: uppercase; margin: 8px 0 6px 0; }
+  .basis p { margin: 2.5px 0; font-style: italic; text-align: justify; font-size: 9.5pt; }
+  .decide { text-align: center; font-size: 11.5pt; font-weight: bold; text-transform: uppercase; letter-spacing: 0.6px; margin: 10px 0 6px 0; color: #0f3d68; }
+  p { margin: 4px 0; text-align: justify; }
+  .art { font-weight: bold; color: #0f3d68; }
+  table.tbl { width: 100%; border-collapse: collapse; margin: 7px 0; font-size: 8.8pt; }
+  table.tbl th, table.tbl td { border: 1px solid #94a3b8; padding: 4px 6px; vertical-align: top; }
+  table.tbl th { background: #eff6ff; color: #0f3d68; text-align: center; font-weight: bold; }
+  .c { text-align: center; }
+  .r { text-align: right; }
+  .callout {
+    background: #f8fafc; border-left: 3.5px solid #0f3d68; border-top: 1px solid #e2e8f0;
+    border-right: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;
+    padding: 7px 10px; margin: 8px 0; font-size: 9.2pt;
+  }
+  table.sig { width: 100%; border-collapse: collapse; margin-top: 14px; page-break-inside: avoid; }
+  table.sig td { vertical-align: top; }
+  .sig-col { text-align: center; width: 52%; }
+  .sig-role { font-weight: bold; font-size: 9.8pt; text-transform: uppercase; }
+  .sig-hint { font-size: 8.8pt; font-style: italic; color: #475569; margin-top: 2px; }
+  .sig-space { height: 78px; }
+  .sig-name { font-weight: bold; font-size: 10pt; text-transform: uppercase; }
+  .cc { font-size: 8.8pt; color: #334155; }
+</style>
+</head>
+<body>
+<table class="hdr">
+  <tr>
+    <td style="width:46%;">
+      <div class="org">CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN<br>CÔNG NGHỆ INUT</div>
+      <div class="docno">Số: <strong>{{ decision_code }}</strong></div>
+    </td>
+    <td style="width:54%;">
+      <div class="nat">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+      <div class="motto"><span>Độc lập – Tự do – Hạnh phúc</span></div>
+      <div class="dated">{{ location }}, ngày {{ decision_day }} tháng {{ decision_month }} năm {{ decision_year }}</div>
+    </td>
+  </tr>
+</table>
+
+<h1>QUYẾT ĐỊNH</h1>
+<div class="sub">V/v Phê duyệt Nhiệm vụ Nghiên cứu &amp; Phát triển Công nghệ (R&amp;D) năm {{ decision_year }}<br>và Phương án đặt hàng nghiên cứu khoán kết quả dự án {{ project_name }}</div>
+
+<div class="director">GIÁM ĐỐC CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT</div>
+
+<div class="basis">
+  <p>- Căn cứ Luật Doanh nghiệp số 59/2020/QH14 và Điều lệ Công ty Cổ phần Đầu tư và Phát triển Công nghệ INUT (MST: 4401053694);</p>
+  <p>- Căn cứ Luật Khoa học, Công nghệ và Đổi mới sáng tạo năm 2025, Giấy chứng nhận Doanh nghiệp Khoa học và Công nghệ số 03/DNKHCN cấp ngày 31/05/2019 và Nghị định số 268/2025/NĐ-CP;</p>
+  <p>- Căn cứ Luật Thuế thu nhập doanh nghiệp số 67/2025/QH15, Nghị định số 320/2025/NĐ-CP, Nghị định số 141/2026/NĐ-CP và Chuẩn mực Kế toán Việt Nam số 04 (VAS 04) về chi phí giai đoạn nghiên cứu;</p>
+  <p>- Căn cứ chiến lược mở rộng danh mục sản phẩm công nghệ lõi (Edge AI / Camera AI thông minh) phục vụ kế hoạch thương mại hóa và bổ sung danh mục sản phẩm 03/DNKHCN giai đoạn 2026–2030.</p>
+</div>
+
+<div class="decide">QUYẾT ĐỊNH:</div>
+
+<p><span class="art">Điều 1. Phê duyệt Nhiệm vụ Nghiên cứu &amp; Phát triển (R&amp;D):</span> Phê duyệt triển khai nhiệm vụ nghiên cứu thử nghiệm công nghệ <strong>“{{ title }}”</strong> thuộc dự án <strong>{{ project_name }}</strong> với thời gian thực hiện từ ngày <strong>{{ contract_date_vn }}</strong> đến ngày <strong>{{ expected_acceptance_date_vn }}</strong>.</p>
+
+<p><span class="art">Điều 2. Phương án thực hiện &amp; Dự toán chi phí R&amp;D:</span></p>
+<p>2.1. Giao đặt hàng nghiên cứu, phát triển công nghệ theo hình thức <strong>khoán kết quả đầu ra — không tạm ứng (0%), chỉ thanh toán khi nghiệm thu đạt 100% chỉ tiêu kỹ thuật (KPI)</strong> cho đơn vị có chức năng đăng ký kinh doanh phù hợp (Mã ngành chính <code>7212</code> — Nghiên cứu khoa học và phát triển công nghệ trong lĩnh vực khoa học kỹ thuật và công nghệ): <strong>{{ hkd_name }}</strong> (MST: <strong>{{ hkd_tax_code }}</strong>, Đại diện: Ông <strong>{{ owner_name }}</strong> – Chủ hộ kinh doanh).</p>
+<p>2.2. Tổng dự toán kinh phí khoán trọn gói tối đa: <strong>{{ "{:,.0f}".format(total_amount) }} VNĐ</strong> <em>(Bằng chữ: {{ total_amount_words }})</em>, phân rã theo <strong>{{ items|length }} gói công việc R&amp;D</strong>:</p>
+
+<table class="tbl">
+  <thead>
+    <tr>
+      <th style="width:9%;">Mã gói</th>
+      <th style="width:45%;">Nội dung nhiệm vụ R&amp;D &amp; Kết quả đầu ra</th>
+      <th style="width:26%;">Chỉ tiêu KPI nghiệm thu chính</th>
+      <th style="width:20%;">Dự toán trọn gói (VNĐ)</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for it in items %}
+    <tr>
+      <td class="c"><strong>{{ it.code or ('WP-%02d' % loop.index) }}</strong></td>
+      <td><strong>{{ it.name }}</strong>{% if it.vsic %} <span style="color:#0369a1; font-size:8pt;">[Mã {{ it.vsic }}]</span>{% endif %}</td>
+      <td>{{ it.kpi }}</td>
+      <td class="r"><strong>{{ "{:,.0f}".format(it.amount or 0) }}</strong></td>
+    </tr>
+    {% endfor %}
+    <tr style="background:#f1f5f9; font-weight:bold;">
+      <td colspan="3" class="r">TỔNG DỰ TOÁN KINH PHÍ NHIỆM VỤ R&amp;D (Đặt cọc: 0 đ — Rủi ro kỹ thuật thuộc Bên thực hiện)</td>
+      <td class="r" style="color:#b91c1c;">{{ "{:,.0f}".format(total_amount) }} đ</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout">
+  <strong>Điều 3. Xác lập quyền sở hữu trí tuệ &amp; Chế độ hạch toán kế toán:</strong><br>
+  - <strong>Quyền sở hữu:</strong> 100% kết quả nghiên cứu, thuật toán, mã nguồn, bộ kiểm thử và tài liệu kỹ thuật sau khi nghiệm thu và thanh toán thuộc <strong>toàn quyền sở hữu duy nhất của CÔNG TY CỔ PHẦN ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT</strong> (theo Điều 20 và Điều 39 Luật Sở hữu trí tuệ); Công ty toàn quyền đăng ký Quyền tác giả chương trình máy tính và bổ sung vào danh mục sản phẩm Giấy chứng nhận DN KH&amp;CN số <code>03/DNKHCN</code>.<br>
+  - <strong>Hạch toán kế toán:</strong> Bộ phận Kế toán tập hợp đầy đủ bộ chứng từ nhiệm vụ R&amp;D (Quyết định này, Hợp đồng số <code>{{ contract_code }}</code>, Biên bản nghiệm thu kỹ thuật &amp; bàn giao mã nguồn kèm mã băm <code>SHA-256</code> và bằng chứng kết quả, Biên bản thanh lý, Hóa đơn điện tử hợp lệ và Chứng từ thanh toán chuyển khoản từ tài khoản <code>79713</code> tại Techcombank) để hạch toán vào <strong>{% if accounting_mode == 'intangible_asset' %}Tài sản cố định vô hình (TK 213 — Chương trình phần mềm){% else %}Chi phí nghiên cứu &amp; phát triển (R&amp;D) giai đoạn nghiên cứu thử nghiệm trong kỳ tính thuế năm {{ decision_year }}{% endif %}</strong> theo đúng chuẩn mực kế toán VAS 04 và quy định pháp luật thuế hiện hành.
+</div>
+
+<p><span class="art">Điều 4. Hiệu lực thi hành:</span> Quyết định này có hiệu lực kể từ ngày ký. Bộ phận Kỹ thuật, Bộ phận Kế toán và các đơn vị liên quan chịu trách nhiệm thi hành Quyết định này./.</p>
+
+<table class="sig">
+  <tr>
+    <td style="width:48%;" class="cc">
+      <strong>Nơi nhận:</strong><br>
+      - Như Điều 4;<br>
+      - Hồ sơ nhiệm vụ R&amp;D năm {{ decision_year }};<br>
+      - Lưu: VT, Kế toán – Thuế INUT.
+    </td>
+    <td class="sig-col">
+      <div class="sig-role">GIÁM ĐỐC CÔNG TY</div>
+      <div class="sig-hint">(Ký số, đóng dấu)</div>
+      <div class="sig-space"></div>
+      <div class="sig-name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
+    </td>
+  </tr>
+</table>
+</body>
+</html>

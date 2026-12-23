@@ -134,6 +134,8 @@ const definitions = [
   ['partner_debt_individuals', 'Read reconciliation summary for individual piecework contracts (HDGK) and payroll labor payouts (TK 334).', 'read', 'read', 'finance'],
   ['partner_debt_card_reconciliation', 'Read corporate card POS/internet spend and matching card refund reconciliation (e.g. Shopee POS vs GD CREDIT/REV).', 'read', 'read', 'finance'],
   ['partner_debt_customs_reconciliation', 'Read import customs declarations reconciled against foreign USD wires, Alibaba card charges, and HQDT tax payments.', 'read', 'read', 'finance'],
+  ['hkd_contracts_read', 'Read Household Business (HKD) partners, business lines, eKYC contract dossiers, or signature verification status.', 'read', 'read', 'finance'],
+  ['hkd_contracts', 'Prepare or execute HKD partner/contract create, update, eKYC reuse, WIN-CA signing (custom date), or accounting Drive sync.', 'high_risk', 'prepare_execute', 'finance'],
   ['payroll', 'Read or prepare/execute payroll employee, period, import, review, lock, payment, and Drive operations.', 'high_risk', 'prepare_execute', 'payroll'],
   ['email_sync', 'Read email-sync settings/runs or prepare/execute test and sync operations.', 'write', 'prepare_execute', 'integrations'],
 
@@ -187,7 +189,7 @@ export const routeCoverage = {
   signing: ['upload', 'certs', 'sign', 'verify', 'share'],
   bidding: ['search', 'tenders', 'bookmarks', 'watchlist', 'contractors', 'won-packages', 'playbook', 'attachments', 'competitors'],
   inventory: ['warehouses', 'items', 'stock', 'purchase', 'sale', 'issues', 'productions', 'recipes', 'customs'],
-  tax_finance: ['tax', 'tax-review', 'tax-reports', 'ihoadon', 'partner-debt', 'payroll', 'email-sync'],
+  tax_finance: ['tax', 'tax-review', 'tax-reports', 'ihoadon', 'partner-debt', 'hkd-contracts', 'payroll', 'email-sync'],
   integrations: ['telegram', 'facebook', 'customs-drive', 'nas', 'spx', 'spx_print_by_label', 'clabel_ble_print', 'scanner_status', 'scanner', 'pymid'],
   knowledge: ['training', 'ai', 'standards', 'standards-tqc', 'operations'],
 }

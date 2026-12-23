@@ -167,6 +167,13 @@ const READ_ROUTES = {
   ],
   operations_dashboard: () => ['/api/operations/dashboard'],
   inut_crm_job_status: ({ args }) => [`/api/training/jobs/${segment(args.id || args.query)}`],
+  hkd_contracts_read: ({ args }) => {
+    const resource = String(args?.filters?.resource || 'contracts').trim()
+    if (resource === 'partners') return ['/api/hkd/partners', { q: args.query }]
+    if (resource === 'detail') return [`/api/hkd/contracts/${id(args)}`]
+    if (resource === 'verify') return [`/api/hkd/contracts/${id(args)}/verify-signature`]
+    return ['/api/hkd/contracts', { q: args.query, status: args?.filters?.status }]
+  },
 }
 
 const MUTATION_ROUTES = {
@@ -202,6 +209,16 @@ const MUTATION_ROUTES = {
   tax_reports: { generate: ['POST', '/api/tax/reports/{id}/generate'], lock: ['POST', '/api/tax/reports/{id}/lock'] },
   ihoadon: { sync: ['POST', '/api/ihoadon/customer-sync'], draft_sync: ['POST', '/api/inv/ihoadon/drafts/{id}/sync-to-crm'], deliver: ['POST', '/api/inv/ihoadon/drafts/deliver'] },
   payroll: { create_employee: ['POST', '/api/payroll/employees'], create_period: ['POST', '/api/payroll/periods'], review: ['POST', '/api/payroll/periods/{id}/review'], lock: ['POST', '/api/payroll/periods/{id}/lock'], payment: ['POST', '/api/payroll/payments'], sync_drive: ['POST', '/api/payroll/sync-drive'] },
+  hkd_contracts: {
+    create_partner: ['POST', '/api/hkd/partners'],
+    update_partner: ['PUT', '/api/hkd/partners/{id}'],
+    create_contract: ['POST', '/api/hkd/contracts'],
+    update_contract: ['PUT', '/api/hkd/contracts/{id}'],
+    reuse_ekyc: ['POST', '/api/hkd/contracts/{id}/reuse-owner-ekyc'],
+    unlock_owner: ['POST', '/api/hkd/contracts/{id}/unlock-owner'],
+    sign_inut: ['POST', '/api/hkd/contracts/{id}/sign-inut'],
+    sync_drive: ['POST', '/api/hkd/contracts/{id}/sync-drive'],
+  },
   email_sync: { update_settings: ['POST', '/api/inv/email-sync/settings'], test: ['POST', '/api/inv/email-sync/test'], run: ['POST', '/api/inv/email-sync/run'] },
   telegram: { connect: ['POST', '/api/telegram/connect'], disconnect: ['DELETE', '/api/telegram/connection'], send: ['POST', '/api/telegram/send'], notify: ['POST', '/api/telegram/send'] },
   customs_drive: { sync: ['POST', '/api/inv/customs-drive/sync/{id}'], assign: ['POST', '/api/inv/customs-drive/folders/{id}/assign'], review: ['POST', '/api/inv/customs-drive/folders/{id}/review'] },

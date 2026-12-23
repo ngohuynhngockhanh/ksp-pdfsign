@@ -4341,6 +4341,123 @@ export const api = {
     );
   },
 
+  // --- Hop dong Ho Kinh Doanh (Ky tay eKYC) ---
+  listHkdPartners(q = "") {
+    const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    return req<{ items: HkdPartnerItem[]; total: number }>(`/api/hkd/partners${qs}`);
+  },
+  createHkdPartner(body: HkdPartnerPayload) {
+    return req<HkdPartnerItem>("/api/hkd/partners", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+  updateHkdPartner(pid: number, body: HkdPartnerPayload) {
+    return req<HkdPartnerItem>(`/api/hkd/partners/${pid}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  },
+  deleteHkdPartner(pid: number) {
+    return req<{ ok: boolean }>(`/api/hkd/partners/${pid}`, { method: "DELETE" });
+  },
+  uploadHkdPartnerDoc(pid: number, kind: string, file: File) {
+    const fd = new FormData();
+    fd.append("kind", kind);
+    fd.append("file", file);
+    return req<{ ok: boolean; kind: string; doc_id: string; partner: HkdPartnerItem }>(
+      `/api/hkd/partners/${pid}/upload-doc`,
+      { method: "POST", body: fd }
+    );
+  },
+  listHkdContracts(params?: { q?: string; status?: string }) {
+    const sp = new URLSearchParams();
+    if (params?.q?.trim()) sp.set("q", params.q.trim());
+    if (params?.status) sp.set("status", params.status);
+    const qs = sp.toString();
+    return req<{
+      items: HkdContractItem[];
+      summary: {
+        total_contracts: number;
+        total_value: number;
+        signed_contracts: number;
+        completed_contracts: number;
+      };
+    }>(`/api/hkd/contracts${qs ? `?${qs}` : ""}`);
+  },
+  getHkdContract(cid: number) {
+    return req<HkdContractDetail>(`/api/hkd/contracts/${cid}`);
+  },
+  createHkdContract(body: HkdContractPayload) {
+    return req<HkdContractDetail>("/api/hkd/contracts", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+  updateHkdContract(cid: number, body: HkdContractPayload) {
+    return req<HkdContractDetail>(`/api/hkd/contracts/${cid}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  },
+  deleteHkdContract(cid: number) {
+    return req<{ ok: boolean }>(`/api/hkd/contracts/${cid}`, { method: "DELETE" });
+  },
+  uploadHkdContractDoc(cid: number, kind: string, file: File, caption = "") {
+    const fd = new FormData();
+    fd.append("kind", kind);
+    fd.append("caption", caption);
+    fd.append("file", file);
+    return req<{ ok: boolean; kind: string; doc_id: string; contract: HkdContractDetail }>(
+      `/api/hkd/contracts/${cid}/upload-doc`,
+      { method: "POST", body: fd }
+    );
+  },
+  deleteHkdResultPhoto(cid: number, idx: number) {
+    return req<{ ok: boolean; contract: HkdContractDetail }>(
+      `/api/hkd/contracts/${cid}/result-photos/${idx}`,
+      { method: "DELETE" }
+    );
+  },
+  reuseHkdOwnerEkyc(cid: number, body: { stage: "contract" | "acceptance"; signed_at?: string }) {
+    return req<{ ok: boolean; contract: HkdContractDetail }>(
+      `/api/hkd/contracts/${cid}/reuse-owner-ekyc`,
+      { method: "POST", body: JSON.stringify(body) }
+    );
+  },
+  unlockHkdOwnerSign(cid: number, stage: "contract" | "acceptance") {
+    return req<{ ok: boolean; contract: HkdContractDetail }>(
+      `/api/hkd/contracts/${cid}/unlock-owner`,
+      { method: "POST", body: JSON.stringify({ stage }) }
+    );
+  },
+  signHkdContractInut(
+    cid: number,
+    body: {
+      stage: "contract" | "acceptance";
+      sign_date?: string;
+      decision_sign_date?: string;
+      cert_id?: string;
+      pin?: string;
+      allow_unsigned_owner?: boolean;
+      sign_decision?: boolean;
+    }
+  ) {
+    return req<{ ok: boolean; stage: string; signed_at: string; contract: HkdContractDetail }>(
+      `/api/hkd/contracts/${cid}/sign-inut`,
+      { method: "POST", body: JSON.stringify(body) }
+    );
+  },
+  verifyHkdContractSignatures(cid: number) {
+    return req<HkdVerifyResult>(`/api/hkd/contracts/${cid}/verify-signature`);
+  },
+  syncHkdContractDrive(cid: number) {
+    return req<{ ok: boolean; files: string[]; drive_folder: string; drive_link: string }>(
+      `/api/hkd/contracts/${cid}/sync-drive`,
+      { method: "POST" }
+    );
+  },
+
   // --- Doc Tracking (Theo doi luot xem) ---
   async getDocTracking(docPk: number) {
     return req<{
@@ -7638,5 +7755,226 @@ export interface ScannerSaveResponse {
   size_bytes: number;
   page_count: number;
   warnings: string[];
+}
+
+export interface HkdBusinessLine {
+  code: string;
+  name: string;
+  detail?: string;
+  is_primary?: boolean;
+}
+
+export interface HkdPartnerPayload {
+  code?: string;
+  name: string;
+  tax_code: string;
+  reg_number?: string;
+  reg_date?: string;
+  address?: string;
+  owner_name: string;
+  owner_id_card?: string;
+  owner_id_card_date?: string;
+  owner_id_card_place?: string;
+  owner_phone?: string;
+  owner_email?: string;
+  bank_account?: string;
+  bank_name?: string;
+  bank_account_holder?: string;
+  business_lines: HkdBusinessLine[];
+  notes?: string;
+}
+
+export interface HkdPartnerItem extends HkdPartnerPayload {
+  id: number;
+  code: string;
+  dkkd_doc_id: string;
+  dkkd_extra_doc_id: string;
+  id_card_front_doc_id: string;
+  id_card_back_doc_id: string;
+  has_cached_ekyc: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface HkdWorkPackage {
+  code: string;
+  name: string;
+  scope?: string;
+  kpi: string;
+  vsic: string;
+  unit?: string;
+  qty?: number;
+  unit_price?: number;
+  amount: number;
+}
+
+export interface HkdChecklistItem {
+  key: string;
+  label: string;
+  ok: boolean;
+}
+
+export interface HkdContractChecklist {
+  status: string;
+  stage1: HkdChecklistItem[];
+  stage2: HkdChecklistItem[];
+  stage1_ok: boolean;
+  stage2_ok: boolean;
+  stage1_done: number;
+  stage1_total: number;
+  stage2_done: number;
+  stage2_total: number;
+}
+
+export interface HkdContractPayload {
+  partner_id?: number | null;
+  contract_code: string;
+  decision_code?: string;
+  contract_category?: string;
+  accounting_mode?: string;
+  title: string;
+  project_name?: string;
+  location?: string;
+  decision_date?: string;
+  contract_date: string;
+  expected_acceptance_date?: string;
+  acceptance_date?: string;
+  hkd_name?: string;
+  hkd_tax_code?: string;
+  hkd_reg_number?: string;
+  hkd_address?: string;
+  owner_name?: string;
+  owner_id_card?: string;
+  owner_id_card_date?: string;
+  owner_id_card_place?: string;
+  owner_phone?: string;
+  owner_email?: string;
+  bank_account?: string;
+  bank_name?: string;
+  bank_account_holder?: string;
+  business_lines?: HkdBusinessLine[];
+  total_amount?: number;
+  deposit_amount?: number;
+  warranty_months?: number;
+  pay_on_acceptance_only?: boolean;
+  full_ip_transfer?: boolean;
+  include_rd_decision?: boolean;
+  items: HkdWorkPackage[];
+  custom_terms?: string;
+  note?: string;
+  acceptance_enabled?: boolean;
+  deliverable_package_name?: string;
+  deliverable_sha256?: string;
+  test_summary?: string;
+  acceptance_notes?: string;
+  invoice_number?: string;
+  invoice_date?: string;
+  owner_signed_at?: string;
+  acceptance_owner_signed_at?: string;
+}
+
+export interface HkdContractItem {
+  id: number;
+  partner_id: number | null;
+  contract_code: string;
+  decision_code: string;
+  contract_category: string;
+  accounting_mode: string;
+  title: string;
+  project_name: string;
+  location: string;
+  decision_date: string;
+  contract_date: string;
+  expected_acceptance_date: string;
+  acceptance_date: string;
+  hkd_name: string;
+  hkd_tax_code: string;
+  hkd_reg_number: string;
+  hkd_address: string;
+  owner_name: string;
+  owner_id_card: string;
+  owner_id_card_date: string;
+  owner_id_card_place: string;
+  owner_phone: string;
+  owner_email: string;
+  bank_account: string;
+  bank_name: string;
+  bank_account_holder: string;
+  business_lines: HkdBusinessLine[];
+  total_amount: number;
+  deposit_amount: number;
+  warranty_months: number;
+  pay_on_acceptance_only: boolean;
+  full_ip_transfer: boolean;
+  include_rd_decision: boolean;
+  is_signed_by_owner: boolean;
+  owner_signed_at: string | null;
+  owner_signed_actual_at: string | null;
+  is_signed_by_inut: boolean;
+  inut_signed_at: string | null;
+  acceptance_enabled: boolean;
+  is_acceptance_signed_by_owner: boolean;
+  acceptance_owner_signed_at: string | null;
+  is_acceptance_signed_by_inut: boolean;
+  acceptance_inut_signed_at: string | null;
+  status: string;
+  checklist: HkdContractChecklist;
+  portal_token: string;
+  portal_url: string;
+  drive_synced_at: string | null;
+  drive_folder: string;
+  drive_link: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface HkdContractDetail extends HkdContractItem {
+  items: HkdWorkPackage[];
+  custom_terms: string;
+  note: string;
+  owner_signed_ip: string;
+  has_owner_face: boolean;
+  owner_signature_data: string;
+  owner_face_photo_data: string;
+  owner_face_doc_id: string;
+  contract_pdf_doc_id: string;
+  decision_pdf_doc_id: string;
+  deliverable_package_name: string;
+  deliverable_sha256: string;
+  test_summary: string;
+  acceptance_notes: string;
+  result_photos: Array<{ doc_id: string; caption: string; filename?: string }>;
+  acceptance_pdf_doc_id: string;
+  liquidation_pdf_doc_id: string;
+  dkkd_doc_id: string;
+  dkkd_extra_doc_id: string;
+  id_card_front_doc_id: string;
+  id_card_back_doc_id: string;
+  bank_proof_doc_id: string;
+  invoice_doc_id: string;
+  invoice_number: string;
+  invoice_date: string;
+}
+
+export interface HkdVerifyDocEntry {
+  present: boolean;
+  valid: boolean;
+  error?: string;
+  signatures: Array<{
+    signer_cn?: string;
+    issuer_cn?: string;
+    intact?: boolean;
+    valid?: boolean;
+    trusted?: boolean;
+    signed_at?: string;
+  }>;
+}
+
+export interface HkdVerifyResult {
+  contract_code: string;
+  decision: HkdVerifyDocEntry;
+  contract: HkdVerifyDocEntry;
+  acceptance: HkdVerifyDocEntry;
+  liquidation: HkdVerifyDocEntry;
 }
 
