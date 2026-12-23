@@ -609,6 +609,7 @@ class Client:
                     "invoice_series": str(origin_invoice.get("invoice_series") or ""),
                     "invoice_date": str(origin_invoice.get("invoice_date") or ""),
                     "invoice_number": inv_no,
+                    **({"seller_sign_name": seller_name} if signature_status == "NGUOI_BAN_KY" else {}),
                 },
             }
         }
@@ -635,9 +636,24 @@ class Client:
         data = self.post("/public/helper/coordinate-token", {"key": key, "contentFile": b64})
         return data if isinstance(data, dict) else {}
 
+    def get_invoice_report(self, report_id: str, include_file_content: bool = False) -> dict:
+        """Lấy chi tiết 1 biên bản xử lý hóa đơn (/invoice-reports/{id})."""
+        params = [("options[file_content]", "1")] if include_file_content else None
+        data = self.get(f"/invoice-reports/{report_id}", params=params)
+        if isinstance(data, dict) and isinstance(data.get("invoice_report"), dict):
+            return data["invoice_report"]
+        return data if isinstance(data, dict) else {}
+
     def create_invoice_report(self, report_payload: dict[str, Any]) -> dict:
         """Tạo biên bản xử lý hóa đơn trên iHOADON (POST /invoice-reports)."""
         data = self.post("/invoice-reports", report_payload)
+        if isinstance(data, dict) and isinstance(data.get("invoice_report"), dict):
+            return data["invoice_report"]
+        return data if isinstance(data, dict) else {}
+
+    def update_invoice_report(self, report_id: str, report_payload: dict[str, Any]) -> dict:
+        """Cập nhật biên bản xử lý hóa đơn trên iHOADON (PUT /invoice-reports/{id})."""
+        data = self.put(f"/invoice-reports/{report_id}", report_payload)
         if isinstance(data, dict) and isinstance(data.get("invoice_report"), dict):
             return data["invoice_report"]
         return data if isinstance(data, dict) else {}

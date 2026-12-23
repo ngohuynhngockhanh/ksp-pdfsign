@@ -38,6 +38,55 @@ def _load_products(args: argparse.Namespace) -> list[dict]:
     }]
 
 
+def _parse_coordinate_box(coord_raw: str, *, min_height: float = 72.0) -> tuple[float, float, float, float]:
+    """Chuyển chuỗi tọa độ iHOADON ('x1;x2;y1;y2' hoặc 'x1;y1') sang box (x1, y1, x2, y2) PDF BL."""
+    parts = [float(p.strip()) for p in str(coord_raw or "").split(";") if p.strip()]
+    if len(parts) == 4:
+        lx, rx = sorted((parts[0], parts[1]))
+        by, ty = sorted((parts[2], parts[3]))
+        if (ty - by) < min_height:
+            top = ty + 4.0
+            bottom = max(top - min_height, 18.0)
+            return (lx, bottom, rx, top)
+        return (lx, by, rx, ty)
+    if len(parts) == 2:
+        x1, y1 = parts
+        return (x1, max(y1 - 20.0, 18.0), x1 + 240.0, y1 + 52.0)
+    raise RuntimeError(f"Định dạng tọa độ ký không hợp lệ từ iHOADON: {coord_raw!r}")
+
+
+def _pick_active_cert(certs: list, *, tax_code: str = "4401053694", now: datetime | None = None) -> str:
+    """Chọn chứng thư số còn hạn khớp MST (ưu tiên WIN-CA rồi tới hạn xa nhất)."""
+    matched = [c for c in certs if not tax_code or tax_code in (getattr(c, "subject", "") or "")]
+    if not matched:
+        raise RuntimeError(f"Không tìm thấy chứng thư số MST {tax_code} trên máy Windows")
+
+    ref_naive = (now or datetime.now()).replace(tzinfo=None)
+    active = []
+    for cert in matched:
+        valid_to_raw = str(getattr(cert, "valid_to", "") or "").strip()
+        if valid_to_raw:
+            try:
+                exp_dt = datetime.fromisoformat(valid_to_raw.replace("Z", "+00:00")).replace(tzinfo=None)
+                if exp_dt <= ref_naive:
+                    continue
+            except ValueError:
+                pass
+        active.append(cert)
+
+    if not active:
+        raise RuntimeError(f"Tất cả chứng thư số MST {tax_code} trên máy Windows đều đã hết hạn")
+
+    chosen = max(
+        active,
+        key=lambda c: (
+            1 if "WINCA" in (getattr(c, "issuer", "") or "").upper() else 0,
+            str(getattr(c, "valid_to", "") or ""),
+        ),
+    )
+    return str(chosen.id)
+
+
 def _sign_report_pdf_with_winca(
     settings,
     client: ihoadon.Client,
@@ -55,25 +104,23 @@ def _sign_report_pdf_with_winca(
     if not coord_raw or ";" not in coord_raw:
         raise RuntimeError(f"Không lấy được tọa độ ký 11SignSeller11 từ iHOADON: {coord_info}")
 
-    x1, y1 = (float(part.strip()) for part in coord_raw.split(";", 1))
+    x1, y1, x2, y2 = _parse_coordinate_box(coord_raw)
     page_count = int(IncrementalPdfFileWriter(io.BytesIO(pdf_bytes)).prev.root["/Pages"]["/Count"])
     page_idx = max(page_count - 1, 0) if page_sign == "PAGE_LAST" else max(int(page_sign) - 1, 0)
 
-    host = win_ip or settings.win_agent_default_ip or "192.168.1.12"
+    host = win_ip or settings.agent_default_ip or "192.168.1.12"
     pin = ihoadon_sign._resolve_token_pin(settings)
     if not pin:
         raise RuntimeError("Thiếu TOKEN_PIN trong .env để ký USB Token WIN-CA")
     certs = token_backend.list_certs(settings, host, "")
-    matched = [c for c in certs if "4401053694" in (c.subject or "")]
-    if not matched:
-        raise RuntimeError("Không tìm thấy chứng thư số MST 4401053694 trên máy Windows")
+    cert_id = _pick_active_cert(certs, tax_code=(settings.ihoadon_tax_code or "4401053694").strip())
 
     temp_doc_id = storage.save_upload(pdf_bytes, suffix=".pdf")
     req = SignRequest(
         doc_id=temp_doc_id,
         agent=AgentTarget(ip=host, admin_password="", pin=pin),
-        cert_id=matched[0].cert_id,
-        rect=Rect(page=page_idx, x1=x1, y1=max(y1 - 20, 10), x2=x1 + 220, y2=y1 + 65),
+        cert_id=cert_id,
+        rect=Rect(page=page_idx, x1=x1, y1=y1, x2=x2, y2=y2),
     )
     signed_doc_id, _label = signing.sign_document(settings, req)
     return storage.read_doc(signed_doc_id)
@@ -120,8 +167,9 @@ def main() -> int:
     add_report_args(p_prev)
     p_prev.add_argument("--out", required=True, help="Đường dẫn lưu PDF xem trước")
 
-    p_rep = sub.add_parser("create-report", help="Tạo biên bản trên iHOADON (tùy chọn ký số bên bán)")
+    p_rep = sub.add_parser("create-report", help="Tạo/cập nhật biên bản trên iHOADON (tùy chọn ký số bên bán)")
     add_report_args(p_rep)
+    p_rep.add_argument("--report-id", default="", help="UUID biên bản sẵn có để PUT cập nhật thay vì POST mới")
     p_rep.add_argument("--sign-seller", action="store_true", help="Ký số WIN-CA bên bán tại 11SignSeller11")
     p_rep.add_argument("--win-ip", default="", help="IP máy Windows gắn USB Token")
     p_rep.add_argument("--out", default="", help="Đường dẫn lưu bản PDF biên bản")
@@ -172,14 +220,20 @@ def main() -> int:
             fname, pdf_bytes = client.preview_invoice_report_pdf(payload)
             if args.sign_seller:
                 pdf_bytes = _sign_report_pdf_with_winca(settings, client, pdf_bytes, win_ip=args.win_ip)
-                payload["invoice_report"]["seller_sign_date"] = f"{payload['invoice_report']['doc_relate_date']} 12:00:00"
+                payload["invoice_report"]["seller_sign_date"] = datetime.now(VN_TZ).strftime("%Y-%m-%d %H:%M:%S")
                 payload["invoice_report"]["seller_sign_position"] = ""
+                payload["invoice_report"]["json_data"]["seller_sign_name"] = (
+                    payload["invoice_report"]["json_data"]["seller_name"]
+                )
             payload["invoice_report"]["file_content"] = base64.b64encode(pdf_bytes).decode("ascii")
             if args.out:
                 out_path = Path(args.out)
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 out_path.write_bytes(pdf_bytes)
-            created = client.create_invoice_report(payload)
+            if args.report_id:
+                created = client.update_invoice_report(args.report_id, payload)
+            else:
+                created = client.create_invoice_report(payload)
             print(json.dumps(created, ensure_ascii=False, indent=2))
             return 0
 

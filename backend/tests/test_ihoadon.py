@@ -60,10 +60,19 @@ class FakeHTTP:
         self.put_calls.append((url, json))
         if url.endswith("/api/new/invoices/draft-1"):
             return FakeResponse({"invoice": {"id": "draft-1", "status": "GHI_TAM"}})
+        if url.endswith("/api/invoice-reports/rep-1"):
+            return FakeResponse({"invoice_report": {"id": "rep-1", "status": "HOAT_DONG", "signature_status": "NGUOI_BAN_KY"}})
         raise AssertionError(url)
 
     def get(self, url, params=None, headers=None):
         params = dict(params or [])
+        if url.endswith("/api/invoice-reports/rep-1"):
+            return FakeResponse({"invoice_report": {
+                "id": "rep-1",
+                "status": "HOAT_DONG",
+                "signature_status": "NGUOI_BAN_KY",
+                "include_file": params.get("options[file_content]"),
+            }})
         if url.endswith("/api/templates"):
             return FakeResponse({"templates": [{
                 "id": "tpl-1", "template_code": "1", "invoice_series": "C26TPK",
@@ -343,6 +352,53 @@ def test_adjustment_draft_and_report_helpers():
 
     created_rep = client.create_invoice_report(rep_payload)
     assert created_rep["id"] == "rep-1"
+    fetched_rep = client.get_invoice_report("rep-1", include_file_content=True)
+    assert fetched_rep["include_file"] == "1"
+    signed_payload = client.build_adjustment_report_payload(
+        origin,
+        doc_relate_symbol="02/2026/BB-ĐCHĐ",
+        doc_relate_date="2026-12-23",
+        adjustment_reason="Dừng dịch vụ cơ sở 08",
+        adjustment_content_before="5 gói = 5.000.000 đ",
+        adjustment_content_after="-5 gói = -5.000.000 đ",
+        signature_status="NGUOI_BAN_KY",
+    )
+    assert signed_payload["invoice_report"]["json_data"]["seller_sign_name"] == signed_payload["invoice_report"]["json_data"]["seller_name"]
+    updated_rep = client.update_invoice_report("rep-1", signed_payload)
+    assert updated_rep["signature_status"] == "NGUOI_BAN_KY"
+    assert fake.put_calls[-1][0].endswith("/api/invoice-reports/rep-1")
     mail_res = client.send_invoice_report_email("rep-1", ["a@test.vn", "b@test.vn"])
     assert mail_res["status"] == "success"
     assert fake.posted[-1][1] == {"invoice_report": {"id": "rep-1", "email": "a@test.vn;b@test.vn"}}
+
+
+def test_adjustment_cli_coordinate_and_cert_selection():
+    import importlib.util
+    from datetime import datetime
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "ihoadon_adjustment",
+        Path(__file__).resolve().parent.parent.parent / "scripts" / "ihoadon_adjustment.py",
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    assert mod._parse_coordinate_box("38;278;54;94") == (38.0, 26.0, 278.0, 98.0)
+    assert mod._parse_coordinate_box("40;80") == (40.0, 60.0, 280.0, 132.0)
+
+    certs = [
+        SimpleNamespace(
+            id="EXPIRED_LCS",
+            subject="OID.0.9.2342.19200300.100.1.1=MST:4401053694, CN=CONG TY INUT",
+            issuer="CN=LCS-CA G1",
+            valid_to="2025-03-20T17:50:36",
+        ),
+        SimpleNamespace(
+            id="ACTIVE_WINCA",
+            subject="OID.0.9.2342.19200300.100.1.1=MST:4401053694, CN=CONG TY INUT",
+            issuer="C=VN, O=WINGROUP, CN=WINCA",
+            valid_to="2027-06-15T15:47:23",
+        ),
+    ]
+    assert mod._pick_active_cert(certs, tax_code="4401053694", now=datetime(2026, 12, 23, 13, 0, 0)) == "ACTIVE_WINCA"
