@@ -1244,9 +1244,9 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
     is_nebi = "NEBI" in code_up or "PYMID" in code_up or c.id == 7
     is_kaly = (not is_kaly_nguyenhue) and ("KALY" in code_up)
     if is_kaly_nguyenhue:
-        # HĐ Khoán Maintain T12 Kaly Pickleball (inut_204_157) & Remote Setup Sân Pickleball Nguyễn Huệ — Bà Lê Thị Bích Lệ (inut_204_165, HĐĐT 64/C26TPK ngày 19/12/2026), ký 10/12/2026, nghiệm thu KSPCam 23/12/2026
+        # HĐ Khoán Maintain T12 Kaly Pickleball (inut_204_157) & Remote Setup Sân Pickleball Nguyễn Huệ — Bà Lê Thị Bích Lệ (inut_204_165, HĐĐT 64/C26TPK ngày 19/12/2026), ký 10/12/2026, nghiệm thu KSPCam 23/12/2026, thanh toán UNC Techcombank FT26357362158164 lúc 12:48:53 ngày 23/12/2026
         app2_dt = datetime(2026, 12, 23, 11, 36, 27)
-        app3_dt = datetime(2026, 12, 23, 14, 18, 43)
+        app3_dt = datetime(2026, 12, 23, 12, 56, 37)
     elif is_dossier:
         if "01122026-09" in code_up or c.contract_date == "2026-12-01":
             app2_dt = datetime(2026, 12, 16, 11, 18, 27)
