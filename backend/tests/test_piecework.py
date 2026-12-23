@@ -569,12 +569,12 @@ def test_piecework_kaly_nguyenhue_maintain_setup_pdfs(client):
     create_res = client.post(
         "/api/piecework/contracts",
         json={
-            "contract_code": "05122026-10/HĐGK-INUT-KALY-NGUYENHUE",
+            "contract_code": "10122026-10/HĐGK-INUT-KALY-NGUYENHUE",
             "contract_type": "thi_cong",
             "title": "Hợp đồng giao khoán dịch vụ kỹ thuật từ xa: Bảo trì vận hành Kaly Pickleball & Cài đặt bàn giao Sân Pickleball Nguyễn Huệ",
             "project_name": "Gói dịch vụ kỹ thuật từ xa (Remote Setup & Maintain) Tháng 12/2026 — Kaly Pickleball (inut_204_157) & Sân Pickleball Nguyễn Huệ (inut_204_165)",
             "location": "Thực hiện trực tuyến từ xa qua mạng Internet (Remote Setup & Maintain)",
-            "contract_date": "2026-12-05",
+            "contract_date": "2026-12-10",
             "worker_name": "Nguyễn Quốc Tiến",
             "worker_id_card": "083098000031",
             "worker_address": "38/8N ấp 2 xã đông thạnh TP. Hồ Chí Minh",
@@ -632,8 +632,8 @@ def test_piecework_kaly_nguyenhue_maintain_setup_pdfs(client):
         t2 = _pdf_text(p2.content)
         t3 = _pdf_text(p3.content)
 
-        assert "05122026-10/HĐGK-INUT-KALY-NGUYENHUE" in t1
-        assert "05 tháng 12 năm 2026" in t1
+        assert "10122026-10/HĐGK-INUT-KALY-NGUYENHUE" in t1
+        assert "10 tháng 12 năm 2026" in t1
         assert "23/12/2026" in t1
         assert "64/C26TPK" in t1
         assert "KN PICKLEBALL" not in t1

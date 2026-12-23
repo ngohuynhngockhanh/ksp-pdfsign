@@ -1169,6 +1169,7 @@ def render_piecework_pdf(c: PieceworkContract) -> bytes:
     is_dossier = (c.contract_type == "ho_so") or ("HSKH" in code_up)
     is_kaly_nguyenhue = (c.contract_type != "mua_ban_ca_nhan") and (
         ("KALY" in code_up and ("NGUYENHUE" in code_up or "NH" in code_up or "MNT" in code_up))
+        or ("10122026-10" in code_up)
         or ("05122026-10" in code_up)
     )
     not_custom = (not is_dossier) and (not is_kaly_nguyenhue)
@@ -1232,6 +1233,7 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
     is_dossier = (c.contract_type == "ho_so") or ("HSKH" in code_up)
     is_kaly_nguyenhue = (c.contract_type != "mua_ban_ca_nhan") and (
         ("KALY" in code_up and ("NGUYENHUE" in code_up or "NH" in code_up or "MNT" in code_up))
+        or ("10122026-10" in code_up)
         or ("05122026-10" in code_up)
     )
     is_fuji = "FUJI" in code_up or c.id == 2
@@ -1242,7 +1244,7 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
     is_nebi = "NEBI" in code_up or "PYMID" in code_up or c.id == 7
     is_kaly = (not is_kaly_nguyenhue) and ("KALY" in code_up)
     if is_kaly_nguyenhue:
-        # HĐ Khoán Maintain T12 Kaly Pickleball (inut_204_157) & Remote Setup Sân Pickleball Nguyễn Huệ — Bà Lê Thị Bích Lệ (inut_204_165, HĐĐT 64/C26TPK ngày 19/12/2026), ký 05/12/2026, nghiệm thu KSPCam 23/12/2026
+        # HĐ Khoán Maintain T12 Kaly Pickleball (inut_204_157) & Remote Setup Sân Pickleball Nguyễn Huệ — Bà Lê Thị Bích Lệ (inut_204_165, HĐĐT 64/C26TPK ngày 19/12/2026), ký 10/12/2026, nghiệm thu KSPCam 23/12/2026
         app2_dt = datetime(2026, 12, 23, 11, 36, 27)
         app3_dt = datetime(2026, 12, 23, 14, 18, 43)
     elif is_dossier:
@@ -1330,6 +1332,7 @@ def render_appendix2_pdf(c: PieceworkContract) -> bytes:
     is_dossier_app2 = (c.contract_type == "ho_so") or ("HSKH" in code_up_app2)
     is_kaly_nguyenhue_app2 = (c.contract_type != "mua_ban_ca_nhan") and (
         ("KALY" in code_up_app2 and ("NGUYENHUE" in code_up_app2 or "NH" in code_up_app2 or "MNT" in code_up_app2))
+        or ("10122026-10" in code_up_app2)
         or ("05122026-10" in code_up_app2)
     )
     not_custom_app2 = (not is_dossier_app2) and (not is_kaly_nguyenhue_app2)
@@ -1395,6 +1398,7 @@ def render_appendix3_pdf(c: PieceworkContract) -> bytes:
     is_dossier_app3 = (c.contract_type == "ho_so") or ("HSKH" in code_up_app3)
     is_kaly_nguyenhue_app3 = (c.contract_type != "mua_ban_ca_nhan") and (
         ("KALY" in code_up_app3 and ("NGUYENHUE" in code_up_app3 or "NH" in code_up_app3 or "MNT" in code_up_app3))
+        or ("10122026-10" in code_up_app3)
         or ("05122026-10" in code_up_app3)
     )
     ctx = {
