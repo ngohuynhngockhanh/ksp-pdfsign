@@ -1165,7 +1165,13 @@ def render_piecework_pdf(c: PieceworkContract) -> bytes:
 
     app2_dt, _ = _calculate_appendix_dates(c)
     acceptance_date_display = f"{app2_dt.day:02d}/{app2_dt.month:02d}/{app2_dt.year}"
-    is_dossier = (c.contract_type == "ho_so") or ("HSKH" in (c.contract_code or "").upper())
+    code_up = (c.contract_code or "").upper()
+    is_dossier = (c.contract_type == "ho_so") or ("HSKH" in code_up)
+    is_kaly_nguyenhue = (c.contract_type != "mua_ban_ca_nhan") and (
+        ("KALY" in code_up and ("NGUYENHUE" in code_up or "NH" in code_up or "MNT" in code_up))
+        or ("05122026-10" in code_up)
+    )
+    not_custom = (not is_dossier) and (not is_kaly_nguyenhue)
 
     ctx = {
         "contract_code": c.contract_code,
@@ -1205,11 +1211,12 @@ def render_piecework_pdf(c: PieceworkContract) -> bytes:
         "transfer_memo": transfer_memo,
         "contract_type": c.contract_type or "thi_cong",
         "is_mua_ban": (c.contract_type == "mua_ban_ca_nhan"),
-        "is_software": (not is_dossier) and ("RK3528" in (c.contract_code or "").upper() or "PM" in (c.contract_code or "").upper() or (c.contract_type or "") == "gia_cong"),
-        "is_pickleball": (not is_dossier) and ("PICKLE" in (c.contract_code or "").upper() or "NGUYENHUE" in (c.contract_code or "").upper() or c.id == 5),
-        "is_viethung": (not is_dossier) and ("VIETHUNG" in (c.contract_code or "").upper() or "VHP" in (c.contract_code or "").upper() or c.id == 6),
-        "is_nebi": (not is_dossier) and ("NEBI" in (c.contract_code or "").upper() or "PYMID" in (c.contract_code or "").upper() or c.id == 7),
-        "is_kaly": (not is_dossier) and ("KALY" in (c.contract_code or "").upper()),
+        "is_software": not_custom and ("RK3528" in code_up or "PM" in code_up or (c.contract_type or "") == "gia_cong"),
+        "is_pickleball": not_custom and ("PICKLE" in code_up or "NGUYENHUE" in code_up or c.id == 5),
+        "is_viethung": not_custom and ("VIETHUNG" in code_up or "VHP" in code_up or c.id == 6),
+        "is_nebi": not_custom and ("NEBI" in code_up or "PYMID" in code_up or c.id == 7),
+        "is_kaly": not_custom and ("KALY" in code_up),
+        "is_kaly_nguyenhue": is_kaly_nguyenhue,
         "is_dossier": is_dossier,
         "payment_method": "cash" if is_cash else "bank_transfer",
         "is_cash": is_cash,
@@ -1223,14 +1230,22 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
     """Tinh toan ngay ky Phu luc 2 (nghiem thu) va Phu luc 3 (thanh toan)."""
     code_up = (c.contract_code or "").upper()
     is_dossier = (c.contract_type == "ho_so") or ("HSKH" in code_up)
+    is_kaly_nguyenhue = (c.contract_type != "mua_ban_ca_nhan") and (
+        ("KALY" in code_up and ("NGUYENHUE" in code_up or "NH" in code_up or "MNT" in code_up))
+        or ("05122026-10" in code_up)
+    )
     is_fuji = "FUJI" in code_up or c.id == 2
     is_mkt = "MKT" in code_up or c.id == 3
     is_rk = "RK3528" in code_up or "RK3518" in code_up or c.id == 4
-    is_pickleball = "PICKLE" in code_up or c.id == 5
+    is_pickleball = (not is_kaly_nguyenhue) and ("PICKLE" in code_up or c.id == 5)
     is_viethung = "VIETHUNG" in code_up or "VHP" in code_up or c.id == 6
     is_nebi = "NEBI" in code_up or "PYMID" in code_up or c.id == 7
-    is_kaly = "KALY" in code_up
-    if is_dossier:
+    is_kaly = (not is_kaly_nguyenhue) and ("KALY" in code_up)
+    if is_kaly_nguyenhue:
+        # HĐ Khoán Maintain T12 Kaly Pickleball (inut_204_157) & Remote Setup Sân Pickleball Nguyễn Huệ — Bà Lê Thị Bích Lệ (inut_204_165, HĐĐT 64/C26TPK ngày 19/12/2026), ký 05/12/2026, nghiệm thu KSPCam 23/12/2026
+        app2_dt = datetime(2026, 12, 23, 11, 36, 27)
+        app3_dt = datetime(2026, 12, 23, 14, 18, 43)
+    elif is_dossier:
         if "01122026-09" in code_up or c.contract_date == "2026-12-01":
             app2_dt = datetime(2026, 12, 16, 11, 18, 27)
             app3_dt = datetime(2026, 12, 16, 11, 57, 43)
@@ -1311,7 +1326,13 @@ def render_appendix2_pdf(c: PieceworkContract) -> bytes:
         except Exception as e:
             logger.warning("Could not read site photos for Appendix 2: %s", e)
 
-    is_dossier_app2 = (c.contract_type == "ho_so") or ("HSKH" in (c.contract_code or "").upper())
+    code_up_app2 = (c.contract_code or "").upper()
+    is_dossier_app2 = (c.contract_type == "ho_so") or ("HSKH" in code_up_app2)
+    is_kaly_nguyenhue_app2 = (c.contract_type != "mua_ban_ca_nhan") and (
+        ("KALY" in code_up_app2 and ("NGUYENHUE" in code_up_app2 or "NH" in code_up_app2 or "MNT" in code_up_app2))
+        or ("05122026-10" in code_up_app2)
+    )
+    not_custom_app2 = (not is_dossier_app2) and (not is_kaly_nguyenhue_app2)
     ctx = {
         "contract_code": c.contract_code,
         "contract_date_display": contract_date_display,
@@ -1332,10 +1353,11 @@ def render_appendix2_pdf(c: PieceworkContract) -> bytes:
         "worker_face_photo_data": c.worker_face_photo_data,
         "contract_type": c.contract_type or "thi_cong",
         "is_mua_ban": (c.contract_type == "mua_ban_ca_nhan"),
-        "is_software": (not is_dossier_app2) and ("RK3528" in (c.contract_code or "").upper() or "PM" in (c.contract_code or "").upper() or (c.contract_type or "") == "gia_cong"),
-        "is_pickleball": (not is_dossier_app2) and ("PICKLE" in (c.contract_code or "").upper() or c.id == 5),
-        "is_viethung": (not is_dossier_app2) and ("VIETHUNG" in (c.contract_code or "").upper() or "VHP" in (c.contract_code or "").upper() or c.id == 6),
-        "is_kaly": (not is_dossier_app2) and ("KALY" in (c.contract_code or "").upper()),
+        "is_software": not_custom_app2 and ("RK3528" in code_up_app2 or "PM" in code_up_app2 or (c.contract_type or "") == "gia_cong"),
+        "is_pickleball": not_custom_app2 and ("PICKLE" in code_up_app2 or c.id == 5),
+        "is_viethung": not_custom_app2 and ("VIETHUNG" in code_up_app2 or "VHP" in code_up_app2 or c.id == 6),
+        "is_kaly": not_custom_app2 and ("KALY" in code_up_app2),
+        "is_kaly_nguyenhue": is_kaly_nguyenhue_app2,
         "is_dossier": is_dossier_app2,
         "payment_method": "cash" if (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash" else "bank_transfer",
         "is_cash": (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash",
@@ -1369,7 +1391,12 @@ def render_appendix3_pdf(c: PieceworkContract) -> bytes:
         except Exception as e:
             logger.warning("Could not read bank proof for Appendix 3: %s", e)
 
-    is_dossier_app3 = (c.contract_type == "ho_so") or ("HSKH" in (c.contract_code or "").upper())
+    code_up_app3 = (c.contract_code or "").upper()
+    is_dossier_app3 = (c.contract_type == "ho_so") or ("HSKH" in code_up_app3)
+    is_kaly_nguyenhue_app3 = (c.contract_type != "mua_ban_ca_nhan") and (
+        ("KALY" in code_up_app3 and ("NGUYENHUE" in code_up_app3 or "NH" in code_up_app3 or "MNT" in code_up_app3))
+        or ("05122026-10" in code_up_app3)
+    )
     ctx = {
         "contract_code": c.contract_code,
         "contract_date_display": contract_date_display,
@@ -1392,7 +1419,8 @@ def render_appendix3_pdf(c: PieceworkContract) -> bytes:
         "worker_face_photo_data": c.worker_face_photo_data,
         "location": c.location or "Hiện trường công trình",
         "is_mua_ban": (c.contract_type == "mua_ban_ca_nhan"),
-        "is_kaly": (not is_dossier_app3) and ("KALY" in (c.contract_code or "").upper()),
+        "is_kaly": (not is_dossier_app3) and (not is_kaly_nguyenhue_app3) and ("KALY" in code_up_app3),
+        "is_kaly_nguyenhue": is_kaly_nguyenhue_app3,
         "is_dossier": is_dossier_app3,
         "payment_method": "cash" if (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash" else "bank_transfer",
         "is_cash": (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash",

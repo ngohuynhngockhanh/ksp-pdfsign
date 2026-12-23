@@ -560,3 +560,93 @@ def test_piecework_ho_so_dossier_contract_and_pdfs(client):
         assert "Bốn triệu đồng" in t3
     finally:
         client.delete(f"/api/piecework/contracts/{cid}")
+
+
+def test_piecework_kaly_nguyenhue_maintain_setup_pdfs(client):
+    """Verify combined Kaly Maintain + Nguyen Hue Pickleball Remote Setup contract renders dedicated templates without colliding with KN Pickleball or Kaly AI #8."""
+    client.post("/api/login", json={"username": "admin", "password": "NhapHang123@"})
+
+    create_res = client.post(
+        "/api/piecework/contracts",
+        json={
+            "contract_code": "05122026-10/HĐGK-INUT-KALY-NGUYENHUE",
+            "contract_type": "thi_cong",
+            "title": "Hợp đồng giao khoán dịch vụ kỹ thuật từ xa: Bảo trì vận hành Kaly Pickleball & Cài đặt bàn giao Sân Pickleball Nguyễn Huệ",
+            "project_name": "Gói dịch vụ kỹ thuật từ xa (Remote Setup & Maintain) Tháng 12/2026 — Kaly Pickleball (inut_204_157) & Sân Pickleball Nguyễn Huệ (inut_204_165)",
+            "location": "Thực hiện trực tuyến từ xa qua mạng Internet (Remote Setup & Maintain)",
+            "contract_date": "2026-12-05",
+            "worker_name": "Nguyễn Quốc Tiến",
+            "worker_id_card": "083098000031",
+            "worker_address": "38/8N ấp 2 xã đông thạnh TP. Hồ Chí Minh",
+            "worker_phone": "0344214020",
+            "worker_bank_account": "1063394046",
+            "worker_bank_name": "Vietcombank",
+            "total_amount": 3350000.0,
+            "items": [
+                {
+                    "ten": "Bảo trì vận hành từ xa hệ thống Camera & AI cụm sân Kaly Pickleball (inut_204_157)",
+                    "dvt": "Gói",
+                    "so_luong": 1,
+                    "don_gia": 1550000.0,
+                    "thanh_tien": 1550000.0,
+                },
+                {
+                    "ten": "Cài đặt, cấu hình từ xa bàn giao iNut Manager Prime v2 cho Sân Pickleball Nguyễn Huệ (inut_204_165)",
+                    "dvt": "Gói",
+                    "so_luong": 1,
+                    "don_gia": 1800000.0,
+                    "thanh_tien": 1800000.0,
+                },
+            ],
+        },
+    )
+    assert create_res.status_code == 200
+    created = create_res.json()
+    cid = created["id"]
+    token = created["portal_token"]
+
+    try:
+        det_res = client.get(f"/api/piecework/contracts/{cid}")
+        assert det_res.status_code == 200
+        det = det_res.json()
+        assert det["tax_amount"] == 0.0
+        assert det["net_amount"] == 3350000.0
+        assert det["deficiency"]["is_sub_5m"] is True
+
+        p1 = client.get(f"/api/public/khoan/{token}/pdf")
+        p2 = client.get(f"/api/public/khoan/{token}/phu-luc-2/pdf")
+        p3 = client.get(f"/api/public/khoan/{token}/phu-luc-3/pdf")
+        for res in (p1, p2, p3):
+            assert res.status_code == 200
+            assert res.content.startswith(b"%PDF-")
+
+        import pypdfium2 as pdfium
+
+        def _pdf_text(pdf_bytes: bytes) -> str:
+            doc = pdfium.PdfDocument(pdf_bytes)
+            text = "\n".join(doc[i].get_textpage().get_text_range() for i in range(len(doc)))
+            doc.close()
+            return text
+
+        t1 = _pdf_text(p1.content)
+        t2 = _pdf_text(p2.content)
+        t3 = _pdf_text(p3.content)
+
+        assert "05122026-10/HĐGK-INUT-KALY-NGUYENHUE" in t1
+        assert "05 tháng 12 năm 2026" in t1
+        assert "23/12/2026" in t1
+        assert "64/C26TPK" in t1
+        assert "KN PICKLEBALL" not in t1
+        assert "1.626.560" not in t1
+
+        assert "23 tháng 12 năm 2026" in t2
+        assert "inut_204_157" in t2
+        assert "inut_204_165" in t2
+        assert "3,350,000" in t2 or "3.350.000" in t2
+        assert "KN PICKLEBALL" not in t2
+        assert "1.626.560" not in t2
+
+        assert "23 tháng 12 năm 2026" in t3
+        assert "Ba triệu ba trăm năm mươi nghìn đồng" in t3
+    finally:
+        client.delete(f"/api/piecework/contracts/{cid}")
