@@ -1,0 +1,154 @@
+{
+  "month_str": "12/2026",
+  "report_date": "23/12/2026",
+  "period_start_vn": "24/11/2026",
+  "period_end_vn": "23/12/2026",
+  "days_count": 30,
+  "last_event_ts_vn": "20:39 ngày 23/12/2026 (GMT+7)",
+  "active_keys_count": 10,
+  "inut_total": {
+    "requests": 18717,
+    "prompt": 3900187321,
+    "cached": 3368947051,
+    "completion": 19672710,
+    "total_tokens": 3919860031,
+    "non_cached_tokens": 550912980,
+    "cached_pct": 85.94559561711044
+  },
+  "excluded": {
+    "nham-inut": {
+      "requests": 6595,
+      "prompt": 348040516,
+      "cached": 268261800,
+      "completion": 5627784,
+      "total_tokens": 353668300
+    }
+  },
+  "cluster_total": {
+    "requests": 25312,
+    "prompt": 4248227837,
+    "cached": 3637208851,
+    "completion": 25300494,
+    "total_tokens": 4273528331
+  },
+  "model_rows": [
+    {
+      "id": "flash",
+      "title": "LLM Tốc độ cao & Tác nhân tự động (Flash)",
+      "endpoint_html": "POST /v1/responses &bull; /v1/chat/completions",
+      "top_models": [
+        "gemini-3.8-flash-high",
+        "mimo-v2.6-flash",
+        "oc/deepseek-v4.1-flash-free"
+      ],
+      "requests": 4219,
+      "prompt": 821975800,
+      "cached": 757686885,
+      "completion": 3262443,
+      "total": 825238243
+    },
+    {
+      "id": "hydro_carbon",
+      "title": "LLM Suy luận cấp cao (Hydrogen &amp; Carbon)",
+      "endpoint_html": "POST /v1/responses &bull; /v1/chat/completions",
+      "top_models": [
+        "gemini-4-hydrogen-high-400k",
+        "gemini-4-hydrogen-high",
+        "gemini-4-hydrogen-xhigh-400k"
+      ],
+      "requests": 11638,
+      "prompt": 2828710696,
+      "cached": 2422676860,
+      "completion": 14851956,
+      "total": 2843562652
+    },
+    {
+      "id": "claude",
+      "title": "LLM Suy luận &amp; Soạn thảo chuyên sâu (Claude)",
+      "endpoint_html": "POST /v1/responses &bull; /v1/chat/completions",
+      "top_models": [
+        "claude-sonnet-5-5-high"
+      ],
+      "requests": 4,
+      "prompt": 976,
+      "cached": 0,
+      "completion": 2018,
+      "total": 2994
+    },
+    {
+      "id": "codex_other",
+      "title": "LLM Lập trình Codex &amp; Dịch vụ bổ trợ",
+      "endpoint_html": "POST /v1/responses &bull; /v1/chat/completions &bull; /v1/systemone",
+      "top_models": [
+        "gpt-5.6-luna",
+        "oc/big-pickle",
+        "mimo-v2.6-pro"
+      ],
+      "requests": 2856,
+      "prompt": 249499849,
+      "cached": 188583306,
+      "completion": 1556293,
+      "total": 251056142
+    }
+  ],
+  "key_rows": [
+    {
+      "labels": [
+        "pymid-cty"
+      ],
+      "desc": "Hệ thống tác nhân AI lập trình, soạn thảo kỹ thuật & tự động hóa nghiệp vụ doanh nghiệp",
+      "requests": 11011,
+      "total": 2502551732,
+      "share_pct": 63.84288500631925
+    },
+    {
+      "labels": [
+        "apphub.a.inut.io.vn"
+      ],
+      "desc": "Nền tảng iNut AppHub, giám sát IoT/SCADA & vận hành cụm trạm năng lượng",
+      "requests": 3874,
+      "total": 805740826,
+      "share_pct": 20.555346865139125
+    },
+    {
+      "labels": [
+        "ksp-50.212"
+      ],
+      "desc": "Máy chủ phát triển & vận hành KSP / hệ sinh thái nội bộ Công ty INUT",
+      "requests": 3191,
+      "total": 597685068,
+      "share_pct": 15.247612498233105
+    },
+    {
+      "labels": [
+        "Inut-ai-router"
+      ],
+      "desc": "Cổng định tuyến AI cho thiết bị biên iNut & phân tích dữ liệu vận hành",
+      "requests": 255,
+      "total": 7033484,
+      "share_pct": 0.17943201911231713
+    },
+    {
+      "labels": [
+        "omp-upstream-9router"
+      ],
+      "desc": "Cụm định tuyến dự phòng & cân bằng tải mô hình mở nội bộ Công ty INUT",
+      "requests": 107,
+      "total": 5443064,
+      "share_pct": 0.13885863160811418
+    },
+    {
+      "labels": [
+        "inuttraining-hermes",
+        "apphub vnmap3d",
+        "Chatbot.vnmap.ai",
+        "hermes",
+        "pymid-chatbot"
+      ],
+      "desc": "Trợ lý VNMAP, bản đồ số 3D, PLC/OPC công nghiệp & KSP PDFSign",
+      "requests": 279,
+      "total": 1405857,
+      "share_pct": 0.03586497958809387
+    }
+  ]
+}

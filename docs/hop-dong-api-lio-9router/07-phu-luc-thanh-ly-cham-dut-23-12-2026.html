@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"/>
+<title>Phụ Lục Thỏa Thuận Chấm Dứt &amp; Biên Bản Thanh Lý Hợp Đồng 0111/2026/HĐDV-LIO-INUT</title>
+<style>
+
+@page {
+  size: A4 portrait;
+  margin: 6.5mm 10mm 7.5mm 10mm;
+  @bottom-left {
+    content: string(doc_footer_left);
+    font-family: 'DejaVu Serif', 'Times New Roman', serif;
+    font-size: 7.3pt;
+    font-style: italic;
+    color: #475569;
+  }
+  @bottom-right {
+    content: "Trang " counter(page) " / " counter(pages);
+    font-family: 'DejaVu Serif', 'Times New Roman', serif;
+    font-size: 7.8pt;
+    font-weight: bold;
+    color: #1e293b;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'DejaVu Serif', 'Times New Roman', serif;
+  font-size: 7.65pt;
+  line-height: 1.14;
+  color: #111827;
+  margin: 0;
+  padding: 0;
+}
+
+.footer-str {
+  string-set: doc_footer_left content();
+  display: none;
+}
+
+.nat-header {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 4px;
+}
+
+.nat-header td {
+  vertical-align: top;
+  text-align: center;
+  padding: 0;
+}
+
+.org-name {
+  font-size: 8.8pt;
+  font-weight: bold;
+  text-transform: uppercase;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.org-sub {
+  font-size: 8.1pt;
+  margin-top: 1px;
+  color: #334155;
+}
+
+.nat-title {
+  font-size: 9.3pt;
+  font-weight: bold;
+  text-transform: uppercase;
+  color: #0f172a;
+}
+
+.nat-motto {
+  font-size: 9.0pt;
+  font-weight: bold;
+  color: #0f172a;
+  margin-top: 1px;
+}
+
+.nat-line {
+  display: inline-block;
+  border-bottom: 1px solid #0f172a;
+  padding-bottom: 1px;
+}
+
+.doc-date {
+  font-size: 8.2pt;
+  font-style: italic;
+  margin-top: 2px;
+  color: #334155;
+}
+
+h1.main-title {
+  text-align: center;
+  font-size: 10.5pt;
+  font-weight: bold;
+  text-transform: uppercase;
+  color: #0f172a;
+  margin: 2px 0 1px 0;
+  line-height: 1.14;
+}
+
+.sub-title-center {
+  text-align: center;
+  font-size: 8.0pt;
+  font-style: italic;
+  color: #334155;
+  margin-bottom: 3px;
+}
+
+.basis-box {
+  font-size: 7.75pt;
+  font-style: italic;
+  text-align: justify;
+  margin-bottom: 3px;
+  color: #1e293b;
+}
+
+.party-box {
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  border-radius: 4px;
+  padding: 4px 7px;
+  margin-bottom: 4px;
+}
+
+.party-head {
+  font-weight: bold;
+  font-size: 8.0pt;
+  color: #0f3d68;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.party-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 7.65pt;
+}
+
+.party-tbl td {
+  padding: 0.6px 0;
+  vertical-align: top;
+}
+
+.party-tbl td.k {
+  width: 112px;
+  font-weight: bold;
+  color: #1e293b;
+}
+
+.party-tbl td.s {
+  width: 10px;
+  text-align: center;
+}
+
+.sec-heading {
+  font-size: 8.4pt;
+  font-weight: bold;
+  text-transform: uppercase;
+  color: #0f3d68;
+  border-bottom: 1px solid #94a3b8;
+  padding-bottom: 1px;
+  margin: 4px 0 2.5px 0;
+}
+
+p {
+  margin: 1.8px 0;
+  text-align: justify;
+}
+
+ul.tight-list {
+  margin: 1.5px 0 2.5px 0;
+  padding-left: 14px;
+}
+
+ul.tight-list li {
+  margin-bottom: 1.3px;
+  text-align: justify;
+}
+
+table.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 2.5px 0 3.5px 0;
+  font-size: 7.4pt;
+}
+
+table.tbl tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+table.tbl th, table.tbl td {
+  border: 1px solid #94a3b8;
+  padding: 2.2px 4px;
+  vertical-align: middle;
+}
+
+table.tbl th {
+  background: #eff6ff;
+  color: #0f3d68;
+  font-weight: bold;
+  text-align: center;
+}
+
+table.tbl td.c {
+  text-align: center;
+}
+
+table.tbl td.r {
+  text-align: right;
+}
+
+.callout-info {
+  border-left: 3px solid #0f3d68;
+  background: #f1f5f9;
+  padding: 3.5px 7px;
+  margin: 3px 0;
+  font-size: 7.55pt;
+  text-align: justify;
+}
+
+.badge {
+  display: inline-block;
+  background: #dbeafe;
+  color: #1e40af;
+  font-weight: bold;
+  padding: 0.5px 4px;
+  border-radius: 3px;
+  font-size: 7.3pt;
+}
+
+code {
+  font-family: 'DejaVu Sans Mono', monospace;
+  font-size: 7.0pt;
+  background: #f1f5f9;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+
+table.sig-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 5px;
+  page-break-inside: avoid;
+}
+
+table.sig-table td {
+  width: 50%;
+  text-align: center;
+  vertical-align: top;
+}
+
+.sig-role {
+  font-weight: bold;
+  font-size: 8.2pt;
+  text-transform: uppercase;
+  color: #0f172a;
+}
+
+.sig-note {
+  font-size: 7.4pt;
+  font-style: italic;
+  color: #475569;
+  margin-top: 1px;
+}
+
+.sig-space {
+  height: 56px;
+  position: relative;
+}
+
+.lio-sign-marker {
+  color: #ffffff;
+  font-size: 1pt;
+  line-height: 1;
+  user-select: none;
+}
+
+.sig-name {
+  font-weight: bold;
+  font-size: 8.5pt;
+  text-transform: uppercase;
+  color: #0f172a;
+}
+
+@page { margin: 6.0mm 10.0mm 7.0mm 10.0mm; }
+body { font-size: 7.55pt; line-height: 1.15; }
+.sig-space { height: 54px; }
+</style>
+</head>
+<body>
+<div class="footer-str">Phụ lục Thỏa thuận Chấm dứt &amp; Biên bản Thanh lý (PL-TL/2026/HĐDV-LIO-INUT • Ngày 23/12/2026) — Hợp đồng số 0111/2026/HĐDV-LIO-INUT</div>
+
+<table class="nat-header">
+  <tr>
+    <td style="width:48%;">
+      <div class="org-name">CÔNG TY CP ĐẦU TƯ VÀ PHÁT TRIỂN<br/>CÔNG NGHỆ INUT &ndash; HKD CÔNG NGHỆ LIO</div>
+      <div class="org-sub">Số: <strong>PL-TL/2026/HĐDV-LIO-INUT</strong></div>
+    </td>
+    <td style="width:52%;">
+      <div class="nat-title">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+      <div class="nat-motto"><span class="nat-line">Độc lập – Tự do – Hạnh phúc</span></div>
+      <div class="doc-date">Đắk Lắk, ngày 23 tháng 12 năm 2026</div>
+    </td>
+  </tr>
+</table>
+
+<h1 class="main-title">PHỤ LỤC THỎA THUẬN CHẤM DỨT HỢP ĐỒNG<br/>&amp; BIÊN BẢN THANH LÝ HỢP ĐỒNG DỊCH VỤ API TRÍ TUỆ NHÂN TẠO (9ROUTER)</h1>
+<div class="sub-title-center">(Chấm dứt và thanh lý Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> ký ngày 01/11/2026 giữa HKD Công nghệ LIO và Công ty CP INUT)</div>
+
+<div class="basis-box">
+  - Căn cứ Bộ luật Dân sự số 91/2015/QH13 (Điều 403 về phụ lục hợp đồng; Khoản 2 Điều 422 về chấm dứt hợp đồng theo thỏa thuận của các bên);<br/>
+  - Căn cứ Luật Thương mại số 36/2005/QH11, Luật Giao dịch điện tử số 20/2023/QH15, Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 356/2025/NĐ-CP;<br/>
+  - Căn cứ Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> ký ngày 01/11/2026 (Điều 4.1 và Điều 7.8) cùng các Phụ lục số <code>PL-01/2026/HĐDV-LIO-INUT</code> và <code>PL-02/2026/HĐDV-LIO-INUT</code>;<br/>
+  - Căn cứ nhu cầu điều chỉnh hạ tầng công nghệ thực tế và sự thỏa thuận tự nguyện giữa hai Bên.
+</div>
+
+<div class="party-box">
+  <table class="party-tbl">
+    <tr>
+      <td style="width:50%; padding-right:8px; border-right:1px solid #cbd5e1;">
+        <div style="font-weight:bold; color:#0f3d68; text-transform:uppercase; margin-bottom:2px;">BÊN A (BÊN CUNG CẤP DỊCH VỤ):</div>
+        <strong>HỘ KINH DOANH CÔNG NGHỆ LIO</strong><br/>
+        - Mã số thuế: <strong>054202003668</strong><br/>
+        - Địa chỉ: 22 đường 3/2, khu phố Phú Thạnh 2, phường Phú Yên, tỉnh Đắk Lắk<br/>
+        - Đại diện: Ông <strong>HUỲNH ĐỨC NHÂM</strong> &ndash; Chủ hộ kinh doanh (ĐT: 0344 714 490)<br/>
+        - Tài khoản: <strong>00344714490</strong> tại Ngân hàng TMCP Quân đội (MB Bank) &ndash; Chủ TK: <strong>HỘ KINH DOANH CÔNG NGHỆ LIO</strong><br/>
+        - Email nhận thông báo: <code>nhamhd@liotech.vn</code>
+      </td>
+      <td style="width:50%; padding-left:8px;">
+        <div style="font-weight:bold; color:#0f3d68; text-transform:uppercase; margin-bottom:2px;">BÊN B (BÊN SỬ DỤNG DỊCH VỤ):</div>
+        <strong>CÔNG TY CP ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT</strong><br/>
+        - Mã số thuế: <strong>4401053694</strong><br/>
+        - Địa chỉ: 161 Trường Chinh, phường Tuy Hòa, tỉnh Đắk Lắk<br/>
+        - Đại diện: Ông <strong>NGÔ HUỲNH NGỌC KHÁNH</strong> &ndash; Giám đốc (ĐT: 0972 768 491)<br/>
+        - Tài khoản: <strong>79713</strong> tại Ngân hàng TMCP Kỹ Thương Việt Nam (Techcombank)<br/>
+        - Email nhận thông báo: <code>khanhnhn@inut.vn</code>
+      </td>
+    </tr>
+  </table>
+</div>
+
+<p>Hôm nay, ngày <strong>23 tháng 12 năm 2026</strong>, hai Bên thống nhất ký kết <strong>Phụ lục Thỏa thuận Chấm dứt &amp; Biên bản Thanh lý Hợp đồng</strong> với các nội dung sau:</p>
+
+<div class="sec-heading">ĐIỀU 1. THỎA THUẬN CHẤM DỨT HỢP ĐỒNG NGUYÊN TẮC SỐ 0111/2026/HĐDV-LIO-INUT</div>
+<p><strong>1.1. Thời điểm chấm dứt hiệu lực:</strong> Căn cứ Khoản 2 Điều 422 Bộ luật Dân sự 2015, Điều 4.1 và Điều 7.8 Hợp đồng, hai Bên tự nguyện thống nhất <strong>chấm dứt Hợp đồng nguyên tắc số 0111/2026/HĐDV-LIO-INUT</strong> (ký ngày 01/11/2026) cùng toàn bộ các Phụ lục đính kèm kể từ <strong>23h59 ngày 23/12/2026</strong>.</p>
+<p><strong>1.2. Miễn trừ thời hạn thông báo trước:</strong> Hai Bên đồng ý miễn áp dụng thời hạn thông báo chấm dứt trước 30 (ba mươi) ngày quy định tại Điều 4.1 Hợp đồng; không bên nào phải chịu phạt vi phạm hay bồi thường thiệt hại do việc chấm dứt Hợp đồng theo thỏa thuận này.</p>
+<p><strong>1.3. Ngừng phát sinh nghĩa vụ kỳ tiếp theo:</strong> Kể từ sau thời điểm chấm dứt nêu tại Khoản 1.1, Hợp đồng không còn hiệu lực ràng buộc đối với bất kỳ kỳ dịch vụ mới nào (từ kỳ Tháng <strong>01/2027</strong> trở đi không phát sinh phí thuê bao định kỳ).</p>
+
+<div class="sec-heading">ĐIỀU 2. ĐỐI SOÁT QUYẾT TOÁN TOÀN BỘ GIÁ TRỊ THỰC HIỆN HỢP ĐỒNG &amp; CÔNG NỢ</div>
+<p>Hai Bên xác nhận toàn bộ khối lượng dịch vụ 9Router AI Gateway đã cung cấp, nghiệm thu và nghĩa vụ thanh toán – xuất hóa đơn trong suốt thời gian thực hiện Hợp đồng (từ ngày <code>01/11/2026</code> đến ngày <code>23/12/2026</code>) như sau:</p>
+
+<table class="tbl">
+  <thead>
+    <tr>
+      <th style="width:5%;">TT</th>
+      <th style="width:20%;">Kỳ dịch vụ &amp; Phụ lục</th>
+      <th style="width:18%;">Kỳ đối soát Usage</th>
+      <th style="width:17%;">Gói thuê bao</th>
+      <th style="width:14%;">Giá trị (VNĐ)</th>
+      <th style="width:26%;">Trạng thái Thanh toán &amp; Hóa đơn</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="c">01</td>
+      <td><strong>Kỳ Tháng 11/2026</strong><br/><code>PL-01/2026/HĐDV-LIO-INUT</code></td>
+      <td class="c">01/11/2026 &ndash; 23/11/2026<br/><em>(138.546 reqs / 29,36B)</em></td>
+      <td class="c"><strong>AI-05</strong><br/>Gói Tăng Trưởng</td>
+      <td class="r"><strong>16.000.000 đ</strong></td>
+      <td><strong>Đã thanh toán 100%</strong> ngày 23/11/2026 (UNC TCB <code>FT26327880763005</code>); đã xuất HĐĐT số <code>00000003</code> ký hiệu <code>C26TAA</code> ngày 23/11/2026.</td>
+    </tr>
+    <tr>
+      <td class="c">02</td>
+      <td><strong>Kỳ Tháng 12/2026 (Kỳ cuối)</strong><br/><code>PL-02/2026/HĐDV-LIO-INUT</code></td>
+      <td class="c">24/11/2026 – 23/12/2026<br/><em>(18.717 reqs / 3,92B)</em></td>
+      <td class="c"><strong>AI-02</strong><br/>Gói Tiêu Chuẩn (Standard API Tier)</td>
+      <td class="r"><strong>5.000.000 đ</strong></td>
+      <td>Thanh toán 100% trong ngày <strong>23/12/2026</strong> vào STK <code>00344714490</code> (MB Bank) &amp; Bên A xuất HĐĐT hợp lệ ngay ngày nhận tiền.</td>
+    </tr>
+    <tr style="background:#f8fafc; font-weight:bold;">
+      <td colspan="4" class="r">TỔNG GIÁ TRỊ THỰC HIỆN TOÀN BỘ HỢP ĐỒNG (đã gồm thuế, phí theo quy định HKD, nếu có)</td>
+      <td class="r" style="color:#0f3d68; font-size:8.6pt;">21.000.000 đ</td>
+      <td><em>Bằng chữ: Hai mươi mốt triệu đồng chẵn</em></td>
+    </tr>
+    <tr style="background:#f0f9ff; font-weight:bold;">
+      <td colspan="4" class="r">ĐÃ THANH TOÁN: 16.000.000 đ &nbsp;&bull;&nbsp; SỐ TIỀN CÒN PHẢI THANH TOÁN ĐỂ HOÀN TẤT THANH LÝ</td>
+      <td class="r" style="color:#b91c1c; font-size:8.8pt;">5.000.000 đ</td>
+      <td><em>Bằng chữ: Năm triệu đồng chẵn</em></td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="sec-heading">ĐIỀU 3. THU HỒI KHÓA API, BẢO MẬT THÔNG TIN &amp; XÓA DỮ LIỆU SAU CHẤM DỨT</div>
+<p><strong>3.1. Thu hồi quyền truy cập:</strong> Ngay sau thời điểm chấm dứt hiệu lực tại Điều 1 (<strong>23h59 ngày 23/12/2026</strong>), Bên A tiến hành thu hồi và vô hiệu hóa toàn bộ các khóa <code>Bearer API Keys</code> đã cấp phát cho Bên B trên hệ thống 9Router AI Gateway.</p>
+<p><strong>3.2. Nghĩa vụ bảo mật &amp; xóa dữ liệu (theo Điều 5.3 và Khoản 5.5(e) Hợp đồng):</strong> Bên A tiếp tục bảo mật tuyệt đối mọi thông tin, mã nguồn, tài liệu kỹ thuật của Bên B đã tiếp nhận trong quá trình thực hiện Hợp đồng; thực hiện <strong>xóa toàn bộ nội dung truy vấn và dữ liệu cá nhân còn lưu trữ (nếu có) trong thời hạn 30 (ba mươi) ngày</strong> kể từ ngày chấm dứt Hợp đồng, và chỉ lưu giữ nhật ký kỹ thuật đối soát chứng từ trong thời hạn 12 (mười hai) tháng theo Điều 5.3 và quy định pháp luật về kế toán – thuế.</p>
+
+<div class="sec-heading">ĐIỀU 4. XÁC NHẬN THANH LÝ &amp; HIỆU LỰC THI HÀNH</div>
+<p><strong>4.1.</strong> Ngay khi Bên B hoàn tất chuyển khoản số tiền quyết toán kỳ cuối là <strong>5.000.000 VNĐ (Năm triệu đồng chẵn)</strong> theo Phụ lục <code>PL-02/2026/HĐDV-LIO-INUT</code> và Bên A lập, phát hành Hóa đơn điện tử hợp lệ tương ứng, Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> cùng toàn bộ Phụ lục kèm theo chính thức được <strong>thanh lý và chấm dứt toàn bộ quyền, nghĩa vụ</strong>; hai Bên không còn bất kỳ công nợ, nghĩa vụ tài chính hay khiếu nại, tranh chấp nào đối với nhau phát sinh từ Hợp đồng (ngoại trừ nghĩa vụ bảo mật thông tin và lưu trữ chứng từ kế toán – thuế theo quy định pháp luật).</p>
+<p><strong>4.2.</strong> Phụ lục Thỏa thuận Chấm dứt &amp; Biên bản Thanh lý này được lập dưới dạng thông điệp dữ liệu, ký bằng chữ ký số của hai Bên theo Luật Giao dịch điện tử số 20/2023/QH15 và có hiệu lực kể từ thời điểm Bên ký sau cùng hoàn tất ký số./.</p>
+
+<table class="sig-table">
+  <tr>
+    <td>
+      <div class="sig-role">ĐẠI DIỆN BÊN B (CÔNG TY INUT)</div>
+      <div class="sig-note">(Ký số)</div>
+      <div class="sig-space"></div>
+      <div class="sig-name">NGÔ HUỲNH NGỌC KHÁNH</div>
+    </td>
+    <td>
+      <div class="sig-role">ĐẠI DIỆN BÊN A (HKD CÔNG NGHỆ LIO)</div>
+      <div class="sig-note">(Ký số)</div>
+      <div class="sig-space lio-sig-space"><span class="lio-sign-marker">[[LIO_SIGN]]</span></div>
+      <div class="sig-name">HUỲNH ĐỨC NHÂM</div>
+    </td>
+  </tr>
+</table>
+
+</body>
+</html>

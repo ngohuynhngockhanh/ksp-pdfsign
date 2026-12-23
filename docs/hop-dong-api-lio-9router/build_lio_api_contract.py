@@ -749,7 +749,131 @@ table.sig-table {{ margin-top: 3px; }}
 
 
 # ---------------------------------------------------------------------------
-# DOCUMENT 3: PHỤ LỤC HẰNG THÁNG (KỲ THÁNG 11/2026 - KÝ ĐẦU THÁNG 01/11/2026)
+# TIER SPECIFICATIONS (KHỚP 100% BẢNG BÁO GIÁ 0111/2026/BG-LIO-INUT & ĐIỀU 2.1 HĐ)
+# ---------------------------------------------------------------------------
+TIER_SPECS: dict[str, dict[str, Any]] = {
+    "AI-01": {
+        "name": "Gói Cơ Bản (Starter API Tier)",
+        "req_ceiling": 30_000,
+        "req_quota": "Tối đa 30.000 requests/tháng (bậc 0 – 30.000)",
+        "token_ceiling_b": 3.0,
+        "token_quota": "Tối đa 3,0 tỷ tokens/tháng (≤ 3.0B tokens)",
+        "max_keys": 5,
+        "amount": 3_000_000,
+        "amount_words": "Ba triệu đồng chẵn",
+        "rights_html": """<ul class="tight-list">
+  <li><strong>Hạng mục 1 &amp; 2:</strong> Cổng định tuyến AI hợp nhất; LLM Chat &amp; Code-Gen suy luận mức <code>low/medium</code>, cửa sổ ngữ cảnh tối đa <strong>128K tokens</strong>;</li>
+  <li><strong>Hạng mục 4 &amp; 6:</strong> TTS và STT tiếng Việt tiêu chuẩn; API Embeddings (vector hóa RAG);</li>
+  <li><strong>Hạng mục 7:</strong> Tối đa <strong>05 Bearer API Keys</strong> và Báo cáo Usage chuẩn định kỳ.</li>
+  <li><em>Giới hạn bậc gói:</em> Gói AI-01 không bao gồm RTK Token Saver/Caching, Vision OCR, Web Search/Fetch, suy luận mức <code>high–ultra</code>, Image Gen và Video Gen.</li>
+</ul>""",
+    },
+    "AI-02": {
+        "name": "Gói Tiêu Chuẩn (Standard API Tier)",
+        "req_ceiling": 60_000,
+        "req_quota": "Tối đa 60.000 requests/tháng (bậc 30.001 – 60.000)",
+        "token_ceiling_b": 5.0,
+        "token_quota": "Tối đa 5,0 tỷ tokens/tháng (bậc 3,0 tỷ – 5,0 tỷ tokens)",
+        "max_keys": 10,
+        "amount": 5_000_000,
+        "amount_words": "Năm triệu đồng chẵn",
+        "rights_html": """<ul class="tight-list">
+  <li><strong>Hạng mục 1 &amp; 2 (kế thừa AI-01):</strong> Cổng định tuyến AI hợp nhất (mục tiêu khả dụng &ge; 99,0%/tháng); LLM Chat &amp; Code-Gen suy luận mức <code>low/medium</code>, cửa sổ ngữ cảnh tối đa <strong>128K tokens</strong>;</li>
+  <li><strong>Hạng mục 3 (mở khóa AI-02):</strong> Nén ngữ cảnh &amp; bộ nhớ đệm token thông minh (<strong>RTK Token Saver &amp; Context Caching</strong>);</li>
+  <li><strong>Hạng mục 4 &amp; 5 (mở khóa AI-02):</strong> TTS/STT tiếng Việt tiêu chuẩn; Thị giác máy tính <strong>Vision OCR</strong> (bóc tách tài liệu/giấy tờ theo Điều 5.5 Hợp đồng, nhận diện biển số xe);</li>
+  <li><strong>Hạng mục 6 (mở khóa AI-02):</strong> API Embeddings (RAG), <strong>Web Search</strong> và <strong>Web Fetch</strong>;</li>
+  <li><strong>Hạng mục 7:</strong> Tối đa <strong>10 Bearer API Keys</strong> và Báo cáo Usage chuẩn trong ngày thanh toán.</li>
+  <li><em>Giới hạn bậc gói:</em> Gói AI-02 không bao gồm Fusion Combo nâng cao, suy luận mức <code>high/xhigh/max/ultra</code>, cửa sổ ngữ cảnh từ 200K tokens trở lên, tạo ảnh (Image Gen) và tạo video (Video Gen).</li>
+</ul>""",
+    },
+    "AI-03": {
+        "name": "Gói Nghiệp Vụ (Business API Tier)",
+        "req_ceiling": 100_000,
+        "req_quota": "Tối đa 100.000 requests/tháng (bậc 60.001 – 100.000)",
+        "token_ceiling_b": 8.0,
+        "token_quota": "Tối đa 8,0 tỷ tokens/tháng (bậc 5,0 tỷ – 8,0 tỷ tokens)",
+        "max_keys": 15,
+        "amount": 8_000_000,
+        "amount_words": "Tám triệu đồng chẵn",
+        "rights_html": """<ul class="tight-list">
+  <li><strong>Kế thừa đầy đủ quyền hạn gói AI-02</strong> và mở khóa Fusion Combo Auto-Fallback, LLM suy luận mức <code>high</code>, cửa sổ ngữ cảnh tối đa <strong>200K tokens</strong>, tối đa <strong>15 Bearer API Keys</strong>.</li>
+</ul>""",
+    },
+    "AI-04": {
+        "name": "Gói Chuyên Nghiệp (Pro API Tier)",
+        "req_ceiling": 150_000,
+        "req_quota": "Tối đa 150.000 requests/tháng (bậc 100.001 – 150.000)",
+        "token_ceiling_b": 12.0,
+        "token_quota": "Tối đa 12,0 tỷ tokens/tháng (bậc 8,0 tỷ – 12,0 tỷ tokens)",
+        "max_keys": 20,
+        "amount": 12_000_000,
+        "amount_words": "Mười hai triệu đồng chẵn",
+        "rights_html": """<ul class="tight-list">
+  <li><strong>Kế thừa đầy đủ quyền hạn gói AI-03</strong> và mở khóa suy luận mức <code>xhigh</code>, cửa sổ ngữ cảnh tối đa <strong>200K tokens</strong>, Image Gen, Smart Proxy Pools dự phòng, tối đa <strong>20 Bearer API Keys</strong>.</li>
+</ul>""",
+    },
+    "AI-05": {
+        "name": "Gói Tăng Trưởng (Growth API Tier)",
+        "req_ceiling": 220_000,
+        "req_quota": "Tối đa 220.000 requests/tháng (bậc 150.001 – 220.000)",
+        "token_ceiling_b": 16.0,
+        "token_quota": "Tối đa 16,0 tỷ tokens/tháng (Input + Output + Cache + Reasoning)",
+        "max_keys": 25,
+        "amount": 16_000_000,
+        "amount_words": "Mười sáu triệu đồng chẵn",
+        "rights_html": """<ul class="tight-list">
+  <li><strong>Hạng mục 1:</strong> Cổng định tuyến AI hợp nhất, Fusion Combo và Auto-Fallback (mục tiêu khả dụng &ge; 99,0%/tháng);</li>
+  <li><strong>Hạng mục 2:</strong> LLM Chat, Code-Gen và suy luận đến mức <code>xhigh</code>; cửa sổ ngữ cảnh tối đa <strong>200K tokens</strong>;</li>
+  <li><strong>Hạng mục 3 &amp; 4:</strong> RTK Token Saver, Context Caching; TTS và STT tiếng Việt tiêu chuẩn;</li>
+  <li><strong>Hạng mục 5 &amp; 6:</strong> Vision OCR (bóc tách tài liệu/giấy tờ theo Điều 5.5 Hợp đồng, biển số xe) và tạo ảnh (Image Gen); Embeddings, Web Search và Web Fetch;</li>
+  <li><strong>Hạng mục 7:</strong> Tối đa 25 Bearer API Keys, Smart Proxy Pools dự phòng, ưu tiên tốc độ <code>Fast Priority 1.5x</code>, chế độ đa tác nhân (Multi-Agent) và Báo cáo Usage chuẩn.</li>
+  <li><em>Giới hạn bậc gói:</em> Gói AI-05 không bao gồm tạo video (Video Gen), cửa sổ ngữ cảnh từ 400K tokens trở lên, mức suy luận <code>max</code> và <code>ultra</code> (các quyền hạn này thuộc gói <code>AI-06</code> trở lên hoặc thỏa thuận riêng theo gói <code>AI-FLEX</code>).</li>
+</ul>""",
+    },
+    "AI-06": {
+        "name": "Gói Doanh Nghiệp I (Enterprise I Tier)",
+        "req_ceiling": 300_000,
+        "req_quota": "Tối đa 300.000 requests/tháng (bậc 220.001 – 300.000)",
+        "token_ceiling_b": 20.0,
+        "token_quota": "Tối đa 20,0 tỷ tokens/tháng (bậc 16,0 tỷ – 20,0 tỷ tokens)",
+        "max_keys": 35,
+        "amount": 20_000_000,
+        "amount_words": "Hai mươi triệu đồng chẵn",
+        "rights_html": """<ul class="tight-list">
+  <li><strong>Kế thừa đầy đủ quyền hạn gói AI-05</strong> và mở khóa Video Gen, cửa sổ ngữ cảnh <code>400K – 1M tokens</code>, suy luận mức <code>max</code>, tối đa <strong>35 Bearer API Keys</strong>.</li>
+</ul>""",
+    },
+    "AI-07": {
+        "name": "Gói Doanh Nghiệp II (Enterprise II Tier)",
+        "req_ceiling": 380_000,
+        "req_quota": "Tối đa 380.000 requests/tháng (bậc 300.001 – 380.000)",
+        "token_ceiling_b": 25.0,
+        "token_quota": "Tối đa 25,0 tỷ tokens/tháng (bậc 20,0 tỷ – 25,0 tỷ tokens)",
+        "max_keys": 50,
+        "amount": 25_000_000,
+        "amount_words": "Hai mươi lăm triệu đồng chẵn",
+        "rights_html": """<ul class="tight-list">
+  <li><strong>Kế thừa đầy đủ quyền hạn gói AI-06</strong> và mở khóa luồng định tuyến ưu tiên riêng (Dedicated Combo &amp; Proxy), suy luận <code>max/ultra</code>, tối đa <strong>50 Bearer API Keys</strong>.</li>
+</ul>""",
+    },
+    "AI-08": {
+        "name": "Gói Hạ Tầng Toàn Diện (Unlimited Scale Tier)",
+        "req_ceiling": 500_000,
+        "req_quota": "Tối đa 500.000 requests/tháng (bậc 380.001 – 500.000)",
+        "token_ceiling_b": 30.0,
+        "token_quota": "Tối đa 30,0 tỷ tokens/tháng (bậc 25,0 tỷ – 30,0 tỷ tokens)",
+        "max_keys": 999,
+        "amount": 30_000_000,
+        "amount_words": "Ba mươi triệu đồng chẵn",
+        "rights_html": """<ul class="tight-list">
+  <li><strong>Toàn bộ cụm 9Router:</strong> Trọn bộ 07 hạng mục, không giới hạn API Keys, ngữ cảnh <code>1M tokens</code>, suy luận <code>max/ultra</code>.</li>
+</ul>""",
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# DOCUMENT 3: PHỤ LỤC HẰNG THÁNG (KỲ THÁNG MM/YYYY)
 # ---------------------------------------------------------------------------
 def build_monthly_appendix_html(
     appendix_no: str = "01",
@@ -762,10 +886,20 @@ def build_monthly_appendix_html(
     selected_token_quota: str = "Tối đa 16,0 tỷ tokens/tháng (Input + Output + Cache + Reasoning)",
     selected_amount: int = 16_000_000,
     selected_amount_words: str = "Mười sáu triệu đồng chẵn",
+    period_range_html: str | None = None,
+    max_keys: int | None = None,
+    rights_html: str | None = None,
+    final_period_note: str = "",
 ) -> str:
+    spec = TIER_SPECS.get(selected_tier_code, TIER_SPECS["AI-05"])
+    resolved_max_keys = max_keys if max_keys is not None else spec["max_keys"]
+    max_keys_label = "Không giới hạn Bearer API Keys" if resolved_max_keys >= 999 else f"Tối đa {resolved_max_keys:02d} Bearer API Keys"
+    resolved_rights_html = rights_html if rights_html is not None else spec["rights_html"]
     amount_fmt = f"{selected_amount:,.0f}".replace(",", ".")
     m_num, y_num = month_str.split("/")
     last_day = "30" if m_num in {"04", "06", "09", "11"} else ("28" if m_num == "02" else "31")
+    period_text = period_range_html or f"Từ ngày <code>01/{month_str}</code> đến hết ngày <code>{last_day}/{month_str}</code>."
+    final_note_html = f" {final_period_note}" if final_period_note else ""
     return f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -790,13 +924,13 @@ def build_monthly_appendix_html(
   </tr>
 </table>
 
-<h1 class="main-title">PHỤ LỤC HỢP ĐỒNG SỐ {appendix_no} &mdash; KỲ THÁNG {month_str}<br/>XÁC NHẬN GÓI CƯỚC THUÊ BAO, QUYỀN HẠN KỸ THUẬT &amp; LỊCH THANH TOÁN TRONG NGÀY</h1>
+<h1 class="main-title" style="font-size:10.0pt;">PHỤ LỤC HỢP ĐỒNG SỐ {appendix_no} &mdash; KỲ THÁNG {month_str}<br/>XÁC NHẬN GÓI CƯỚC THUÊ BAO, QUYỀN HẠN KỸ THUẬT &amp; THANH TOÁN TRONG NGÀY</h1>
 <div class="sub-title-center">(Kèm theo và là bộ phận không tách rời của Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> ký ngày 01/11/2026)</div>
 
 <div class="basis-box">
   - Căn cứ Bộ luật Dân sự số 91/2015/QH13 (Điều 403 về phụ lục hợp đồng), Luật Thương mại số 36/2005/QH11 và Luật Giao dịch điện tử số 20/2023/QH15;<br/>
   - Căn cứ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 356/2025/NĐ-CP;<br/>
-  - Căn cứ Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> ký ngày 01/11/2026 và nhu cầu sử dụng dịch vụ thực tế của Công ty Cổ phần Đầu tư và Phát triển Công nghệ INUT trong <strong>Kỳ tháng {month_str}</strong>.
+  - Căn cứ Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> ký ngày 01/11/2026 và nhu cầu, sản lượng sử dụng dịch vụ thực tế của Công ty Cổ phần Đầu tư và Phát triển Công nghệ INUT trong <strong>Kỳ tháng {month_str}</strong>.
 </div>
 
 <div class="party-box">
@@ -827,7 +961,7 @@ def build_monthly_appendix_html(
 <p>Hai Bên thống nhất ký kết <strong>Phụ lục Hợp đồng số {appendix_no}</strong> xác nhận gói cước thuê bao API Trí tuệ Nhân tạo áp dụng cho <strong>Kỳ tháng {month_str}</strong> như sau:</p>
 
 <div class="sec-heading">MỤC 1. GÓI DỊCH VỤ ĐĂNG KÝ, ĐỊNH MỨC TRẦN &amp; QUYỀN HẠN KỸ THUẬT KỲ THÁNG {month_str}</div>
-<p><strong>1.1. Kỳ áp dụng:</strong> Từ ngày <code>01/{month_str}</code> đến hết ngày <code>{last_day}/{month_str}</code>.</p>
+<p><strong>1.1. Kỳ áp dụng &amp; đối soát:</strong> {period_text}{final_note_html}</p>
 <p><strong>1.2. Gói dịch vụ và mức phí trọn gói:</strong></p>
 
 <table class="tbl">
@@ -850,7 +984,7 @@ def build_monthly_appendix_html(
       <td>
         - <strong>Requests:</strong> {selected_req_quota}<br/>
         - <strong>Tokens:</strong> {selected_token_quota}<br/>
-        - <strong>Số khóa API:</strong> Tối đa 25 Bearer API Keys
+        - <strong>Số khóa API:</strong> {max_keys_label}
       </td>
       <td class="c">Theo điểm 1.3 Mục này<br/>và Bảng báo giá số<br/><code>0111/2026/BG-LIO-INUT</code></td>
       <td class="r" style="font-size:9.6pt; font-weight:bold; color:#0f3d68;">{amount_fmt} đ</td>
@@ -864,14 +998,7 @@ def build_monthly_appendix_html(
 <p><em>(Số tiền bằng chữ: <strong>{selected_amount_words}</strong>.)</em></p>
 
 <p><strong>1.3. Quyền hạn kỹ thuật của gói {selected_tier_code} trong kỳ (xác định theo Bảng báo giá số 0111/2026/BG-LIO-INUT):</strong></p>
-<ul class="tight-list">
-  <li><strong>Hạng mục 1:</strong> Cổng định tuyến AI hợp nhất, Fusion Combo và Auto-Fallback (mục tiêu khả dụng &ge; 99,0%/tháng);</li>
-  <li><strong>Hạng mục 2:</strong> LLM Chat, Code-Gen và suy luận đến mức <code>xhigh</code>; cửa sổ ngữ cảnh tối đa <strong>200K tokens</strong>;</li>
-  <li><strong>Hạng mục 3 &amp; 4:</strong> RTK Token Saver, Context Caching; TTS và STT tiếng Việt tiêu chuẩn;</li>
-  <li><strong>Hạng mục 5 &amp; 6:</strong> Vision OCR (bóc tách tài liệu/giấy tờ theo Điều 5.5 Hợp đồng, biển số xe) và tạo ảnh (Image Gen); Embeddings, Web Search và Web Fetch;</li>
-  <li><strong>Hạng mục 7:</strong> Tối đa 25 Bearer API Keys, Smart Proxy Pools dự phòng, ưu tiên tốc độ <code>Fast Priority 1.5x</code>, chế độ đa tác nhân (Multi-Agent) và Báo cáo Usage chuẩn.</li>
-  <li><em>Giới hạn bậc gói:</em> Gói {selected_tier_code} không bao gồm tạo video (Video Gen), cửa sổ ngữ cảnh từ 400K tokens trở lên, mức suy luận <code>max</code> và <code>ultra</code> (các quyền hạn này thuộc gói <code>AI-06</code> trở lên hoặc thỏa thuận riêng theo gói <code>AI-FLEX</code>).</li>
-</ul>
+{resolved_rights_html}
 
 <div class="sec-heading">MỤC 2. BÁO CÁO USAGE TRONG NGÀY, THANH TOÁN (NGÀY 20–28) &amp; XUẤT HÓA ĐƠN KỲ THÁNG {month_str}</div>
 <p><strong>2.1. Báo cáo Usage chuẩn trong ngày và chuyển khoản thanh toán trong ngày ({payment_window_str}):</strong> Trong khoảng thời gian <strong>{payment_window_str.lower()}</strong>, vào ngày chốt thanh toán của kỳ, <strong>Bên A kết xuất và gửi cho Bên B Báo cáo Usage chuẩn tính đến trong ngày đó</strong>; Bên B kiểm tra đối soát và <strong>thanh toán 100% giá trị gói ngay trong ngày</strong> bằng chuyển khoản vào tài khoản số <strong>00344714490</strong> tại <strong>Ngân hàng TMCP Quân đội (MB Bank)</strong>, chủ tài khoản <strong>HỘ KINH DOANH CÔNG NGHỆ LIO</strong> (Đại diện: Ông <strong>HUỲNH ĐỨC NHÂM</strong> – Chủ Hộ kinh doanh Công nghệ LIO). Nội dung chuyển khoản: <code>“INUT thanh toan goi dich vu API AI thang {month_str} theo HD 0111/2026/HDDV-LIO-INUT”</code>.</p>
@@ -916,6 +1043,10 @@ API_KEY_DESCRIPTIONS: dict[str, str] = {
     "apphub vnmap3d": "Nền tảng bản đồ số 3D VNMAP & dịch vụ đô thị thông minh",
     "inut-opc-inut-dev": "Phát triển Firmware nhúng & tích hợp PLC/OPC công nghiệp",
     "ksp-inut-crm-pdf-signer": "Hệ thống KSP PDFSign: quản lý hồ sơ, chứng từ & hợp đồng",
+    "omp-upstream-9router": "Cụm định tuyến dự phòng & cân bằng tải mô hình mở nội bộ Công ty INUT",
+    "inuttraining-hermes": "Hệ thống đào tạo nội bộ, trợ lý Hermes & kiểm thử tự động",
+    "hermes": "Trợ lý tác nhân AI Hermes phục vụ vận hành nội bộ Công ty INUT",
+    "pymid-chatbot": "Trợ lý hội thoại & tự động hóa nghiệp vụ Pymid tại Công ty INUT",
 }
 
 
@@ -983,14 +1114,16 @@ def load_usage_from_sqlite(
     month_str: str = "11/2026",
     report_date: str | None = None,
     exclude_keys: set[str] | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
 ) -> dict[str, Any]:
-    """Đọc dữ liệu usage thực tế từ 9Router SQLite (read-only) theo kỳ MM/YYYY."""
+    """Đọc dữ liệu usage thực tế từ 9Router SQLite (read-only) theo kỳ MM/YYYY hoặc dải start_date..end_date (YYYY-MM-DD)."""
     exclude_set = {k.strip() for k in (exclude_keys or set()) if k.strip()}
     m_num, y_num = month_str.split("/")
     ym_prefix = f"{y_num}-{m_num.zfill(2)}"
 
-    cutoff_iso_date: str | None = None
-    if report_date:
+    cutoff_iso_date: str | None = end_date or None
+    if not cutoff_iso_date and report_date:
         d_p, m_p, y_p = report_date.split("/")
         cutoff_iso_date = f"{y_p}-{m_p.zfill(2)}-{d_p.zfill(2)}"
 
@@ -1015,10 +1148,19 @@ def load_usage_from_sqlite(
         inut_total = {"requests": 0, "prompt": 0, "cached": 0, "completion": 0}
         date_keys: list[str] = []
 
-        for dk, raw in conn.execute(
-            "SELECT dateKey, data FROM usageDaily WHERE dateKey LIKE ? ORDER BY dateKey ASC",
-            (f"{ym_prefix}-%",),
-        ):
+        if start_date:
+            end_bound = cutoff_iso_date or "9999-12-31"
+            daily_rows = conn.execute(
+                "SELECT dateKey, data FROM usageDaily WHERE dateKey >= ? AND dateKey <= ? ORDER BY dateKey ASC",
+                (start_date, end_bound),
+            )
+        else:
+            daily_rows = conn.execute(
+                "SELECT dateKey, data FROM usageDaily WHERE dateKey LIKE ? ORDER BY dateKey ASC",
+                (f"{ym_prefix}-%",),
+            )
+
+        for dk, raw in daily_rows:
             if cutoff_iso_date and dk > cutoff_iso_date:
                 continue
             date_keys.append(dk)
@@ -1138,10 +1280,18 @@ def load_usage_from_sqlite(
     if minor_mid:
         m_req = sum(s["requests"] for _, s in minor_mid)
         m_tot = sum(s["prompt"] + s["completion"] for _, s in minor_mid)
+        m_desc = (
+            API_KEY_DESCRIPTIONS.get(
+                minor_mid[0][0],
+                "Cổng định tuyến AI thiết bị biên iNut & phân tích dữ liệu vận hành",
+            )
+            if len(minor_mid) == 1
+            else "Cổng định tuyến AI thiết bị biên iNut & phân tích dữ liệu vận hành"
+        )
         key_rows.append(
             {
                 "labels": [lbl for lbl, _ in minor_mid],
-                "desc": "Cổng định tuyến AI thiết bị biên iNut & phân tích dữ liệu vận hành",
+                "desc": m_desc,
                 "requests": m_req,
                 "total": m_tot,
                 "share_pct": (m_tot / inut_total_tokens * 100.0) if inut_total_tokens else 0.0,
@@ -1278,6 +1428,46 @@ def build_monthly_usage_report_html(
                 f"""Tổng sản lượng toàn cụm 9Router cùng kỳ là {fmt_int(ct_all['requests'])} requests / {fmt_int(ct_all['total_tokens'])} tokens.)</p>"""
             )
 
+        spec = TIER_SPECS.get(selected_tier_code, TIER_SPECS["AI-05"])
+        max_keys = spec["max_keys"]
+        req_ceiling = spec["req_ceiling"]
+        token_ceiling_b = spec["token_ceiling_b"]
+        max_keys_short = "Không giới hạn API Keys" if max_keys >= 999 else f"{max_keys} API Keys"
+        keys_ratio_head = f"{active_keys_count} KHÓA HOẠT ĐỘNG" if max_keys >= 999 else f"{active_keys_count} / {max_keys} KHÓA HOẠT ĐỘNG"
+        keys_ratio_body = f"{active_keys_count:02d} keys" if max_keys >= 999 else f"{active_keys_count:02d} / {max_keys} keys"
+        within_quota = (
+            tot_reqs <= req_ceiling
+            and tot_tokens <= int(token_ceiling_b * 1_000_000_000)
+            and active_keys_count <= max_keys
+        )
+        token_ceiling_vi = f"{token_ceiling_b:.1f}".replace(".", ",")
+        if within_quota:
+            settlement_status_html = (
+                f"TRONG ĐỊNH MỨC GÓI CAM KẾT {selected_tier_code} (KHÔNG PHÁT SINH PHÍ VƯỢT GÓI)"
+            )
+            conclusion_clause_2_html = (
+                f"2. Đối chiếu định mức gói <strong>{selected_tier_code}</strong>: "
+                f"Số lượt truy vấn thực tế (<strong>{fmt_int(tot_reqs)} / {fmt_int(req_ceiling)} requests</strong>), "
+                f"tổng tokens xử lý (<strong>{fmt_int(tot_tokens)} tokens &approx; {tot_tokens_b_vi} tỷ / {token_ceiling_vi} tỷ tokens</strong>, "
+                f"trong đó <em>Cached Tokens</em> đạt <strong>{cached_pct_vi}%</strong>, token mới chỉ <strong>{tot_non_cached_b_vi} tỷ tokens</strong>) "
+                f"và số khóa API hoạt động (<strong>{keys_ratio_body}</strong>) đều nằm trọn trong định mức cam kết. "
+                f"Hai Bên thống nhất nghiệm thu hoàn thành 100% dịch vụ kỳ Tháng {month_str} với mức phí trọn gói "
+                f"<strong>{selected_tier_code} là {amount_fmt} VNĐ ({selected_amount_words}), không phát sinh bất kỳ khoản phụ phí vượt gói nào</strong>."
+            )
+        else:
+            settlement_status_html = (
+                f"GIỮ NGUYÊN PHÍ TRỌN GÓI {selected_tier_code} THEO KHOẢN 2.3 ĐIỀU 2 HỢP ĐỒNG (KHÔNG PHÁT SINH PHÍ VƯỢT GÓI)"
+            )
+            conclusion_clause_2_html = (
+                f"2. Đối chiếu định mức gói <strong>{selected_tier_code}</strong>: "
+                f"Số lượt truy vấn thực tế (<strong>{fmt_int(tot_reqs)} / {fmt_int(req_ceiling)} requests</strong>) và số khóa API hoạt động "
+                f"(<strong>{keys_ratio_body}</strong>) đều nằm trong định mức cam kết. Tổng tokens xử lý ghi nhận "
+                f"<strong>{fmt_int(tot_tokens)} tokens (&approx; {tot_tokens_b_vi} tỷ tokens)</strong> do tỷ lệ tái sử dụng bộ nhớ đệm <em>Cached Tokens</em> đạt "
+                f"<strong>{cached_pct_vi}%</strong> (token mới chỉ <strong>{tot_non_cached_b_vi} tỷ tokens</strong>). Căn cứ <strong>Khoản 2.3 Điều 2 Hợp đồng số 0111/2026/HĐDV-LIO-INUT</strong> "
+                f"(<em>không tự ý tính thêm phí vượt gói khi chưa có phụ lục nâng gói</em>), hai Bên thống nhất nghiệm thu hoàn thành 100% dịch vụ kỳ Tháng {month_str} và "
+                f"<strong>giữ nguyên mức phí trọn gói {selected_tier_code} là {amount_fmt} VNĐ ({selected_amount_words}), không phát sinh bất kỳ khoản phụ phí vượt gói nào</strong>."
+            )
+
         ts_note = f" &bull; Chốt log lúc {html_lib.escape(last_ts_vn)}" if last_ts_vn else ""
         return f"""<!DOCTYPE html>
 <html lang="vi">
@@ -1316,9 +1506,9 @@ table.tbl th, table.tbl td {{ padding: 1.8px 3.5px; }}
 <div class="callout-info">
   <strong>Thông tin Gói thuê bao &amp; Quyết toán trong ngày ({r_date}) Kỳ Tháng {month_str}:</strong>
   Mã gói đăng ký: <strong>{selected_tier_code} &ndash; {selected_tier_name}</strong> &nbsp;|&nbsp;
-  Định mức trần gói: <strong>{selected_req_quota}</strong> &bull; <strong>{selected_token_quota}</strong> &bull; <strong>25 API Keys</strong> &nbsp;|&nbsp;
+  Định mức trần gói: <strong>{selected_req_quota}</strong> &bull; <strong>{selected_token_quota}</strong> &bull; <strong>{max_keys_short}</strong> &nbsp;|&nbsp;
   Phí trọn gói thanh toán trong ngày: <strong>{amount_fmt} VNĐ</strong> (Hóa đơn điện tử xuất ngay ngày chuyển khoản) &nbsp;|&nbsp;
-  Trạng thái quyết toán: <strong>GIỮ NGUYÊN PHÍ TRỌN GÓI {selected_tier_code} THEO KHOẢN 2.3 ĐIỀU 2 HỢP ĐỒNG (KHÔNG PHÁT SINH PHÍ VƯỢT GÓI)</strong>.
+  Trạng thái quyết toán: <strong>{settlement_status_html}</strong>.
 </div>
 
 <div class="sec-heading">I. THỐNG KÊ SẢN LƯỢNG USAGE THỰC TẾ THEO NHÓM MÔ HÌNH AI &amp; ENDPOINT (9ROUTER LOGS)</div>
@@ -1349,7 +1539,7 @@ table.tbl th, table.tbl td {{ padding: 1.8px 3.5px; }}
 </table>
 <p style="font-size:7.1pt; font-style:italic; color:#1e293b; margin:1.5px 0 3px 0;">(Ghi chú kỹ thuật: Trong hệ thống 9Router, cột Prompt Tokens đã bao gồm Cached Tokens. Lượng Cached Tokens tái sử dụng qua RTK Token Saver &amp; Context Caching đạt <strong>{fmt_int(tot_cached)} tokens ({cached_pct_vi}%)</strong>; lượng token tính toán mới [Non-cached Prompt + Completion] là <strong>{fmt_int(tot_non_cached)} tokens &approx; {tot_non_cached_b_vi} tỷ tokens</strong>.)</p>
 
-<div class="sec-heading">II. PHÂN BỔ USAGE THỰC TẾ THEO KHÓA API (BEARER KEYS) CỦA CÔNG TY INUT ({active_keys_count} / 25 KHÓA HOẠT ĐỘNG)</div>
+<div class="sec-heading">II. PHÂN BỔ USAGE THỰC TẾ THEO KHÓA API (BEARER KEYS) CỦA CÔNG TY INUT ({keys_ratio_head})</div>
 <table class="tbl">
   <thead>
     <tr>
@@ -1369,7 +1559,7 @@ table.tbl th, table.tbl td {{ padding: 1.8px 3.5px; }}
 
 <div class="sec-heading">III. KẾT LUẬN NGHIỆM THU, QUYẾT TOÁN GÓI {selected_tier_code} &amp; CHUYỂN KHOẢN TRONG NGÀY {r_date}</div>
 <p>1. Bên A (<strong>Hộ kinh doanh Công nghệ LIO</strong>) đã cung cấp đầy đủ, liên tục dịch vụ <strong>9Router AI Gateway</strong> trong kỳ <strong>{period_start} &ndash; {period_end}</strong> đạt mục tiêu khả dụng SLA &ge; 99,0% theo Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> và Phụ lục số <strong>PL-{appendix_no}/2026/HĐDV-LIO-INUT</strong>.</p>
-<p>2. Đối chiếu định mức gói <strong>{selected_tier_code}</strong>: Số lượt truy vấn thực tế (<strong>{fmt_int(tot_reqs)} / 220.000 requests</strong>) và số khóa API hoạt động (<strong>{active_keys_count:02d} / 25 keys</strong>) đều nằm trong định mức cam kết. Tổng tokens xử lý ghi nhận <strong>{fmt_int(tot_tokens)} tokens (&approx; {tot_tokens_b_vi} tỷ tokens)</strong> do tỷ lệ tái sử dụng bộ nhớ đệm <em>Cached Tokens</em> đạt <strong>{cached_pct_vi}%</strong> (token mới chỉ <strong>{tot_non_cached_b_vi} tỷ tokens</strong>). Căn cứ <strong>Khoản 2.3 Điều 2 Hợp đồng số 0111/2026/HĐDV-LIO-INUT</strong> (<em>không tự ý tính thêm phí vượt gói khi chưa có phụ lục nâng gói</em>), hai Bên thống nhất nghiệm thu hoàn thành 100% dịch vụ kỳ Tháng {month_str} và <strong>giữ nguyên mức phí trọn gói {selected_tier_code} là {amount_fmt} VNĐ ({selected_amount_words}), không phát sinh bất kỳ khoản phụ phí vượt gói nào</strong>.</p>
+<p>{conclusion_clause_2_html}</p>
 <p>3. Căn cứ Báo cáo Usage chuẩn lập trong ngày <strong>{r_date}</strong> (khung thanh toán 20&ndash;28/{month_str}), Bên B thực hiện chuyển khoản <strong>{amount_fmt} VNĐ</strong> ngay trong ngày vào STK <strong>00344714490</strong> tại <strong>Ngân hàng TMCP Quân đội (MB Bank)</strong> &ndash; Chủ TK: <strong>HỘ KINH DOANH CÔNG NGHỆ LIO</strong> (nội dung: <code>INUT thanh toan goi dich vu API AI thang {month_str} theo HD 0111/2026/HDDV-LIO-INUT</code>), và Bên A xuất hóa đơn điện tử hợp lệ ngay vào ngày nhận chuyển khoản./.</p>
 
 <table class="sig-table">
@@ -1585,23 +1775,200 @@ table.tbl th, table.tbl td {{ padding: 1.8px 3.5px; }}
 """
 
 
+# ---------------------------------------------------------------------------
+# DOCUMENT 5: PHỤ LỤC THỎA THUẬN CHẤM DỨT & BIÊN BẢN THANH LÝ HỢP ĐỒNG
+# ---------------------------------------------------------------------------
+def build_termination_liquidation_html(
+    sign_date_vn: str = "23/12/2026",
+    effective_cutoff: str = "23h59 ngày 23/12/2026",
+    final_appendix_no: str = "02",
+    final_month_str: str = "12/2026",
+    final_period_range: str = "24/11/2026 – 23/12/2026",
+    final_usage_summary: str = "",
+    final_tier_code: str = "AI-02",
+    final_tier_name: str = "Gói Tiêu Chuẩn (Standard)",
+    final_amount: int = 5_000_000,
+    final_amount_words: str = "Năm triệu đồng chẵn",
+    prior_paid_amount: int = 16_000_000,
+) -> str:
+    d_p, m_p, y_p = sign_date_vn.split("/")
+    total_contract_val = prior_paid_amount + final_amount
+    # Words helper for 21M default
+    total_words = "Hai mươi mốt triệu đồng chẵn" if total_contract_val == 21_000_000 else f"{fmt_int(total_contract_val)} đồng"
+    usage_sub = final_usage_summary or f"Theo USAGE-12-2026-PL{final_appendix_no}"
+    return f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"/>
+<title>Phụ Lục Thỏa Thuận Chấm Dứt &amp; Biên Bản Thanh Lý Hợp Đồng 0111/2026/HĐDV-LIO-INUT</title>
+<style>
+{COMMON_CSS}
+@page {{ margin: 6.0mm 10.0mm 7.0mm 10.0mm; }}
+body {{ font-size: 7.55pt; line-height: 1.15; }}
+.sig-space {{ height: 54px; }}
+</style>
+</head>
+<body>
+<div class="footer-str">Phụ lục Thỏa thuận Chấm dứt &amp; Biên bản Thanh lý (PL-TL/2026/HĐDV-LIO-INUT • Ngày {sign_date_vn}) — Hợp đồng số 0111/2026/HĐDV-LIO-INUT</div>
+
+<table class="nat-header">
+  <tr>
+    <td style="width:48%;">
+      <div class="org-name">CÔNG TY CP ĐẦU TƯ VÀ PHÁT TRIỂN<br/>CÔNG NGHỆ INUT &ndash; HKD CÔNG NGHỆ LIO</div>
+      <div class="org-sub">Số: <strong>PL-TL/2026/HĐDV-LIO-INUT</strong></div>
+    </td>
+    <td style="width:52%;">
+      <div class="nat-title">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+      <div class="nat-motto"><span class="nat-line">Độc lập – Tự do – Hạnh phúc</span></div>
+      <div class="doc-date">Đắk Lắk, ngày {d_p} tháng {m_p} năm {y_p}</div>
+    </td>
+  </tr>
+</table>
+
+<h1 class="main-title">PHỤ LỤC THỎA THUẬN CHẤM DỨT HỢP ĐỒNG<br/>&amp; BIÊN BẢN THANH LÝ HỢP ĐỒNG DỊCH VỤ API TRÍ TUỆ NHÂN TẠO (9ROUTER)</h1>
+<div class="sub-title-center">(Chấm dứt và thanh lý Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> ký ngày 01/11/2026 giữa HKD Công nghệ LIO và Công ty CP INUT)</div>
+
+<div class="basis-box">
+  - Căn cứ Bộ luật Dân sự số 91/2015/QH13 (Điều 403 về phụ lục hợp đồng; Khoản 2 Điều 422 về chấm dứt hợp đồng theo thỏa thuận của các bên);<br/>
+  - Căn cứ Luật Thương mại số 36/2005/QH11, Luật Giao dịch điện tử số 20/2023/QH15, Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 356/2025/NĐ-CP;<br/>
+  - Căn cứ Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> ký ngày 01/11/2026 (Điều 4.1 và Điều 7.8) cùng các Phụ lục số <code>PL-01/2026/HĐDV-LIO-INUT</code> và <code>PL-{final_appendix_no}/2026/HĐDV-LIO-INUT</code>;<br/>
+  - Căn cứ nhu cầu điều chỉnh hạ tầng công nghệ thực tế và sự thỏa thuận tự nguyện giữa hai Bên.
+</div>
+
+<div class="party-box">
+  <table class="party-tbl">
+    <tr>
+      <td style="width:50%; padding-right:8px; border-right:1px solid #cbd5e1;">
+        <div style="font-weight:bold; color:#0f3d68; text-transform:uppercase; margin-bottom:2px;">BÊN A (BÊN CUNG CẤP DỊCH VỤ):</div>
+        <strong>HỘ KINH DOANH CÔNG NGHỆ LIO</strong><br/>
+        - Mã số thuế: <strong>054202003668</strong><br/>
+        - Địa chỉ: 22 đường 3/2, khu phố Phú Thạnh 2, phường Phú Yên, tỉnh Đắk Lắk<br/>
+        - Đại diện: Ông <strong>HUỲNH ĐỨC NHÂM</strong> &ndash; Chủ hộ kinh doanh (ĐT: 0344 714 490)<br/>
+        - Tài khoản: <strong>00344714490</strong> tại Ngân hàng TMCP Quân đội (MB Bank) &ndash; Chủ TK: <strong>HỘ KINH DOANH CÔNG NGHỆ LIO</strong><br/>
+        - Email nhận thông báo: <code>nhamhd@liotech.vn</code>
+      </td>
+      <td style="width:50%; padding-left:8px;">
+        <div style="font-weight:bold; color:#0f3d68; text-transform:uppercase; margin-bottom:2px;">BÊN B (BÊN SỬ DỤNG DỊCH VỤ):</div>
+        <strong>CÔNG TY CP ĐẦU TƯ VÀ PHÁT TRIỂN CÔNG NGHỆ INUT</strong><br/>
+        - Mã số thuế: <strong>4401053694</strong><br/>
+        - Địa chỉ: 161 Trường Chinh, phường Tuy Hòa, tỉnh Đắk Lắk<br/>
+        - Đại diện: Ông <strong>NGÔ HUỲNH NGỌC KHÁNH</strong> &ndash; Giám đốc (ĐT: 0972 768 491)<br/>
+        - Tài khoản: <strong>79713</strong> tại Ngân hàng TMCP Kỹ Thương Việt Nam (Techcombank)<br/>
+        - Email nhận thông báo: <code>khanhnhn@inut.vn</code>
+      </td>
+    </tr>
+  </table>
+</div>
+
+<p>Hôm nay, ngày <strong>{d_p} tháng {m_p} năm {y_p}</strong>, hai Bên thống nhất ký kết <strong>Phụ lục Thỏa thuận Chấm dứt &amp; Biên bản Thanh lý Hợp đồng</strong> với các nội dung sau:</p>
+
+<div class="sec-heading">ĐIỀU 1. THỎA THUẬN CHẤM DỨT HỢP ĐỒNG NGUYÊN TẮC SỐ 0111/2026/HĐDV-LIO-INUT</div>
+<p><strong>1.1. Thời điểm chấm dứt hiệu lực:</strong> Căn cứ Khoản 2 Điều 422 Bộ luật Dân sự 2015, Điều 4.1 và Điều 7.8 Hợp đồng, hai Bên tự nguyện thống nhất <strong>chấm dứt Hợp đồng nguyên tắc số 0111/2026/HĐDV-LIO-INUT</strong> (ký ngày 01/11/2026) cùng toàn bộ các Phụ lục đính kèm kể từ <strong>{effective_cutoff}</strong>.</p>
+<p><strong>1.2. Miễn trừ thời hạn thông báo trước:</strong> Hai Bên đồng ý miễn áp dụng thời hạn thông báo chấm dứt trước 30 (ba mươi) ngày quy định tại Điều 4.1 Hợp đồng; không bên nào phải chịu phạt vi phạm hay bồi thường thiệt hại do việc chấm dứt Hợp đồng theo thỏa thuận này.</p>
+<p><strong>1.3. Ngừng phát sinh nghĩa vụ kỳ tiếp theo:</strong> Kể từ sau thời điểm chấm dứt nêu tại Khoản 1.1, Hợp đồng không còn hiệu lực ràng buộc đối với bất kỳ kỳ dịch vụ mới nào (từ kỳ Tháng <strong>01/2027</strong> trở đi không phát sinh phí thuê bao định kỳ).</p>
+
+<div class="sec-heading">ĐIỀU 2. ĐỐI SOÁT QUYẾT TOÁN TOÀN BỘ GIÁ TRỊ THỰC HIỆN HỢP ĐỒNG &amp; CÔNG NỢ</div>
+<p>Hai Bên xác nhận toàn bộ khối lượng dịch vụ 9Router AI Gateway đã cung cấp, nghiệm thu và nghĩa vụ thanh toán – xuất hóa đơn trong suốt thời gian thực hiện Hợp đồng (từ ngày <code>01/11/2026</code> đến ngày <code>{sign_date_vn}</code>) như sau:</p>
+
+<table class="tbl">
+  <thead>
+    <tr>
+      <th style="width:5%;">TT</th>
+      <th style="width:20%;">Kỳ dịch vụ &amp; Phụ lục</th>
+      <th style="width:18%;">Kỳ đối soát Usage</th>
+      <th style="width:17%;">Gói thuê bao</th>
+      <th style="width:14%;">Giá trị (VNĐ)</th>
+      <th style="width:26%;">Trạng thái Thanh toán &amp; Hóa đơn</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="c">01</td>
+      <td><strong>Kỳ Tháng 11/2026</strong><br/><code>PL-01/2026/HĐDV-LIO-INUT</code></td>
+      <td class="c">01/11/2026 &ndash; 23/11/2026<br/><em>(138.546 reqs / 29,36B)</em></td>
+      <td class="c"><strong>AI-05</strong><br/>Gói Tăng Trưởng</td>
+      <td class="r"><strong>{fmt_int(prior_paid_amount)} đ</strong></td>
+      <td><strong>Đã thanh toán 100%</strong> ngày 23/11/2026 (UNC TCB <code>FT26327880763005</code>); đã xuất HĐĐT số <code>00000003</code> ký hiệu <code>C26TAA</code> ngày 23/11/2026.</td>
+    </tr>
+    <tr>
+      <td class="c">02</td>
+      <td><strong>Kỳ Tháng {final_month_str} (Kỳ cuối)</strong><br/><code>PL-{final_appendix_no}/2026/HĐDV-LIO-INUT</code></td>
+      <td class="c">{final_period_range}<br/><em>({usage_sub})</em></td>
+      <td class="c"><strong>{final_tier_code}</strong><br/>{final_tier_name}</td>
+      <td class="r"><strong>{fmt_int(final_amount)} đ</strong></td>
+      <td>Thanh toán 100% trong ngày <strong>{sign_date_vn}</strong> vào STK <code>00344714490</code> (MB Bank) &amp; Bên A xuất HĐĐT hợp lệ ngay ngày nhận tiền.</td>
+    </tr>
+    <tr style="background:#f8fafc; font-weight:bold;">
+      <td colspan="4" class="r">TỔNG GIÁ TRỊ THỰC HIỆN TOÀN BỘ HỢP ĐỒNG (đã gồm thuế, phí theo quy định HKD, nếu có)</td>
+      <td class="r" style="color:#0f3d68; font-size:8.6pt;">{fmt_int(total_contract_val)} đ</td>
+      <td><em>Bằng chữ: {total_words}</em></td>
+    </tr>
+    <tr style="background:#f0f9ff; font-weight:bold;">
+      <td colspan="4" class="r">ĐÃ THANH TOÁN: {fmt_int(prior_paid_amount)} đ &nbsp;&bull;&nbsp; SỐ TIỀN CÒN PHẢI THANH TOÁN ĐỂ HOÀN TẤT THANH LÝ</td>
+      <td class="r" style="color:#b91c1c; font-size:8.8pt;">{fmt_int(final_amount)} đ</td>
+      <td><em>Bằng chữ: {final_amount_words}</em></td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="sec-heading">ĐIỀU 3. THU HỒI KHÓA API, BẢO MẬT THÔNG TIN &amp; XÓA DỮ LIỆU SAU CHẤM DỨT</div>
+<p><strong>3.1. Thu hồi quyền truy cập:</strong> Ngay sau thời điểm chấm dứt hiệu lực tại Điều 1 (<strong>{effective_cutoff}</strong>), Bên A tiến hành thu hồi và vô hiệu hóa toàn bộ các khóa <code>Bearer API Keys</code> đã cấp phát cho Bên B trên hệ thống 9Router AI Gateway.</p>
+<p><strong>3.2. Nghĩa vụ bảo mật &amp; xóa dữ liệu (theo Điều 5.3 và Khoản 5.5(e) Hợp đồng):</strong> Bên A tiếp tục bảo mật tuyệt đối mọi thông tin, mã nguồn, tài liệu kỹ thuật của Bên B đã tiếp nhận trong quá trình thực hiện Hợp đồng; thực hiện <strong>xóa toàn bộ nội dung truy vấn và dữ liệu cá nhân còn lưu trữ (nếu có) trong thời hạn 30 (ba mươi) ngày</strong> kể từ ngày chấm dứt Hợp đồng, và chỉ lưu giữ nhật ký kỹ thuật đối soát chứng từ trong thời hạn 12 (mười hai) tháng theo Điều 5.3 và quy định pháp luật về kế toán – thuế.</p>
+
+<div class="sec-heading">ĐIỀU 4. XÁC NHẬN THANH LÝ &amp; HIỆU LỰC THI HÀNH</div>
+<p><strong>4.1.</strong> Ngay khi Bên B hoàn tất chuyển khoản số tiền quyết toán kỳ cuối là <strong>{fmt_int(final_amount)} VNĐ ({final_amount_words})</strong> theo Phụ lục <code>PL-{final_appendix_no}/2026/HĐDV-LIO-INUT</code> và Bên A lập, phát hành Hóa đơn điện tử hợp lệ tương ứng, Hợp đồng nguyên tắc số <strong>0111/2026/HĐDV-LIO-INUT</strong> cùng toàn bộ Phụ lục kèm theo chính thức được <strong>thanh lý và chấm dứt toàn bộ quyền, nghĩa vụ</strong>; hai Bên không còn bất kỳ công nợ, nghĩa vụ tài chính hay khiếu nại, tranh chấp nào đối với nhau phát sinh từ Hợp đồng (ngoại trừ nghĩa vụ bảo mật thông tin và lưu trữ chứng từ kế toán – thuế theo quy định pháp luật).</p>
+<p><strong>4.2.</strong> Phụ lục Thỏa thuận Chấm dứt &amp; Biên bản Thanh lý này được lập dưới dạng thông điệp dữ liệu, ký bằng chữ ký số của hai Bên theo Luật Giao dịch điện tử số 20/2023/QH15 và có hiệu lực kể từ thời điểm Bên ký sau cùng hoàn tất ký số./.</p>
+
+<table class="sig-table">
+  <tr>
+    <td>
+      <div class="sig-role">ĐẠI DIỆN BÊN B (CÔNG TY INUT)</div>
+      <div class="sig-note">(Ký số)</div>
+      <div class="sig-space"></div>
+      <div class="sig-name">NGÔ HUỲNH NGỌC KHÁNH</div>
+    </td>
+    <td>
+      <div class="sig-role">ĐẠI DIỆN BÊN A (HKD CÔNG NGHỆ LIO)</div>
+      <div class="sig-note">(Ký số)</div>
+      <div class="sig-space lio-sig-space"><span class="lio-sign-marker">[[LIO_SIGN]]</span></div>
+      <div class="sig-name">HUỲNH ĐỨC NHÂM</div>
+    </td>
+  </tr>
+</table>
+
+</body>
+</html>
+"""
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Render bộ Hợp đồng khung, Báo giá, Phụ lục & Báo cáo Usage API 9Router (LIO - INUT)")
+    parser = argparse.ArgumentParser(description="Render bộ Hợp đồng khung, Báo giá, Phụ lục, Báo cáo Usage & Thanh lý API 9Router (LIO - INUT)")
     parser.add_argument("--appendix-no", default="01")
     parser.add_argument("--month", default="11/2026")
     parser.add_argument("--sign-date", default="ngày 01 tháng 11 năm 2026")
     parser.add_argument("--payment-window", default="Từ ngày 20/11/2026 đến ngày 28/11/2026")
     parser.add_argument("--tier-code", default="AI-05")
-    parser.add_argument("--tier-name", default="Gói Tăng Trưởng (Growth API Tier)")
-    parser.add_argument("--req-quota", default="Tối đa 220.000 requests/tháng (bậc 150.001 – 220.000)")
-    parser.add_argument("--token-quota", default="Tối đa 16,0 tỷ tokens/tháng (Input + Output + Cache + Reasoning)")
-    parser.add_argument("--amount", type=int, default=16_000_000)
-    parser.add_argument("--amount-words", default="Mười sáu triệu đồng chẵn")
+    parser.add_argument("--tier-name", default="")
+    parser.add_argument("--req-quota", default="")
+    parser.add_argument("--token-quota", default="")
+    parser.add_argument("--amount", type=int, default=0)
+    parser.add_argument("--amount-words", default="")
     parser.add_argument("--usage-db", default="", help="Đường dẫn tới 9Router data.sqlite để kéo số liệu Usage thực tế (read-only)")
-    parser.add_argument("--report-date", default="", help="Ngày lập Báo cáo Usage thực tế dạng DD/MM/YYYY (vd: 23/11/2026)")
+    parser.add_argument("--start-date", default="", help="Ngày bắt đầu dải đối soát dạng YYYY-MM-DD (vd: 2026-11-24)")
+    parser.add_argument("--end-date", default="", help="Ngày kết thúc dải đối soát dạng YYYY-MM-DD (vd: 2026-12-23)")
+    parser.add_argument("--report-date", default="", help="Ngày lập Báo cáo Usage thực tế dạng DD/MM/YYYY (vd: 23/12/2026)")
     parser.add_argument("--exclude-keys", default="nham-inut", help="Danh sách API Key label tách loại khỏi sản lượng INUT, ngăn cách bằng dấu phẩy")
     parser.add_argument("--usage-only", action="store_true", help="Chỉ xuất lại File 02 (Báo cáo Usage & Biên bản nghiệm thu), không ghi đè File 01")
+    parser.add_argument("--closing-bundle", action="store_true", help="Xuất riêng bộ đóng kỳ mới (File-03: PL + Usage Report) không ghi đè hồ sơ Tháng 11")
+    parser.add_argument("--with-termination", action="store_true", help="Xuất thêm File-04: Phụ lục Thỏa thuận Chấm dứt & Biên bản Thanh lý Hợp đồng")
     args = parser.parse_args()
+
+    spec = TIER_SPECS.get(args.tier_code, TIER_SPECS["AI-05"])
+    tier_name = args.tier_name or spec["name"]
+    req_quota = args.req_quota or spec["req_quota"]
+    token_quota = args.token_quota or spec["token_quota"]
+    amount = args.amount or spec["amount"]
+    amount_words = args.amount_words or spec["amount_words"]
 
     BASE_DIR.mkdir(parents=True, exist_ok=True)
     m_num, y_num = args.month.split("/")
@@ -1614,21 +1981,115 @@ def main() -> None:
             month_str=args.month,
             report_date=args.report_date or None,
             exclude_keys=exclude_set,
+            start_date=args.start_date or None,
+            end_date=args.end_date or None,
         )
         r_date_slug = usage_data["report_date"].replace("/", "-")
         snap_path = BASE_DIR / f"usage-snapshot-{r_date_slug}.json"
         snap_path.write_text(json.dumps(usage_data, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"Saved live usage snapshot: {snap_path.name}")
 
+    if args.closing_bundle or args.with_termination:
+        r_date_vn = (usage_data["report_date"] if usage_data else args.report_date) or "23/12/2026"
+        r_date_slug = r_date_vn.replace("/", "-")
+        generated: list[Path] = []
+        if args.closing_bundle:
+            period_range_html = None
+            if usage_data:
+                period_range_html = (
+                    f"Từ ngày <code>{usage_data['period_start_vn']}</code> đến hết ngày "
+                    f"<code>{usage_data['period_end_vn']}</code> "
+                    f"(chu kỳ tròn <strong>{usage_data['days_count']} ngày</strong> tính tiếp sau mốc chốt Báo cáo kỳ Tháng 11/2026)."
+                )
+            final_note = (
+                "Đây là kỳ đối soát cuối cùng trước khi hai Bên ký Phụ lục Thỏa thuận Chấm dứt &amp; Biên bản Thanh lý Hợp đồng."
+                if args.with_termination
+                else ""
+            )
+            html_pl = build_monthly_appendix_html(
+                appendix_no=args.appendix_no,
+                month_str=args.month,
+                sign_date_str=args.sign_date,
+                payment_window_str=args.payment_window,
+                selected_tier_code=args.tier_code,
+                selected_tier_name=tier_name,
+                selected_req_quota=req_quota,
+                selected_token_quota=token_quota,
+                selected_amount=amount,
+                selected_amount_words=amount_words,
+                period_range_html=period_range_html,
+                final_period_note=final_note,
+            )
+            (BASE_DIR / f"05-phu-luc-{args.appendix_no}-thang-{m_num}-{y_num}.html").write_text(html_pl, encoding="utf-8")
+            pdf_pl = BASE_DIR / f"03-Phu-Luc-{args.appendix_no}-Thang-{m_num}-{y_num}-API-AI-LIO-INUT.pdf"
+            weasyprint.HTML(string=html_pl, base_url=str(BASE_DIR)).write_pdf(str(pdf_pl))
+
+            html_u = build_monthly_usage_report_html(
+                appendix_no=args.appendix_no,
+                month_str=args.month,
+                selected_tier_code=args.tier_code,
+                selected_tier_name=tier_name,
+                selected_req_quota=req_quota,
+                selected_token_quota=token_quota,
+                selected_amount=amount,
+                selected_amount_words=amount_words,
+                usage_data=usage_data,
+            )
+            (BASE_DIR / f"06-bao-cao-usage-{r_date_slug}.html").write_text(html_u, encoding="utf-8")
+            pdf_u = BASE_DIR / f"04-Bao-Cao-Usage-{r_date_slug}-Thang-{m_num}-{y_num}-LIO-INUT.pdf"
+            weasyprint.HTML(string=html_u, base_url=str(BASE_DIR)).write_pdf(str(pdf_u))
+
+            pdf_file_03 = BASE_DIR / f"File-03-Ky-Ngay-{r_date_slug}-Phu-Luc-{args.appendix_no}-Va-Bao-Cao-Usage-Thang-{m_num}-{y_num}-LIO-INUT.pdf"
+            w03 = pypdf.PdfWriter()
+            for src_pdf in (pdf_pl, pdf_u):
+                for page in pypdf.PdfReader(str(src_pdf)).pages:
+                    w03.add_page(page)
+            with open(pdf_file_03, "wb") as f_out:
+                w03.write(f_out)
+            generated.extend([pdf_pl, pdf_u, pdf_file_03])
+
+        if args.with_termination:
+            period_range_txt = (
+                f"{usage_data['period_start_vn']} – {usage_data['period_end_vn']}"
+                if usage_data
+                else f"01/{args.month} – {r_date_vn}"
+            )
+            usage_summary = ""
+            if usage_data:
+                tot_u = usage_data["inut_total"]
+                tok_b_vi = f"{tot_u['total_tokens'] / 1e9:.2f}".replace(".", ",")
+                usage_summary = f"{fmt_int(tot_u['requests'])} reqs / {tok_b_vi}B"
+            html_term = build_termination_liquidation_html(
+                sign_date_vn=r_date_vn,
+                effective_cutoff=f"23h59 ngày {r_date_vn}",
+                final_appendix_no=args.appendix_no,
+                final_month_str=args.month,
+                final_period_range=period_range_txt,
+                final_usage_summary=usage_summary,
+                final_tier_code=args.tier_code,
+                final_tier_name=tier_name,
+                final_amount=amount,
+                final_amount_words=amount_words,
+            )
+            (BASE_DIR / f"07-phu-luc-thanh-ly-cham-dut-{r_date_slug}.html").write_text(html_term, encoding="utf-8")
+            pdf_file_04 = BASE_DIR / f"File-04-Ky-Ngay-{r_date_slug}-Phu-Luc-Thanh-Ly-Va-Cham-Dut-Hop-Dong-0111-2026-HDDV-LIO-INUT.pdf"
+            weasyprint.HTML(string=html_term, base_url=str(BASE_DIR)).write_pdf(str(pdf_file_04))
+            generated.append(pdf_file_04)
+
+        for p in generated:
+            r = pypdf.PdfReader(str(p))
+            print(f"Generated: {p.name} ({p.stat().st_size:,} bytes | {len(r.pages)} pages)")
+        return
+
     html_usage = build_monthly_usage_report_html(
         appendix_no=args.appendix_no,
         month_str=args.month,
         selected_tier_code=args.tier_code,
-        selected_tier_name=args.tier_name,
-        selected_req_quota=args.req_quota,
-        selected_token_quota=args.token_quota,
-        selected_amount=args.amount,
-        selected_amount_words=args.amount_words,
+        selected_tier_name=tier_name,
+        selected_req_quota=req_quota,
+        selected_token_quota=token_quota,
+        selected_amount=amount,
+        selected_amount_words=amount_words,
         usage_data=usage_data,
     )
     (BASE_DIR / "04-bao-cao-usage.html").write_text(html_usage, encoding="utf-8")
@@ -1665,11 +2126,11 @@ def main() -> None:
         sign_date_str=args.sign_date,
         payment_window_str=args.payment_window,
         selected_tier_code=args.tier_code,
-        selected_tier_name=args.tier_name,
-        selected_req_quota=args.req_quota,
-        selected_token_quota=args.token_quota,
-        selected_amount=args.amount,
-        selected_amount_words=args.amount_words,
+        selected_tier_name=tier_name,
+        selected_req_quota=req_quota,
+        selected_token_quota=token_quota,
+        selected_amount=amount,
+        selected_amount_words=amount_words,
     )
     (BASE_DIR / "03-phu-luc-thang.html").write_text(html_appendix, encoding="utf-8")
     pdf_appendix = BASE_DIR / "03-Phu-Luc-01-Thang-11-2026-API-AI-LIO-INUT.pdf"
