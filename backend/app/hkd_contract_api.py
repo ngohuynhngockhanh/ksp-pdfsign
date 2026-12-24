@@ -251,7 +251,12 @@ def _detect_hkd_inut_sig_box(pdf_bytes: bytes) -> tuple[int, tuple[float, float,
                 page_w = float(page.width)
                 page_h = float(page.height)
                 for idx, w in enumerate(words):
-                    if w["text"] == "(Ký" and idx + 1 < len(words) and "số," in words[idx + 1]["text"]:
+                    next_txt = words[idx + 1]["text"] if idx + 1 < len(words) else ""
+                    is_inut_hint = (
+                        (w["text"] == "(Ký" and "số," in next_txt)
+                        or (w["text"] == "(Ký," and "ghi" in next_txt and float(w["x0"]) < page_w * 0.48)
+                    )
+                    if is_inut_hint:
                         is_right_col = float(w["x0"]) > page_w * 0.48
                         ngo = [
                             x for x in words

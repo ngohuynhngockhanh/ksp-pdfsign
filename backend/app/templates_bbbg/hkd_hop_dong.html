@@ -284,7 +284,9 @@
     <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên){% else %}(Chủ hộ ký điện tử eKYC){% endif %}</div>
     <div class="space">
       {% if signing_mode == 'paper' %}
-      <!-- Khoảng trắng ký tay trên bản giấy -->
+        {% if owner_signature_data %}
+        <img src="{{ owner_signature_data }}" alt="Chữ ký Chủ HKD" style="max-height:70px; max-width:170px; object-fit:contain;">
+        {% endif %}
       {% elif owner_signature_data %}
       <div style="display:flex; justify-content:center; align-items:center; gap:10px; margin:2px 0;">
         <img src="{{ owner_signature_data }}" alt="Chữ ký Chủ HKD" style="max-height:66px; max-width:155px; object-fit:contain;">

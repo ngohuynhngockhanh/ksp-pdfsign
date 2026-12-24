@@ -280,3 +280,10 @@ def test_hkd_paper_signing_mode_wording(client):
     assert "văn bản điện tử" not in norm
     assert "eKYC" not in norm
 
+    # Verify auto-detection of INUT signature box works on paper-mode page (not fallback page 0)
+    from app.hkd_contract_api import _detect_hkd_inut_sig_box
+    pno, box = _detect_hkd_inut_sig_box(pdf_res.content)
+    assert pno >= 1
+    assert 40.0 <= box[0] <= 50.0 and box[3] > box[1] + 40.0
+
+
