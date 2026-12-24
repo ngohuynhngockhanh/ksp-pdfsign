@@ -514,3 +514,58 @@ def test_individual_ca_nhan_cccd_preflight_xml_and_issue(monkeypatch):
     assert fake.reserved_payload["customer_object_code"] == "CA_NHAN"
     assert fake.reserved_payload["buyer_id_card"] == "046170009832"
 
+
+def test_build_edit_payload_preserves_adjustment_giam_metadata():
+    detail = {
+        "id": "adj-draft-1",
+        "template_id": "tpl-1",
+        "template_code": "1",
+        "invoice_series": "C26TPK",
+        "origin_id": "orig-46",
+        "adjustment_type": "5",
+        "adjustment_form": "TANG_GIAM",
+        "adjustment_object": "HH_DV",
+        "destroy_reason": "Dừng dịch vụ phần mềm",
+        "doc_relate_symbol": "02/2026/BB-ĐCHĐ",
+        "doc_relate_date": "2026-12-23",
+        "note_view_on_invoice": "Hóa đơn này điều chỉnh cho hóa đơn số 46",
+        "customer_name": "CÔNG TY MẪU",
+        "buyer_name": "ĐĐKD MẪU",
+        "buyer_tax_code": "0123456789",
+        "buyer_address": "Hà Nội",
+        "total_payment_in_word": "Âm năm triệu đồng chẵn.",
+        "invoice_products": [
+            {
+                "id": "prod-1",
+                "product_name": "License phần mềm",
+                "unit_code": "goi",
+                "unit_name": "Gói",
+                "quantity": 5,
+                "price": 1000000,
+                "vat": "-1",
+                "amount": 5000000,
+                "amount_vat": None,
+                "amount_after_vat": 5000000,
+                "adjustment_form": "GIAM",
+                "order": 1,
+            }
+        ],
+    }
+    out = ihoadon_sign._build_edit_payload_for_sign(
+        detail, invoice_date_str="2026-12-24 09:50:00", issuer_name="WINCA"
+    )
+    assert out["origin_id"] == "orig-46"
+    assert out["adjustment_type"] == "5"
+    assert out["adjustment_form"] == "TANG_GIAM"
+    assert out["adjustment_object"] == "HH_DV"
+    assert out["doc_relate_symbol"] == "02/2026/BB-ĐCHĐ"
+    assert out["doc_relate_date"] == "2026-12-23"
+    assert out["destroy_reason"] == "Dừng dịch vụ phần mềm"
+    assert out["note_view_on_invoice"] == "Hóa đơn này điều chỉnh cho hóa đơn số 46"
+    assert out["invoice_products"][0]["adjustment_form"] == "GIAM"
+    assert out["invoice_products"][0]["unit_code"] == "goi"
+    assert out["amount"] == -5000000
+    assert out["total_amount_product_vatx"] == -5000000
+    assert out["amount_after_vatx"] == -5000000
+    assert out["total_payment"] == -5000000
+

@@ -623,7 +623,7 @@ def _build_edit_payload_for_sign(detail: dict[str, Any], *, invoice_date_str: st
     """Chuẩn bị payload PUT /new/invoices/{id}?options[invoice_number]=1 đúng như iHOADON web UI."""
     prods = []
     for idx, p in enumerate(detail.get("invoice_products") or [], 1):
-        prods.append({
+        item = {
             "id": p.get("id"),
             "product_code": p.get("product_code"),
             "product_name": p.get("product_name"),
@@ -635,12 +635,18 @@ def _build_edit_payload_for_sign(detail: dict[str, Any], *, invoice_date_str: st
             "amount_vat": p.get("amount_vat"),
             "amount_after_vat": p.get("amount_after_vat"),
             "view_order": p.get("view_order") or idx,
+            "order": p.get("order") or idx,
             "is_promotion": bool(p.get("is_promotion", False)),
             "is_promotion_new": bool(p.get("is_promotion_new", False)),
             "commercial_discount": bool(p.get("commercial_discount", False)),
-        })
+        }
+        if p.get("unit_code") is not None:
+            item["unit_code"] = p.get("unit_code")
+        if p.get("adjustment_form") is not None:
+            item["adjustment_form"] = p.get("adjustment_form")
+        prods.append(item)
 
-    base = ihoadon.populate_vat_summary({
+    raw: dict[str, Any] = {
         "id": detail.get("id"),
         "template_id": detail.get("template_id"),
         "template_code": detail.get("template_code"),
@@ -664,8 +670,20 @@ def _build_edit_payload_for_sign(detail: dict[str, Any], *, invoice_date_str: st
         "currency_code": detail.get("currency_code") or "VND",
         "total_payment_in_word": detail.get("total_payment_in_word"),
         "invoice_products": prods,
-    })
-    return base
+    }
+    for adj_key in (
+        "origin_id",
+        "adjustment_form",
+        "adjustment_object",
+        "destroy_reason",
+        "doc_relate_symbol",
+        "doc_relate_date",
+        "note_view_on_invoice",
+    ):
+        if detail.get(adj_key) is not None:
+            raw[adj_key] = detail.get(adj_key)
+
+    return ihoadon.populate_vat_summary(raw)
 
 
 def sign_and_issue_draft(
