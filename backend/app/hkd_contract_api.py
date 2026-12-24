@@ -190,6 +190,17 @@ def _doc_id_to_data_uri(doc_id: str | None) -> str:
     return ""
 
 
+def _inut_wet_stamp_data_uri() -> str:
+    """Đọc ảnh con dấu tròn + chữ ký tươi Giám đốc INUT từ stamp_assets."""
+    p = get_settings().data_path / "stamp_assets" / "inut_chu_ky_kem_dau.png"
+    if not p.exists():
+        return ""
+    try:
+        return "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+    except Exception:
+        return ""
+
+
 def _find_doc_file(doc_id: str | None) -> tuple[Path | None, str]:
     if not doc_id:
         return None, ""
@@ -240,8 +251,10 @@ def _generate_vietqr_data_uri(bank_name: str, bank_account: str, account_holder:
     return ""
 
 
-def _detect_hkd_inut_sig_box(pdf_bytes: bytes) -> tuple[int, tuple[float, float, float, float]]:
-    """Tự động định vị chính xác khung ký số của INUT (hỗ trợ cả cột trái và cột phải)."""
+def _detect_hkd_inut_sig_box(
+    pdf_bytes: bytes, *, below_name: bool = False
+) -> tuple[int, tuple[float, float, float, float]]:
+    """Tự động định vị chính xác khung ký số của INUT (hỗ trợ cả đặt giữa ô ký lẫn đặt dưới tên khi kèm dấu tươi)."""
     try:
         import pdfplumber
 
@@ -258,20 +271,30 @@ def _detect_hkd_inut_sig_box(pdf_bytes: bytes) -> tuple[int, tuple[float, float,
                     )
                     if is_inut_hint:
                         is_right_col = float(w["x0"]) > page_w * 0.48
-                        ngo = [
-                            x for x in words
-                            if x["text"] == "NGÔ"
-                            and x["top"] > w["bottom"]
-                            and (float(x["x0"]) > page_w * 0.42 if is_right_col else float(x["x0"]) < page_w * 0.55)
-                        ]
+                        x_bounds = (305.0, 545.0) if is_right_col else (42.0, 282.0)
+                        col_filter = (lambda x: float(x["x0"]) > page_w * 0.42) if is_right_col else (lambda x: float(x["x0"]) < page_w * 0.55)
+                        ngo = [x for x in words if x["text"] == "NGÔ" and x["top"] > w["bottom"] and col_filter(x)]
+                        if below_name and ngo:
+                            # Tim dong thap nhat cua khoi ten + chuc danh Ben A (trong pham vi +35pt duoi "NGÔ")
+                            ngo_y = float(ngo[0]["top"])
+                            below_words = [
+                                x for x in words
+                                if col_filter(x)
+                                and ngo_y <= float(x["top"]) <= ngo_y + 38.0
+                                and float(x["bottom"]) < page_h - 45.0
+                            ]
+                            anchor_bottom = max(float(x["bottom"]) for x in below_words) if below_words else float(ngo[0]["bottom"])
+                            y_top = page_h - anchor_bottom - 6.0
+                            y_bot = max(34.0, y_top - 58.0)
+                            if y_top - y_bot < 44.0:
+                                y_top = y_bot + 52.0
+                            return pno, (x_bounds[0], round(y_bot, 1), x_bounds[1], round(y_top, 1))
                         ngo_top = float(ngo[0]["top"]) if ngo else float(w["bottom"]) + 80.0
                         y_top = page_h - float(w["bottom"]) - 2.0
                         y_bot = page_h - ngo_top + 2.0
                         if y_top - y_bot < 48.0:
                             y_bot = y_top - 66.0
-                        if is_right_col:
-                            return pno, (305.0, round(y_bot, 1), 545.0, round(y_top, 1))
-                        return pno, (42.0, round(y_bot, 1), 282.0, round(y_top, 1))
+                        return pno, (x_bounds[0], round(y_bot, 1), x_bounds[1], round(y_top, 1))
     except Exception as exc:
         logger.warning("Could not auto-detect HKD INUT signature box: %s", exc)
     return 0, (42.0, 220.0, 282.0, 290.0)
@@ -285,6 +308,7 @@ def _sign_hkd_pdf_pyhanko(
     reason: str = "Ký số điện tử Hợp đồng Hộ Kinh Doanh INUT",
     cert_id: str | None = None,
     pin: str | None = None,
+    below_name: bool = False,
 ) -> bytes:
     from pyhanko.pdf_utils.images import PdfImage
     from pyhanko.pdf_utils.layout import AxisAlignment, InnerScaling, SimpleBoxLayoutRule
@@ -297,7 +321,7 @@ def _sign_hkd_pdf_pyhanko(
     effective_pin = (pin or "").strip() or (settings.token_pin or "").strip()
     sign_dt = _to_vn_dt(sign_dt) or datetime.now(VN_TZ)
 
-    page_idx, box = _detect_hkd_inut_sig_box(pdf_bytes)
+    page_idx, box = _detect_hkd_inut_sig_box(pdf_bytes, below_name=below_name)
     x1, y1, x2, y2 = box
     box_w, box_h = x2 - x1, y2 - y1
 
@@ -489,6 +513,7 @@ def _build_template_context(c: HkdContract, *, include_vietqr: bool = True) -> d
         "owner_signature_data": _safe_img_src(c.owner_signature_data) if c.is_signed_by_owner else "",
         "owner_face_photo_data": _safe_img_src(c.owner_face_photo_data) if c.is_signed_by_owner else "",
         "owner_signed_date_display": owner_signed_display,
+        "inut_wet_stamp_data_uri": _inut_wet_stamp_data_uri() if (c.is_signed_by_inut or c.is_acceptance_signed_by_inut) else "",
         "acc_owner_signature_data": acc_sig,
         "acc_owner_face_photo_data": acc_face,
         "acc_owner_signed_display": acc_signed_display,
@@ -1464,6 +1489,7 @@ def sign_hkd_contract_inut(
         c_render = copy.copy(c)
         c_render.is_signed_by_inut = True
         c_render.inut_signed_at = sign_dt
+        has_wet_stamp = bool(_inut_wet_stamp_data_uri())
         try:
             pdf_contract = render_hkd_contract_pdf(c_render)
             pdf_contract = _sign_hkd_pdf_pyhanko(
@@ -1473,6 +1499,7 @@ def sign_hkd_contract_inut(
                 reason=f"Ký số Hợp đồng HKD {c.contract_code} — {c.title}",
                 cert_id=cert_id,
                 pin=pin,
+                below_name=has_wet_stamp,
             )
         except Exception as exc:
             raise HTTPException(
@@ -1505,6 +1532,7 @@ def sign_hkd_contract_inut(
                     reason=f"Phê duyệt Nhiệm vụ R&D {c.decision_code or c.contract_code}",
                     cert_id=cert_id,
                     pin=pin,
+                    below_name=has_wet_stamp,
                 )
                 c.decision_pdf_doc_id = storage.save_upload(pdf_dec, suffix=".pdf")
                 _upsert_vault_doc(
@@ -1534,8 +1562,11 @@ def sign_hkd_contract_inut(
         )
     acc_dt = _parse_sign_date(req.sign_date, c.acceptance_date or c.expected_acceptance_date or c.contract_date)
     liq_dt = acc_dt + timedelta(minutes=random.randint(7, 19), seconds=random.randint(11, 47))
+    has_wet_stamp = bool(_inut_wet_stamp_data_uri())
+    c_acc_render = copy.copy(c)
+    c_acc_render.is_acceptance_signed_by_inut = True
     try:
-        pdf_acc = render_hkd_acceptance_pdf(c)
+        pdf_acc = render_hkd_acceptance_pdf(c_acc_render)
         pdf_acc = _sign_hkd_pdf_pyhanko(
             pdf_acc,
             acc_dt,
@@ -1543,8 +1574,9 @@ def sign_hkd_contract_inut(
             reason=f"Nghiệm thu kỹ thuật & bàn giao mã nguồn HĐ {c.contract_code}",
             cert_id=cert_id,
             pin=pin,
+            below_name=has_wet_stamp,
         )
-        pdf_liq = render_hkd_liquidation_pdf(c)
+        pdf_liq = render_hkd_liquidation_pdf(c_acc_render)
         pdf_liq = _sign_hkd_pdf_pyhanko(
             pdf_liq,
             liq_dt,
@@ -1552,6 +1584,7 @@ def sign_hkd_contract_inut(
             reason=f"Thanh lý & xác nhận chuyển giao toàn quyền SHTT HĐ {c.contract_code}",
             cert_id=cert_id,
             pin=pin,
+            below_name=has_wet_stamp,
         )
     except Exception as exc:
         raise HTTPException(

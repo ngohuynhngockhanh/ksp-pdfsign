@@ -274,10 +274,13 @@
     <div class="role">ĐẠI DIỆN BÊN A (CHỦ SỞ HỮU)</div>
     <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên và đóng dấu){% else %}(Ký số, đóng dấu){% endif %}</div>
     <div class="space">
-      <!-- Vị trí ký Bên A (INUT JSC) -->
+      {% if inut_wet_stamp_data_uri %}
+      <img src="{{ inut_wet_stamp_data_uri }}" alt="Con dấu và chữ ký Giám đốc INUT" style="height:78px; max-width:175px; object-fit:contain;">
+      {% endif %}
     </div>
     <div class="name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
     <div class="title-role">Giám đốc Công ty CP ĐT&amp;PT Công nghệ INUT</div>
+    {% if inut_wet_stamp_data_uri %}<div style="height:64px; margin-top:4px;"></div>{% endif %}
   </div>
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN B ({{ hkd_name }})</div>

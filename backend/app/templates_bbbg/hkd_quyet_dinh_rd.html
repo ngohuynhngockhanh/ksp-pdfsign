@@ -6,7 +6,7 @@
 <style>
   @page {
     size: A4 portrait;
-    margin: 15mm 16mm 15mm 18mm;
+    margin: 12mm 15mm 13mm 17mm;
     @bottom-left {
       content: "Quyết định phê duyệt nhiệm vụ R&D số {{ decision_code }} — INUT JSC";
       font-family: "DejaVu Serif", "Times New Roman", serif;
@@ -63,7 +63,7 @@
   .sig-col { text-align: center; width: 52%; }
   .sig-role { font-weight: bold; font-size: 9.8pt; text-transform: uppercase; }
   .sig-hint { font-size: 8.8pt; font-style: italic; color: #475569; margin-top: 2px; }
-  .sig-space { height: 78px; }
+  .sig-space { height: 74px; display: flex; align-items: center; justify-content: center; margin: 2px 0; }
   .sig-name { font-weight: bold; font-size: 10pt; text-transform: uppercase; }
   .cc { font-size: 8.8pt; color: #334155; }
 </style>
@@ -147,8 +147,9 @@
     <td class="sig-col">
       <div class="sig-role">GIÁM ĐỐC CÔNG TY</div>
       <div class="sig-hint">(Ký số, đóng dấu)</div>
-      <div class="sig-space"></div>
+      <div class="sig-space">{% if inut_wet_stamp_data_uri %}<img src="{{ inut_wet_stamp_data_uri }}" alt="Con dấu và chữ ký Giám đốc INUT" style="height:72px; max-width:168px; object-fit:contain;">{% endif %}</div>
       <div class="sig-name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
+      {% if inut_wet_stamp_data_uri %}<div style="height:62px; margin-top:4px;"></div>{% endif %}
     </td>
   </tr>
 </table>

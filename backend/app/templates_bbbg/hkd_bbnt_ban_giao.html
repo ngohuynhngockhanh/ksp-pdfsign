@@ -133,8 +133,9 @@
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN A (NGHIỆM THU &amp; NHẬN BÀN GIAO)</div>
     <div class="hint">(Ký số, đóng dấu)</div>
-    <div class="space"></div>
+    <div class="space">{% if inut_wet_stamp_data_uri %}<img src="{{ inut_wet_stamp_data_uri }}" alt="Con dấu và chữ ký INUT" style="height:78px; max-width:175px; object-fit:contain;">{% endif %}</div>
     <div class="name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
+    {% if inut_wet_stamp_data_uri %}<div style="height:64px; margin-top:4px;"></div>{% endif %}
   </div>
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN B (BÀN GIAO MÃ NGUỒN)</div>
