@@ -238,3 +238,45 @@ def test_hkd_full_2stage_ekyc_backdated_rd_lifecycle(client, monkeypatch):
         pdf_res = client.get(f"/api/public/hkd/{token}/pdf/{doc_key}")
         assert pdf_res.status_code == 200
         assert pdf_res.content.startswith(b"%PDF")
+
+
+def test_hkd_paper_signing_mode_wording(client):
+    import pdfplumber
+
+    _login_admin(client)
+    res = client.post(
+        "/api/hkd/contracts",
+        json={
+            "contract_code": "2412/2026/HĐNC-PAPER-TEST",
+            "signing_mode": "paper",
+            "accounting_mode": "rd_expense",
+            "title": "Nghiên cứu Edge AI",
+            "project_name": "iNut AI Edge",
+            "decision_date": "2026-11-01",
+            "work_start_date": "2026-11-02",
+            "contract_date": "2026-12-24",
+            "expected_acceptance_date": "2026-12-29",
+            "hkd_name": "HỘ KINH DOANH CÔNG NGHỆ LIO",
+            "hkd_tax_code": "054202003668",
+            "owner_name": "HUỲNH ĐỨC NHÂM",
+            "bank_account": "00344714490",
+            "bank_name": "MB Bank",
+            "items": [
+                {"code": "WP-01", "name": "Gói 1", "kpi": "PASS", "vsic": "7212", "amount": 65000000},
+            ],
+        },
+    )
+    assert res.status_code == 200, res.text
+    token = res.json()["portal_token"]
+    pdf_res = client.get(f"/api/public/hkd/{token}/pdf/contract")
+    assert pdf_res.status_code == 200
+    with pdfplumber.open(io.BytesIO(pdf_res.content)) as pdf:
+        txt = " ".join((p.extract_text() or "") for p in pdf.pages)
+    norm = " ".join(txt.split())
+    assert "Hợp đồng có hiệu lực từ ngày ký." in norm
+    assert "Hai Bên xác nhận Bên B đã thực hiện công việc từ ngày 02/11/2026 theo thỏa thuận trước đó; phần việc này được áp dụng các điều khoản của Hợp đồng và nghiệm thu theo Điều 4." in norm
+    assert "Hợp đồng được lập thành 02 bản giấy có giá trị pháp lý như nhau, mỗi Bên giữ 01 bản." in norm
+    assert "Biên bản thanh lý chỉ có hiệu lực khi Bên B nhận đủ 65.000.000 đồng." in norm
+    assert "văn bản điện tử" not in norm
+    assert "eKYC" not in norm
+

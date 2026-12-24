@@ -670,6 +670,7 @@ class HkdContract(Base):
     decision_code: Mapped[str] = mapped_column(String(80), default="")
     contract_category: Mapped[str] = mapped_column(String(40), default="rd_software", index=True)
     accounting_mode: Mapped[str] = mapped_column(String(30), default="rd_expense")  # rd_expense (Hướng B) | intangible_asset (Hướng A)
+    signing_mode: Mapped[str] = mapped_column(String(20), default="ekyc")  # ekyc | paper
 
     title: Mapped[str] = mapped_column(String(300), default="")
     project_name: Mapped[str] = mapped_column(String(300), default="")
@@ -677,6 +678,7 @@ class HkdContract(Base):
 
     # Bộ ngày linh hoạt (hỗ trợ lùi ngày thỏa thuận trước)
     decision_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD (QĐ R&D / Báo giá)
+    work_start_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD (Ngày bắt đầu thực hiện công việc)
     contract_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD (Ngày ký HĐ)
     expected_acceptance_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD
     acceptance_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD (Ngày ký BBNT & Thanh lý)
@@ -3314,6 +3316,10 @@ def _migrate_add_columns() -> None:
         },
         "folders": {
             "auto_delete_at": "DATETIME",
+        },
+        "hkd_contracts": {
+            "signing_mode": "VARCHAR(20) DEFAULT 'ekyc'",
+            "work_start_date": "VARCHAR(10) DEFAULT ''",
         },
     }
     with _engine.begin() as conn:

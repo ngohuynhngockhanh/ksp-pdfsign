@@ -136,7 +136,7 @@
 <div class="basis">
   <p>- Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015 và Luật Thương mại số 36/2005/QH11;</p>
   <p>- Căn cứ Luật Sở hữu trí tuệ hợp nhất (Điều 20 về Quyền tài sản; Điều 39 về Chủ sở hữu quyền tác giả đối với tác phẩm sáng tạo theo hợp đồng) và Luật Khoa học, Công nghệ và Đổi mới sáng tạo năm 2025;</p>
-  <p>- Căn cứ Luật Giao dịch điện tử số 20/2023/QH15, Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 356/2025/NĐ-CP;</p>
+  {% if signing_mode == 'paper' %}<p>- Căn cứ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 356/2025/NĐ-CP;</p>{% else %}<p>- Căn cứ Luật Giao dịch điện tử số 20/2023/QH15, Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 356/2025/NĐ-CP;</p>{% endif %}
   {% if decision_code %}<p>- Căn cứ Quyết định phê duyệt Nhiệm vụ R&amp;D số <strong>{{ decision_code }}</strong> ngày {{ decision_date_vn }} của Giám đốc Công ty Cổ phần Đầu tư và Phát triển Công nghệ INUT;</p>{% endif %}
   <p>- Căn cứ Giấy chứng nhận Đăng ký Hộ kinh doanh (Mã số thuế: <strong>{{ hkd_tax_code }}</strong>) của <strong>{{ hkd_name }}</strong> và nhu cầu, năng lực thực tế của hai Bên.</p>
 </div>
@@ -211,7 +211,7 @@
 </table>
 <p><em>Bằng chữ: <strong>{{ total_amount_words }}</strong>.</em></p>
 
-<p><strong>1.3. Thời hạn thực hiện &amp; dự kiến nghiệm thu:</strong> Từ ngày <strong>{{ contract_date_vn }}</strong> đến ngày <strong>{{ expected_acceptance_date_vn }}</strong>. Hai Bên chỉ tiến hành nghiệm thu và bàn giao khi Bên B hoàn tất đồng bộ toàn bộ {{ items|length }} gói công việc nêu tại Khoản 1.2.</p>
+<p><strong>1.3. Thời hạn thực hiện &amp; dự kiến nghiệm thu:</strong> Từ ngày <strong>{{ work_start_date_vn }}</strong> đến ngày <strong>{{ expected_acceptance_date_vn }}</strong>. Hai Bên chỉ tiến hành nghiệm thu và bàn giao khi Bên B hoàn tất đồng bộ toàn bộ {{ items|length }} gói công việc nêu tại Khoản 1.2.</p>
 
 <div class="sec">ĐIỀU 2. CƠ CHẾ KHOÁN KẾT QUẢ, RỦI RO NGHIÊN CỨU &amp; PHƯƠNG THỨC THANH TOÁN</div>
 {% if pay_on_acceptance_only %}
@@ -225,7 +225,7 @@
 <p><strong>2.1. Thanh toán &amp; tạm ứng:</strong> Đặt cọc/tạm ứng: <strong>{{ "{:,.0f}".format(deposit_amount or 0) }} VNĐ</strong>; phần còn lại thanh toán sau khi hai Bên ký Biên bản nghiệm thu kỹ thuật &amp; bàn giao.</p>
 {% endif %}
 
-<p><strong>2.2. Điều kiện, thời hạn thanh toán &amp; Hóa đơn điện tử:</strong> Trong vòng <strong>03 (ba) ngày làm việc</strong> kể từ khi đồng thời hoàn tất: (i) Hai Bên ký <strong>Biên bản Nghiệm thu Kỹ thuật &amp; Bàn giao Mã nguồn</strong> (kèm mã băm <code>SHA-256</code> gói mã nguồn, báo cáo kiểm thử và bộ ảnh chụp kết quả thực tế); (ii) Hai Bên ký <strong>Biên bản Thanh lý &amp; Xác nhận Chuyển giao Quyền sở hữu</strong>; và (iii) Bên B lập, phát hành <strong>Hóa đơn bán hàng điện tử có mã của cơ quan thuế</strong> hợp lệ tương ứng tổng giá trị <strong>{{ "{:,.0f}".format(total_amount) }} VNĐ</strong> — Bên A thanh toán chuyển khoản 100% vào tài khoản của Hộ kinh doanh Bên B:</p>
+<p><strong>2.2. Điều kiện, thời hạn thanh toán &amp; Hóa đơn điện tử:</strong> Trong vòng <strong>03 (ba) ngày làm việc</strong> kể từ khi đồng thời hoàn tất: (i) Hai Bên ký <strong>Biên bản Nghiệm thu Kỹ thuật &amp; Bàn giao Mã nguồn</strong> (kèm mã băm <code>SHA-256</code> gói mã nguồn, báo cáo kiểm thử và bộ ảnh chụp kết quả thực tế); (ii) Hai Bên ký <strong>Biên bản Thanh lý &amp; Xác nhận Chuyển giao Quyền sở hữu</strong>; và (iii) Bên B lập, phát hành <strong>Hóa đơn bán hàng điện tử có mã của cơ quan thuế</strong> hợp lệ tương ứng tổng giá trị <strong>{{ total_amount_vnd_dot }} đồng</strong> — Bên A thanh toán chuyển khoản 100% vào tài khoản của Hộ kinh doanh Bên B. <strong>Biên bản thanh lý chỉ có hiệu lực khi Bên B nhận đủ {{ total_amount_vnd_dot }} đồng.</strong></p>
 
 <div class="bank-box">
   <div style="flex:1;">
@@ -263,23 +263,29 @@
 <div class="sec">ĐIỀU 5. TÍNH ĐỘC LẬP CỦA QUAN HỆ THƯƠNG MẠI B2B &amp; ĐIỀU KHOẢN CHUNG</div>
 <p><strong>5.1. Độc lập pháp lý &amp; Nghĩa vụ thuế:</strong> Quan hệ giữa Bên A và Bên B là quan hệ <strong>hợp đồng nghiên cứu – phát triển công nghệ và cung ứng dịch vụ thương mại độc lập giữa Doanh nghiệp và Hộ kinh doanh</strong>, trong đó Bên B tự chủ hạ tầng, phương tiện, phương pháp nghiên cứu và tự chịu toàn bộ rủi ro tài chính theo Điều 2.1; hoàn toàn độc lập, không liên quan đến quan hệ lao động. Bên B tự chịu trách nhiệm kê khai, nộp thuế hộ kinh doanh (nếu phát sinh theo ngưỡng doanh thu quy định của pháp luật thuế hiện hành) và xuất hóa đơn điện tử hợp lệ đúng ngành nghề đăng ký.</p>
 {% if custom_terms %}<p><strong>5.2. Điều khoản thỏa thuận bổ sung:</strong> {{ custom_terms }}</p>{% endif %}
-<p><strong>{% if custom_terms %}5.3{% else %}5.2{% endif %}. Hiệu lực &amp; Giá trị pháp lý điện tử:</strong> Hợp đồng này được lập thành văn bản điện tử có giá trị pháp lý tương đương bản giấy theo Luật Giao dịch điện tử số 20/2023/QH15. Chữ ký số của Bên A (Công ty CP INUT) và chữ ký tay điện tử kèm ảnh xác thực danh tính eKYC của Chủ Hộ kinh doanh Bên B trên cổng ký điện tử bảo mật của Bên A có đầy đủ giá trị pháp lý ràng buộc hai Bên kể từ ngày <strong>{{ contract_date_vn }}</strong>. Mọi tranh chấp (nếu có) được giải quyết trước hết bằng thương lượng; nếu không thành sẽ đưa ra Tòa án nhân dân có thẩm quyền tại tỉnh Đắk Lắk giải quyết./.</p>
+{% if signing_mode == 'paper' %}
+<p><strong>{% if custom_terms %}5.3{% else %}5.2{% endif %}. Hiệu lực &amp; Hình thức Hợp đồng:</strong> Hợp đồng có hiệu lực từ ngày ký. Hai Bên xác nhận Bên B đã thực hiện công việc từ ngày <strong>{{ work_start_date_vn }}</strong> theo thỏa thuận trước đó; phần việc này được áp dụng các điều khoản của Hợp đồng và nghiệm thu theo Điều 4. Hợp đồng được lập thành 02 bản giấy có giá trị pháp lý như nhau, mỗi Bên giữ 01 bản. Mọi tranh chấp (nếu có) được giải quyết trước hết bằng thương lượng; nếu không thành sẽ đưa ra Tòa án nhân dân có thẩm quyền tại tỉnh Đắk Lắk giải quyết./.</p>
+{% else %}
+<p><strong>{% if custom_terms %}5.3{% else %}5.2{% endif %}. Hiệu lực &amp; Giá trị pháp lý điện tử:</strong> Hợp đồng có hiệu lực từ ngày ký. Hai Bên xác nhận Bên B đã thực hiện công việc từ ngày <strong>{{ work_start_date_vn }}</strong> theo thỏa thuận trước đó; phần việc này được áp dụng các điều khoản của Hợp đồng và nghiệm thu theo Điều 4. Hợp đồng này được lập thành văn bản điện tử có giá trị pháp lý tương đương bản giấy theo Luật Giao dịch điện tử số 20/2023/QH15. Chữ ký số của Bên A (Công ty CP INUT) và chữ ký tay điện tử kèm ảnh xác thực danh tính eKYC của Chủ Hộ kinh doanh Bên B trên cổng ký điện tử bảo mật của Bên A có đầy đủ giá trị pháp lý ràng buộc hai Bên. Mọi tranh chấp (nếu có) được giải quyết trước hết bằng thương lượng; nếu không thành sẽ đưa ra Tòa án nhân dân có thẩm quyền tại tỉnh Đắk Lắk giải quyết./.</p>
+{% endif %}
 
 <div class="signs">
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN A (CHỦ SỞ HỮU)</div>
-    <div class="hint">(Ký số, đóng dấu)</div>
+    <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên và đóng dấu){% else %}(Ký số, đóng dấu){% endif %}</div>
     <div class="space">
-      <!-- Vị trí ký số điện tử PAdES WIN-CA của INUT JSC -->
+      <!-- Vị trí ký Bên A (INUT JSC) -->
     </div>
     <div class="name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
     <div class="title-role">Giám đốc Công ty CP ĐT&amp;PT Công nghệ INUT</div>
   </div>
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN B ({{ hkd_name }})</div>
-    <div class="hint">(Chủ hộ ký điện tử eKYC)</div>
+    <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên){% else %}(Chủ hộ ký điện tử eKYC){% endif %}</div>
     <div class="space">
-      {% if owner_signature_data %}
+      {% if signing_mode == 'paper' %}
+      <!-- Khoảng trắng ký tay trên bản giấy -->
+      {% elif owner_signature_data %}
       <div style="display:flex; justify-content:center; align-items:center; gap:10px; margin:2px 0;">
         <img src="{{ owner_signature_data }}" alt="Chữ ký Chủ HKD" style="max-height:66px; max-width:155px; object-fit:contain;">
         {% if owner_face_photo_data %}

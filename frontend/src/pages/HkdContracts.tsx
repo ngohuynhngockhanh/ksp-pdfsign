@@ -74,10 +74,12 @@ function emptyContractForm(partner?: HkdPartnerItem): HkdContractPayload {
     decision_code: "",
     contract_category: "rd_software",
     accounting_mode: "rd_expense",
+    signing_mode: "ekyc",
     title: "",
     project_name: "",
     location: "Đắk Lắk",
     decision_date: today,
+    work_start_date: today,
     contract_date: today,
     expected_acceptance_date: today,
     acceptance_date: "",
@@ -197,10 +199,12 @@ export function HkdContracts() {
         decision_code: d.decision_code,
         contract_category: d.contract_category,
         accounting_mode: d.accounting_mode,
+        signing_mode: d.signing_mode || "ekyc",
         title: d.title,
         project_name: d.project_name,
         location: d.location,
         decision_date: d.decision_date,
+        work_start_date: d.work_start_date || d.contract_date,
         contract_date: d.contract_date,
         expected_acceptance_date: d.expected_acceptance_date,
         acceptance_date: d.acceptance_date,
@@ -950,6 +954,17 @@ export function HkdContracts() {
                   <option value="rd_expense">Hướng B: Chi phí R&amp;D trong kỳ (VAS 04)</option>
                   <option value="intangible_asset">Hướng A: TSCĐ Vô hình (TK 213)</option>
                 </select>
+              </div>
+              <div>
+                <label className="ui-label">Hình thức ký Hợp đồng</label>
+                <select className="ui-select" value={contractForm.signing_mode || "ekyc"} onChange={(e) => setContractForm({ ...contractForm, signing_mode: e.target.value })}>
+                  <option value="paper">Bản giấy (02 bản ký tay trực tiếp)</option>
+                  <option value="ekyc">Điện tử (eKYC online + WIN-CA)</option>
+                </select>
+              </div>
+              <div>
+                <label className="ui-label">Ngày bắt đầu thực hiện công việc</label>
+                <input className="ui-input" type="date" value={contractForm.work_start_date || contractForm.contract_date} onChange={(e) => setContractForm({ ...contractForm, work_start_date: e.target.value })} />
               </div>
               <div style={{ gridColumn: "span 2" }}>
                 <label className="ui-label">Tiêu đề nhiệm vụ / hợp đồng (*)</label>

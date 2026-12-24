@@ -442,10 +442,12 @@ def _build_template_context(c: HkdContract, *, include_vietqr: bool = True) -> d
         "project_name": c.project_name,
         "location": c.location or "Đắk Lắk",
         "accounting_mode": c.accounting_mode or "rd_expense",
+        "signing_mode": (getattr(c, "signing_mode", "") or "ekyc").strip().lower(),
         "contract_day": c_day,
         "contract_month": c_month,
         "contract_year": c_year,
         "contract_date_vn": f"{c_day}/{c_month}/{c_year}",
+        "work_start_date_vn": _format_vn_date(getattr(c, "work_start_date", "") or c.contract_date),
         "decision_day": d_day,
         "decision_month": d_month,
         "decision_year": d_year,
@@ -471,6 +473,7 @@ def _build_template_context(c: HkdContract, *, include_vietqr: bool = True) -> d
         "business_lines": business_lines,
         "items": items,
         "total_amount": float(c.total_amount or 0),
+        "total_amount_vnd_dot": f"{float(c.total_amount or 0):,.0f}".replace(",", "."),
         "total_amount_words": money.so_tien_bang_chu(c.total_amount or 0),
         "deposit_amount": float(c.deposit_amount or 0),
         "warranty_months": wm,
@@ -610,10 +613,12 @@ def _serialize_contract(c: HkdContract, *, include_detail: bool = False) -> dict
         "decision_code": c.decision_code,
         "contract_category": c.contract_category,
         "accounting_mode": c.accounting_mode,
+        "signing_mode": getattr(c, "signing_mode", "ekyc") or "ekyc",
         "title": c.title,
         "project_name": c.project_name,
         "location": c.location,
         "decision_date": c.decision_date,
+        "work_start_date": getattr(c, "work_start_date", "") or c.contract_date,
         "contract_date": c.contract_date,
         "expected_acceptance_date": c.expected_acceptance_date,
         "acceptance_date": c.acceptance_date,
@@ -738,10 +743,12 @@ class HkdContractIn(BaseModel):
     decision_code: str = ""
     contract_category: str = "rd_software"
     accounting_mode: str = "rd_expense"
+    signing_mode: str = "ekyc"  # ekyc | paper
     title: str
     project_name: str = ""
     location: str = "Đắk Lắk"
     decision_date: str = ""
+    work_start_date: str = ""
     contract_date: str
     expected_acceptance_date: str = ""
     acceptance_date: str = ""
@@ -1054,10 +1061,12 @@ def create_hkd_contract(
         decision_code=(body.decision_code or "").strip(),
         contract_category=(body.contract_category or "rd_software").strip(),
         accounting_mode=(body.accounting_mode or "rd_expense").strip(),
+        signing_mode=(body.signing_mode or "ekyc").strip().lower(),
         title=body.title.strip(),
         project_name=(body.project_name or body.title).strip(),
         location=(body.location or "Đắk Lắk").strip(),
         decision_date=(body.decision_date or body.contract_date).strip(),
+        work_start_date=(body.work_start_date or body.contract_date).strip(),
         contract_date=body.contract_date.strip(),
         expected_acceptance_date=(body.expected_acceptance_date or "").strip(),
         acceptance_date=(body.acceptance_date or body.expected_acceptance_date or "").strip(),
@@ -1148,10 +1157,12 @@ def update_hkd_contract(
     c.decision_code = (body.decision_code or "").strip()
     c.contract_category = (body.contract_category or "rd_software").strip()
     c.accounting_mode = (body.accounting_mode or "rd_expense").strip()
+    c.signing_mode = (body.signing_mode or getattr(c, "signing_mode", "ekyc") or "ekyc").strip().lower()
     c.title = body.title.strip()
     c.project_name = (body.project_name or body.title).strip()
     c.location = (body.location or "Đắk Lắk").strip()
     c.decision_date = (body.decision_date or body.contract_date).strip()
+    c.work_start_date = (body.work_start_date or getattr(c, "work_start_date", "") or body.contract_date).strip()
     c.contract_date = body.contract_date.strip()
     c.expected_acceptance_date = (body.expected_acceptance_date or "").strip()
     c.acceptance_date = (body.acceptance_date or body.expected_acceptance_date or "").strip()

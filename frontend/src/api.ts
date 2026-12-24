@@ -7832,10 +7832,12 @@ export interface HkdContractPayload {
   decision_code?: string;
   contract_category?: string;
   accounting_mode?: string;
+  signing_mode?: string;
   title: string;
   project_name?: string;
   location?: string;
   decision_date?: string;
+  work_start_date?: string;
   contract_date: string;
   expected_acceptance_date?: string;
   acceptance_date?: string;
@@ -7880,10 +7882,12 @@ export interface HkdContractItem {
   decision_code: string;
   contract_category: string;
   accounting_mode: string;
+  signing_mode: string;
   title: string;
   project_name: string;
   location: string;
   decision_date: string;
+  work_start_date: string;
   contract_date: string;
   expected_acceptance_date: string;
   acceptance_date: string;
