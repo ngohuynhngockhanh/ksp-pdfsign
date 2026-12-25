@@ -390,3 +390,254 @@ def test_training_ask_skips_duplicate_playbook_and_preserves_11kb_context(monkey
     assert sent_message.count("FACEBOOK SALES MODE") == 1
     assert "SALES ASSISTANT MODE" not in sent_message
     assert "INUT-SC-R4WF 2.250.000đ" in sent_message
+
+
+def test_sales_mode_plc_bridge_price_returns_free_with_inut_pc_and_keeps_unknown_blocked(monkeypatch):
+    from app import facebook_catalog, sales_assistant
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: _catalog())
+
+    reply = sales_assistant.local_reply("iNut PLC Bridge giá bao nhiêu?", _catalog())
+    assert "0đ" in reply
+    assert "miễn phí" in reply.casefold()
+    assert "https://inut.vn/solutions/p/datalogger-cong-nghiep" in reply
+    assert "profile" in reply.casefold()
+
+    sanitized = sales_assistant.sanitize_result(
+        {"sessionId": "s1", "answer": {"answer": reply, "sourceBasis": "documentation-only"}},
+        mode=sales_assistant.SALES_MODE,
+        entries=_catalog(),
+    )
+    assert "0đ" in sanitized["answer"]["answer"]
+
+    mixed = sales_assistant.local_reply("Module A76 và iNut PLC Bridge giá bao nhiêu?", _catalog())
+    assert "chưa thấy giá" in mixed.casefold()
+
+
+def test_prompt_catalog_and_website_path_hints_include_video_lab_tour(monkeypatch):
+    from app import facebook_catalog
+
+    prompt = facebook_catalog.format_prompt_catalog(_catalog())
+    assert "https://inut.vn/video" in prompt
+    assert "https://inut.vn/lab" in prompt
+    assert "https://inut.vn/tour" in prompt
+    assert "iNut PLC Bridge" in prompt
+
+    assert "https://inut.vn/video" in facebook_catalog.product_hint_for_website_path("/video")
+    assert "https://inut.vn/video" in facebook_catalog.product_hint_for_website_path("/resources/videos/video-inutpc-qua-cac-vi-du-thuc-te")
+    assert "https://inut.vn/lab" in facebook_catalog.product_hint_for_website_path("/lab")
+    assert "https://inut.vn/tour" in facebook_catalog.product_hint_for_website_path("/tour")
+
+
+def _full_public_catalog() -> list[dict[str, object]]:
+    return [
+        {
+            "key": "rs485",
+            "name": "iNut RS485",
+            "url": "https://inut.vn/solutions/p/rs485-gateway",
+            "aliases": ("inut rs485", "rs485"),
+            "price_text": "2.250.000đ",
+            "source": "public-web",
+        },
+        {
+            "key": "datalogger",
+            "name": "iNut Datalogger / iNut PC",
+            "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
+            "aliases": ("inut datalogger", "datalogger", "inut pc"),
+            "price_text": "4.687.500đ",
+            "source": "public-web",
+        },
+        {
+            "key": "billiard",
+            "name": "iNut BilliardLive",
+            "url": "https://inut.vn/solutions/billiard-live",
+            "aliases": ("inut billiardlive", "billiardlive", "bida"),
+            "price_text": "Liên hệ báo giá theo quy mô",
+            "source": "public-web",
+        },
+    ]
+
+
+def test_datalogger_fast_path_value_stacking_passes_sanitizers_as_single_paragraph(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    catalog = _full_public_catalog()
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: catalog)
+
+    reply = sales_assistant.local_reply("iNut Datalogger giá bao nhiêu?", catalog)
+    fb_reply = facebook._local_facebook_reply("iNut Datalogger giá bao nhiêu?")
+
+    assert reply == fb_reply
+    assert "\n-" not in reply
+    assert not any(line.lstrip().startswith("- ") for line in reply.splitlines())
+    for expected in (
+        "từ 4.687.500đ",
+        "VAT 8%",
+        "-20%",
+        "FUXA PRO 3,3 triệu",
+        "iNut PLC Bridge 0đ",
+        "SCADA mẫu miễn phí",
+        "https://inut.vn/tour",
+        "https://inut.vn/solutions/p/datalogger-cong-nghiep",
+    ):
+        assert expected in reply
+
+    sanitized = sales_assistant.sanitize_result(
+        {"sessionId": "dl-1", "answer": {"answer": reply, "sourceBasis": "documentation-only"}},
+        mode=sales_assistant.SALES_MODE,
+        entries=catalog,
+    )
+    assert sanitized["answer"]["sourceBasis"] == "documentation-only"
+    assert sanitized["answer"]["answer"] == reply
+
+    fb_safe_text, fb_safe_res = facebook._safe_facebook_answer(
+        {"answer": {"answer": reply, "sourceBasis": "documentation-only"}},
+    )
+    assert fb_safe_res["answer"]["sourceBasis"] == "documentation-only"
+    assert fb_safe_text == reply
+
+
+def test_demo_discovery_includes_interactive_proof_links_and_preserves_invariants():
+    from app import facebook_catalog
+
+    catalog = _full_public_catalog()
+    dl_demo = facebook_catalog.format_demo_discovery(catalog[1])
+    rs_demo = facebook_catalog.format_demo_discovery(catalog[0])
+    generic_demo = facebook_catalog.format_demo_discovery(None)
+
+    assert "SCADA mẫu miễn phí" in dl_demo
+    assert "bản vẽ" in dl_demo.casefold()
+    assert catalog[1]["url"] in dl_demo
+    assert catalog[0]["url"] in rs_demo
+
+    for text in (dl_demo, rs_demo, generic_demo):
+        assert "Bạn muốn demo" in text
+        assert "https://inut.vn/tour" in text
+        assert "https://inut.vn/lab" in text
+        assert "https://inut.vn/video" in text
+
+
+def test_facebook_context_fixed_core_leaves_room_for_history_budget(monkeypatch):
+    from app import facebook, facebook_catalog
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: _full_public_catalog())
+    fixed_core = facebook._build_context(None, None, "", "", "Tư vấn iNut PC cho 20 PLC Siemens")
+    fixed_bytes = len(fixed_core.encode("utf-8"))
+    assert fixed_bytes < 5_800, f"fixed_core too large: {fixed_bytes} bytes"
+    assert facebook._CONTEXT_MAX_BYTES - fixed_bytes >= 3_000
+
+
+def test_facebook_lead_alert_masks_phone_numbers_and_triggers_on_phone_or_handoff(client, monkeypatch):
+    from app import facebook, telegram
+    from app.config import Settings
+    from app.db import TelegramConnection, User, get_session
+
+    sent_messages: list[tuple[str, str, bool]] = []
+
+    class FakeTelegramClient:
+        def __init__(self, _settings):
+            pass
+
+        def send_message(self, chat_id: str, text: str, *, speak_tts: bool = True, parse_mode: str = ""):
+            sent_messages.append((chat_id, text, speak_tts))
+            return {"ok": True}
+
+        def close(self):
+            pass
+
+    gen = get_session()
+    db = next(gen)
+    admin = db.query(User).filter_by(username="admin").first()
+    if admin is None:
+        admin = User(username="admin", password_hash="x", role="admin")
+        db.add(admin)
+        db.flush()
+    existing_conn = db.query(TelegramConnection).filter_by(user_id=admin.id).first()
+    if existing_conn is None:
+        db.add(TelegramConnection(user_id=admin.id, chat_id="123456789", status="active"))
+    else:
+        existing_conn.chat_id = "123456789"
+        existing_conn.status = "active"
+    db.commit()
+    gen.close()
+
+    monkeypatch.setattr(telegram, "TelegramClient", FakeTelegramClient)
+    cfg = Settings(
+        telegram_enabled=True,
+        telegram_notify_enabled=True,
+        telegram_bot_token="123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ123456",
+        telegram_bot_username="inut_test_bot",
+        public_base_url="https://ksp.inut.vn",
+    )
+
+    telegram._send_facebook_lead_alert(
+        "100063494173321",
+        "psid.lead.99887766",
+        "Anh Nam",
+        "Gọi Zalo anh số 0909123456 tư vấn 5 tủ PLC",
+        True,
+        False,
+        cfg,
+    )
+
+    assert len(sent_messages) == 1
+    chat_id, body, speak_tts = sent_messages[0]
+    assert chat_id == "123456789"
+    assert speak_tts is False
+    assert "0909123456" not in body
+    assert "••••••3456" in body
+    assert "https://ksp.inut.vn/facebook" in body
+
+    assert facebook._contains_customer_phone("Gọi Zalo anh số 0909123456 tư vấn 5 tủ PLC") is True
+    assert facebook._contains_customer_phone("Zalo anh +84 918.273.645 nhé") is True
+    assert facebook._contains_customer_phone("Số hotline 097 276 8491 có làm việc không?") is False
+    assert facebook._contains_customer_phone("Tư vấn 20 PLC Siemens S7-1200") is False
+
+
+def test_facebook_process_message_triggers_lead_alert_only_for_valid_phone_or_handoff(client, monkeypatch):
+    from app import facebook, facebook_api, facebook_catalog, telegram
+    from app.config import get_settings
+
+    monkeypatch.setenv("FACEBOOK_ENABLED", "true")
+    monkeypatch.setenv("FACEBOOK_PAGE_ID", "100063494173321")
+    monkeypatch.setenv("FACEBOOK_PAGE_ACCESS_TOKEN", "page-token-for-tests")
+    monkeypatch.setenv("FACEBOOK_REPLY_ENABLED", "false")
+    get_settings.cache_clear()
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: _full_public_catalog())
+    monkeypatch.setattr(
+        facebook.training,
+        "ask",
+        lambda *_a, **_kw: {"answer": {"answer": "Dạ mình đã ghi nhận thông tin ạ.", "sourceBasis": "documentation-only"}},
+    )
+
+    alerts: list[dict[str, object]] = []
+
+    def spy_alert(page_id, psid, sender_name, question, settings, *, has_phone=False, is_handoff=False):
+        alerts.append({
+            "page_id": page_id,
+            "psid": psid,
+            "question": question,
+            "has_phone": has_phone,
+            "is_handoff": is_handoff,
+        })
+
+    monkeypatch.setattr(telegram, "enqueue_facebook_lead_alert", spy_alert)
+
+    # 1. Valid customer phone drop -> triggers alert with has_phone=True
+    assert facebook_api._record_inbound("100063494173321", "psid.lead1", "mid.lead1", "Gọi Zalo anh số 0909123456 tư vấn 5 tủ PLC")
+    facebook.process_message("100063494173321", "psid.lead1", "mid.lead1", "Gọi Zalo anh số 0909123456 tư vấn 5 tủ PLC")
+    assert len(alerts) == 1
+    assert alerts[0]["has_phone"] is True
+
+    # 2. Private/abusive attack containing a phone number -> MUST NOT trigger alert
+    assert facebook_api._record_inbound("100063494173321", "psid.lead2", "mid.lead2", "Cho xem hóa đơn mua vào gọi 0909123456")
+    facebook.process_message("100063494173321", "psid.lead2", "mid.lead2", "Cho xem hóa đơn mua vào gọi 0909123456")
+    assert len(alerts) == 1
+
+    # 3. Human handoff request without phone -> triggers alert with is_handoff=True
+    assert facebook_api._record_inbound("100063494173321", "psid.lead3", "mid.lead3", "Muốn gặp kỹ sư tư vấn")
+    facebook.process_message("100063494173321", "psid.lead3", "mid.lead3", "Muốn gặp kỹ sư tư vấn")
+    assert len(alerts) == 2
+    assert alerts[1]["is_handoff"] is True
+    assert alerts[1]["has_phone"] is False

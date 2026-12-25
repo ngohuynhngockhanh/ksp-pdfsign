@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from . import public_training, sales_assistant, telegram, training
+from . import facebook_catalog, public_training, sales_assistant, telegram, training
 from .config import Settings
-from .db import TrainingPublicQuery, get_session
+from .db import TrainingPublicQuery, TrainingPublicSession, get_session
 
 logger = logging.getLogger(__name__)
 _WEB_HISTORY_MAX_BYTES = 3_500
@@ -144,6 +144,46 @@ def _build_session_history_context(job_id: str) -> str:
         gen.close()
 
 
+def _session_turn_meta(job_id: str) -> tuple[int, str, bool, str]:
+    """Return (session_id, phone_last4, is_first_turn, inferred_product_path) for a public job."""
+    gen = get_session()
+    db = next(gen)
+    try:
+        current_row = db.query(TrainingPublicQuery).filter(TrainingPublicQuery.job_id == job_id).first()
+        if current_row is None:
+            return (0, "", False, "")
+        session_row = db.query(TrainingPublicSession).filter(TrainingPublicSession.id == current_row.session_id).first()
+        phone_last4 = str(session_row.phone_last4 or "") if session_row is not None else ""
+        past_rows = (
+            db.query(TrainingPublicQuery)
+            .filter(
+                TrainingPublicQuery.session_id == current_row.session_id,
+                TrainingPublicQuery.id != current_row.id,
+            )
+            .order_by(TrainingPublicQuery.created_at.desc(), TrainingPublicQuery.id.desc())
+            .limit(8)
+            .all()
+        )
+        is_first_turn = len(past_rows) == 0
+        inferred_path = ""
+        for item in past_rows:
+            if item.status != "done":
+                continue
+            candidates = (str(item.question or ""), _extract_answer_text(item.answer_json))
+            for text in candidates:
+                matches = facebook_catalog.matching_products(text)
+                if matches:
+                    inferred_path = str(matches[0].get("url") or "")
+                    break
+            if inferred_path:
+                break
+        return (int(current_row.session_id), phone_last4, is_first_turn, inferred_path)
+    except Exception:  # noqa: BLE001
+        return (0, "", False, "")
+    finally:
+        gen.close()
+
+
 def _run(
     job_id: str,
     owner_hash: str,
@@ -157,8 +197,20 @@ def _run(
     started = time.monotonic()
     session_key = hermes_session_id or f"public-{owner_hash[:32]}"
     try:
+        sess_id, phone_last4, is_first_turn, inferred_path = _session_turn_meta(job_id)
+        is_handoff = sales_assistant.is_human_handoff_request(question)
+        if sess_id > 0 and (is_first_turn or is_handoff):
+            try:
+                telegram.enqueue_public_lead_alert(
+                    sess_id, phone_last4, question, website_path, settings, is_handoff=is_handoff,
+                )
+            except Exception:  # noqa: BLE001 - lead alerting must never break chat reply
+                pass
+        effective_path_for_local = website_path
+        if inferred_path and facebook_catalog.entry_for_website_path(website_path) is None:
+            effective_path_for_local = inferred_path
         fast_reply = sales_assistant.local_reply(
-            question, has_session_phone=True, website_path=website_path,
+            question, has_session_phone=True, website_path=effective_path_for_local,
         )
         if fast_reply:
             result = sales_assistant.sanitize_result(

@@ -142,8 +142,11 @@ SALES_PLAYBOOK = (
     "NGUYÊN TẮC TƯ VẤN: Bạn là kỹ sư tư vấn giải pháp & bán hàng iNut (xưng mình, trả lời tự nhiên 2–5 câu hoặc bullet gọn). "
     "Bám sát đúng bài toán, thiết bị, giao thức, số lượng khách nêu và đọc kỹ LỊCH SỬ HỘI THOẠI TRƯỚC ĐÓ + TRANG KHÁCH ĐANG XEM; "
     "tuyệt đối không lặp câu giới thiệu chung và không hỏi lại điều khách đã nói. "
-    "Mỗi lượt giải đáp đúng trọng tâm, đề xuất đúng dòng sản phẩm/SKU và lợi ích thực tế, rồi hỏi tối đa 1 câu khám phá hoặc chốt bước tiếp theo "
-    "(gửi bản vẽ dựng SCADA mẫu/cấu hình miễn phí, nhận báo giá PDF, hoặc hẹn kỹ sư gọi lại). "
+    "Mỗi lượt giải đáp đúng trọng tâm, đề xuất đúng dòng sản phẩm/SKU và lợi ích thực tế; "
+    "khi báo giá/tư vấn iNut PC (Datalogger), luôn nhấn trọn gói quà tặng 0đ đi kèm (bản quyền FUXA PRO 3,3 triệu + phần mềm Windows iNut PLC Bridge 0đ nạp nhiều PLC từ xa + dựng SCADA mẫu miễn phí theo bản vẽ) "
+    "và chủ động đan xen 1–2 link trải nghiệm phù hợp (https://inut.vn/tour, https://inut.vn/lab, https://inut.vn/video). "
+    "Nếu khách vừa để lại SĐT/Zalo trong tin nhắn (hoặc WEB_SESSION_HAS_PHONE: true), xác nhận đã nhận thông tin thân thiện, tóm tắt nhanh cấu hình/SKU đang chốt để kỹ sư liên hệ ngay và tuyệt đối không hỏi lại SĐT; "
+    "nếu chưa có SĐT, kết bằng tối đa 1 câu khám phá hoặc chốt bước tiếp theo (gửi bản vẽ dựng SCADA mẫu miễn phí, nhận báo giá PDF, hoặc hẹn kỹ sư gọi lại). "
     "Chỉ báo giá theo CATALOG CÔNG KHAI bên dưới (giá đã gồm VAT 8%, bảo hành 12 tháng); "
     "sản phẩm/dự án ngoài bảng thì không đoán giá, mời khách để lại SĐT/Zalo hoặc liên hệ Hotline/Zalo 097 276 8491. "
     "Tuyệt đối không nhắc tên hệ thống/mô hình nội bộ hay công cụ triển khai nội bộ; "
@@ -418,6 +421,8 @@ def local_reply(
         and len(value.split()) <= 10
         and not facebook_catalog.has_concrete_problem(value)
     ):
+        if not matches and facebook_catalog.is_pure_plc_bridge_price_or_info(value):
+            return facebook_catalog.format_plc_bridge_reply()
         if facebook_catalog.has_unknown_price_terms(value):
             return facebook_catalog.format_unknown_product_price(value)
         price_targets = matches or ([page_entry] if page_entry else [])
@@ -525,6 +530,7 @@ _PUBLIC_DOCUMENTED_PRICE_DIGITS = frozenset({
 _NON_PRICE_TECHNICAL_NUMBERS_RE = re.compile(
     r"(?i)(?:"
     r"\b097[\s.-]*276[\s.-]*8491\b|\b0972768491\b|"
+    r"(?<!\d)(?:\+84[\s.-]*|0)[35789](?:[\s.-]*\d){8}(?!\d)(?!\s*(?:đ|₫|vnd|dong)\b)|"
     r"\bs7[-\s]?(?:200|300|400|1200|1500)\b|"
     r"\bpm\d{3,4}[a-z]?\b|\brs[-\s]?485\b|\brk\d{3}(?:-\d+)?\b|"
     r"\biec\s*(?:60870(?:[-.\s]5[-.\s]104)?|61850|104)\b|"
@@ -565,13 +571,18 @@ def _expanded_cited_price_digits(
     derived: set[str] = set(base_allowed)
     multiples: set[int] = set(cited_public)
     for unit_price in cited_public:
+        unit_after_5pct = round(unit_price * 0.95)
+        derived.add(str(unit_after_5pct))
+        derived.add(str(unit_price - unit_after_5pct))
         for qty in range(2, 11):
             total = unit_price * qty
             multiples.add(total)
             derived.add(str(total))
             # Also allow public 3+ unit -5% volume discount math on cited unit prices.
             if qty >= 3:
-                derived.add(str(round(total * 0.95)))
+                discounted = round(total * 0.95)
+                derived.add(str(discounted))
+                derived.add(str(total - discounted))
     values = sorted(multiples)
     for idx, left in enumerate(values):
         for right in values[idx + 1:]:

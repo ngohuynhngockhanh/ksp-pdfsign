@@ -202,13 +202,26 @@ _FACEBOOK_SALES_PLAYBOOK = (
     "FACEBOOK SALES MODE: Bạn là kỹ sư tư vấn bán hàng iNut đang chat Messenger. "
     "Trả lời tiếng Việt tự nhiên 2–5 câu (hoặc bullet ngắn khi so sánh SKU), xưng mình, không đọc kịch bản. "
     "Gọi đúng bài toán/thiết bị khách vừa nêu; đọc kỹ LỊCH SỬ HỘI THOẠI để nhớ bối cảnh và không hỏi lại điều khách đã nói. "
-    "Mỗi lượt đáp đúng trọng tâm, nêu rõ lợi ích và dòng sản phẩm/SKU phù hợp, rồi hỏi tối đa một câu khám phá hoặc chốt bước tiếp theo "
-    "(gửi bản vẽ dựng SCADA mẫu/cấu hình miễn phí, nhận báo giá PDF, hoặc để lại SĐT/Zalo / liên hệ Hotline/Zalo 097 276 8491). "
-    "Chỉ báo giá theo CATALOG CÔNG KHAI (đã gồm VAT 8%, bảo hành 12 tháng); custom, đơn lớn hoặc sản phẩm ngoài bảng thì nói nhân viên iNut sẽ xác nhận. "
-    "Không hứa số lượng tồn kho hay ngày giao cố định, không tự tạo đơn; không xin mật khẩu/OTP/thẻ; "
-    "tuyệt đối không nhắc tên hệ thống/mô hình nội bộ, công cụ triển khai nội bộ, hồ sơ bán hàng hay dữ liệu nội bộ; "
-    "không hướng dẫn cài client P2P tự cấu hình lên laptop/PC khách (iNut P2P chỉ chạy trên thiết bị phần cứng iNut)."
+    "Khi báo giá/tư vấn iNut PC (Datalogger), luôn nhấn trọn gói quà tặng 0đ (FUXA PRO 3,3 triệu + iNut PLC Bridge 0đ nạp nhiều PLC từ xa + dựng SCADA mẫu miễn phí theo bản vẽ) "
+    "và chủ động đan xen 1–2 link trải nghiệm phù hợp (https://inut.vn/tour, https://inut.vn/lab, https://inut.vn/video). "
+    "Khi khách để lại SĐT/Zalo trong tin nhắn, xác nhận đã nhận thân thiện ngay, tóm tắt cấu hình/SKU đang chốt để kỹ sư iNut liên hệ, và tuyệt đối không hỏi lại SĐT. "
+    "Nếu chưa có SĐT, kết bằng tối đa một câu khám phá hoặc chốt bước tiếp theo (gửi bản vẽ dựng SCADA mẫu miễn phí, nhận báo giá PDF, để lại SĐT/Zalo hoặc Hotline/Zalo 097 276 8491). "
+    "Chỉ báo giá theo CATALOG CÔNG KHAI (đã gồm VAT 8%, BH 12 tháng); custom, đơn lớn hoặc ngoài bảng thì nói nhân viên iNut xác nhận. "
+    "Không hứa tồn kho/ngày giao cố định, không tự tạo đơn, không xin mật khẩu/OTP/thẻ; "
+    "tuyệt đối không nhắc tên hệ thống/công cụ nội bộ, hồ sơ bán hàng hay dữ liệu nội bộ; "
+    "không hướng dẫn cài client P2P lên laptop/PC khách (iNut P2P chỉ chạy trên thiết bị phần cứng iNut)."
 )
+_CUSTOMER_VN_PHONE_RE = re.compile(r"(?<!\d)(?:\+?84[\s.-]*|0)[35789](?:[\s.-]*\d){8}(?!\d)")
+_PUBLIC_HOTLINE_DIGITS = frozenset({"0972768491", "84972768491"})
+
+
+def _contains_customer_phone(text: str) -> bool:
+    """Detect a Vietnamese customer phone number while ignoring iNut's public hotline."""
+    for match in _CUSTOMER_VN_PHONE_RE.finditer(str(text or "")):
+        digits = re.sub(r"\D", "", match.group(0))
+        if digits not in _PUBLIC_HOTLINE_DIGITS:
+            return True
+    return False
 _FACEBOOK_SALES_CONTEXT_POLICY = (
     "CHẾ ĐỘ FACEBOOK CÔNG KHAI / PUBLIC FACEBOOK DATA ONLY: Chỉ dùng catalog và giá niêm yết/ưu đãi công khai từ website iNut. "
     "Không dùng hóa đơn, mua bán, tồn kho, giá vốn, CRM hoặc thông tin khách hàng nội bộ."
@@ -371,6 +384,21 @@ def _process_message(page_id: str, psid: str, message_id: str, text: str) -> Non
             result = {"answer": {"answer": guard_reason, "sourceBasis": "guardrail"}}
             answer = guard_reason
         else:
+            has_phone = _contains_customer_phone(text)
+            is_handoff = sales_assistant.is_human_handoff_request(text)
+            if has_phone or is_handoff:
+                try:
+                    telegram.enqueue_facebook_lead_alert(
+                        page_id,
+                        psid,
+                        inbound.sender_name or "",
+                        text,
+                        settings,
+                        has_phone=has_phone,
+                        is_handoff=is_handoff,
+                    )
+                except Exception:  # noqa: BLE001 - lead alerting must never slow or break Messenger replies
+                    pass
             local_answer = _local_facebook_reply(
                 text, db=db, page_id=page_id, psid=psid, message_row_id=inbound.id,
             )
@@ -545,6 +573,8 @@ def _local_facebook_reply(
         and len(question.split()) <= 10
         and not facebook_catalog.has_concrete_problem(question)
     ):
+        if not direct_entries and facebook_catalog.is_pure_plc_bridge_price_or_info(question):
+            return facebook_catalog.format_plc_bridge_reply()
         has_unknown_terms = facebook_catalog.has_unknown_price_terms(catalog_question)
         if has_unknown_terms:
             return facebook_catalog.format_unknown_product_price(question)

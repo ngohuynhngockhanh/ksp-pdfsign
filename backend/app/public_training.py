@@ -24,6 +24,10 @@ _INTERNAL_HOST_RE = re.compile(
     r"https?://(?:ksp-pdf-signer\.p2p\.inut\.io\.vn|localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?)",
     re.IGNORECASE,
 )
+_YOUTUBE_TIMESTAMP_S_RE = re.compile(
+    r"(https?://(?:www\.)?(?:youtube\.com/watch\?[^\s\"'<>]*?[?&]t=|youtu\.be/[A-Za-z0-9_-]+\?[^\s\"'<>]*?t=)\d+)s\b",
+    re.IGNORECASE,
+)
 
 
 def normalize_phone(value: str) -> str:
@@ -123,6 +127,7 @@ def rewrite_public_text(value: str, settings: Settings | None = None) -> str:
         return "https://inut.vn"
 
     output = _INTERNAL_HOST_RE.sub(replace_host, value)
+    output = _YOUTUBE_TIMESTAMP_S_RE.sub(r"\1", output)
     output = output.replace("/training/help", "/help").replace("/training", "/help")
     if settings:
         base = settings.training_base_url.rstrip("/")

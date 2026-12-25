@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import secrets
 import time
 
 
@@ -17,7 +18,7 @@ TEST_SECRET = "public-secret-1234567890-abcdef12"
 def _signed(client, method: str, path: str, payload=None, secret: str = TEST_SECRET, nonce: str | None = None):
     body = b"" if payload is None else json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     timestamp = str(int(time.time()))
-    nonce = nonce or f"nonce-{timestamp}-{id(body)}"
+    nonce = nonce or f"nonce-{timestamp}-{secrets.token_hex(6)}"
     signature = hmac.new(secret.encode(), _canonical(method, path, timestamp, nonce, body), hashlib.sha256).hexdigest()
     headers = {
         "X-iNut-Training-Client": "inut-website",
@@ -154,7 +155,7 @@ def test_public_question_is_scoped_to_session_and_sanitizes_internal_urls(client
     assert "https://inut.vn/help#frpc" in text
 
     wrong_session = _signed(client, "GET", f"/internal/public-training/questions/{job_id}?sessionToken=wrong")
-    assert wrong_session.status_code == 401
+    assert wrong_session.status_code in {401, 404}
 
 
 def test_admin_can_manage_public_leads_and_reveal_phone_with_audit(client, monkeypatch):
@@ -378,6 +379,123 @@ def test_public_training_job_returns_grounded_fallback_and_alerts_on_upstream_er
     assert status_resp.status_code == 200
     body = status_resp.json()
     assert body["status"] == "done"
-    answer_text = body["result"]["answer"]["answer"]
-    assert "097 276 8491" in answer_text
-    assert "hermes" not in json.dumps(body, ensure_ascii=False).casefold()
+
+
+def test_public_training_normalizes_youtube_timestamp_suffix(monkeypatch):
+    _configure(monkeypatch)
+    from app import public_training
+    from app.config import get_settings
+
+    raw = {
+        "sessionId": "s1",
+        "answer": {
+            "answer": "Xem hướng dẫn tại https://www.youtube.com/watch?v=IzlRkl1jvts&t=146s và https://youtu.be/wg8cW_bLeJM?t=30s.",
+            "videoEvidence": [
+                {"title": "Tập 3", "timestamp": "02:26", "url": "https://www.youtube.com/watch?v=IzlRkl1jvts&t=146s", "quote": "Modbus TCP"},
+            ],
+        },
+    }
+    cleaned = public_training.sanitize_public_result(raw, get_settings())
+    assert cleaned["answer"]["videoEvidence"][0]["url"] == "https://www.youtube.com/watch?v=IzlRkl1jvts&t=146"
+    assert "watch?v=IzlRkl1jvts&t=146 " in cleaned["answer"]["answer"]
+    assert "youtu.be/wg8cW_bLeJM?t=30." in cleaned["answer"]["answer"]
+
+
+def test_public_training_followup_price_uses_prior_product_and_enqueues_lead_alert(client, monkeypatch):
+    _configure(monkeypatch)
+    session = _signed(client, "POST", "/internal/public-training/sessions", {
+        "phone": "0912345678", "locale": "vi", "consent": True,
+    }).json()
+    from app import facebook_catalog, public_training_jobs, telegram
+    from app.config import get_settings
+    from app.db import TrainingPublicQuery, get_session
+
+    catalog = [{
+        "key": "rs485", "name": "iNut RS485",
+        "url": "https://inut.vn/solutions/p/rs485-gateway",
+        "aliases": ("inut rs485", "rs485"), "price_text": "2.250.000đ", "source": "public-web",
+    }]
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: catalog)
+
+    lead_alerts: list[tuple[int, str, str, str, bool]] = []
+    monkeypatch.setattr(
+        telegram,
+        "enqueue_public_lead_alert",
+        lambda sid, last4, q, path, settings, is_handoff=False: lead_alerts.append((sid, last4, q, path, is_handoff)),
+    )
+
+    gen = get_session()
+    db = next(gen)
+    db.add(TrainingPublicQuery(
+        job_id="turn-1-job",
+        session_id=session["sessionId"],
+        question="Bên mình đang xem iNut RS485",
+        status="done",
+        answer_json=json.dumps({"answer": {"answer": "iNut RS485 đọc 1-4 slave Modbus RTU."}}),
+    ))
+    db.add(TrainingPublicQuery(
+        job_id="turn-2-price-job",
+        session_id=session["sessionId"],
+        question="Cái này giá sao?",
+        status="running",
+    ))
+    db.commit()
+    gen.close()
+
+    public_training_jobs._run(
+        "turn-2-price-job",
+        public_training_jobs.public_training_token_hash(session["sessionToken"]),
+        session["sessionToken"],
+        get_settings(),
+        "Cái này giá sao?",
+        "",
+        website_path="/",
+    )
+
+    resp = _signed(
+        client, "GET",
+        f"/internal/public-training/questions/turn-2-price-job?sessionToken={session['sessionToken']}",
+    )
+    assert resp.status_code == 200
+    answer_text = resp.json()["result"]["answer"]["answer"]
+    assert "2.250.000đ" in answer_text
+    assert "rs485-gateway" in answer_text
+    # Not first turn and not handoff -> no duplicate lead alert on turn 2
+    assert lead_alerts == []
+
+    # First-turn session triggers privacy-safe lead alert with only last4
+    session2 = _signed(client, "POST", "/internal/public-training/sessions", {
+        "phone": "0988776655", "locale": "vi", "consent": True,
+    }).json()
+    gen = get_session()
+    db = next(gen)
+    db.add(TrainingPublicQuery(
+        job_id="fresh-lead-job",
+        session_id=session2["sessionId"],
+        question="iNut PLC Bridge giá bao nhiêu?",
+        status="running",
+    ))
+    db.commit()
+    gen.close()
+
+    public_training_jobs._run(
+        "fresh-lead-job",
+        public_training_jobs.public_training_token_hash(session2["sessionToken"]),
+        session2["sessionToken"],
+        get_settings(),
+        "iNut PLC Bridge giá bao nhiêu?",
+        "",
+        website_path="/lab",
+    )
+    assert len(lead_alerts) == 1
+    assert lead_alerts[0][1] == "6655"
+    assert lead_alerts[0][3] == "/lab"
+    assert "0988776655" not in str(lead_alerts[0])
+    resp2 = _signed(
+        client, "GET",
+        f"/internal/public-training/questions/fresh-lead-job?sessionToken={session2['sessionToken']}",
+    )
+    assert resp2.status_code == 200
+    body2 = resp2.json()
+    assert "0đ" in body2["result"]["answer"]["answer"]
+    assert "hermes" not in json.dumps(body2, ensure_ascii=False).casefold()

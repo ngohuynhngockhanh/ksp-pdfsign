@@ -750,3 +750,170 @@ def _send_assistant_error_alert(
         return
     finally:
         gen.close()
+
+
+def enqueue_public_lead_alert(
+    session_id: int,
+    phone_last4: str,
+    question: str,
+    website_path: str,
+    settings: Settings,
+    *,
+    is_handoff: bool = False,
+) -> None:
+    """Send a privacy-safe, debounced Telegram card when a web visitor opens or escalates a chat."""
+    if not settings.telegram_enabled or not settings.telegram_notify_enabled or not settings.telegram_bot_token:
+        return
+    if session_id <= 0:
+        return
+    slot_key = f"public-{'handoff' if is_handoff else 'lead'}:{session_id}"
+    if not _take_notification_slot(slot_key):
+        return
+    global _notify_executor
+    if _notify_executor is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _notify_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="telegram-notify")
+    _notify_executor.submit(
+        _send_public_lead_alert,
+        session_id,
+        str(phone_last4 or "")[-4:],
+        question,
+        website_path,
+        is_handoff,
+        settings,
+    )
+
+
+_VN_PHONE_RE = re.compile(r"(?<!\d)(?:\+?84[\s.-]*|0)[35789](?:[\s.-]*\d){8}(?!\d)")
+
+
+def _mask_phone_match(match: re.Match[str]) -> str:
+    digits = re.sub(r"\D", "", match.group(0))
+    return f"••••••{digits[-4:]}" if len(digits) >= 4 else "••••"
+
+
+def _mask_phones_in_text(text: str) -> str:
+    return _VN_PHONE_RE.sub(_mask_phone_match, " ".join(str(text or "").split()))
+
+
+def _send_public_lead_alert(
+    session_id: int,
+    phone_last4: str,
+    question: str,
+    website_path: str,
+    is_handoff: bool,
+    settings: Settings,
+) -> None:
+    gen = get_session(); db = next(gen)
+    try:
+        rows = list(db.scalars(select(TelegramConnection).join(User).where(TelegramConnection.status == "active", User.role == "admin")))
+        if not rows:
+            return
+        safe_preview = _mask_phones_in_text(question)[:240]
+        safe_path = " ".join(str(website_path or "/").split())[:200] or "/"
+        masked_phone = f"••••••{phone_last4}" if phone_last4 else "••••"
+        admin_link = settings.public_base_url.rstrip("/") + "/training"
+        header = "🔥 Khách inut.vn yêu cầu kỹ sư liên hệ" if is_handoff else "📩 Lead mới hỏi đáp trên inut.vn"
+        lines = [
+            header,
+            f"Phiên #{session_id} · SĐT (ẩn): {masked_phone}",
+            f"Trang đang xem: {safe_path}",
+            f"Câu hỏi: {safe_preview or '(trống)'}",
+            f"Xem & mở SĐT (có audit): {admin_link}",
+        ]
+        body = "\n".join(lines)
+        client = TelegramClient(settings)
+        try:
+            for row in rows:
+                try:
+                    client.send_message(row.chat_id, body, speak_tts=False)
+                except TelegramError:
+                    continue
+        finally:
+            client.close()
+    except Exception:  # noqa: BLE001 - lead alerting must never break chat worker
+        return
+    finally:
+        gen.close()
+
+
+def enqueue_facebook_lead_alert(
+    page_id: str,
+    psid: str,
+    sender_name: str,
+    question: str,
+    settings: Settings,
+    *,
+    has_phone: bool = False,
+    is_handoff: bool = False,
+) -> None:
+    """Send a privacy-safe, debounced Telegram card when a Messenger lead shares SĐT/Zalo or requests handoff."""
+    if not settings.telegram_enabled or not settings.telegram_notify_enabled or not settings.telegram_bot_token:
+        return
+    clean_page = str(page_id or "").strip()
+    clean_psid = str(psid or "").strip()
+    if not clean_page or not clean_psid:
+        return
+    slot_key = f"fb-{'phone' if has_phone else 'handoff'}:{clean_page}:{clean_psid[-12:]}"
+    if not _take_notification_slot(slot_key):
+        return
+    global _notify_executor
+    if _notify_executor is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _notify_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="telegram-notify")
+    _notify_executor.submit(
+        _send_facebook_lead_alert,
+        clean_page,
+        clean_psid,
+        str(sender_name or "").strip(),
+        str(question or ""),
+        has_phone,
+        is_handoff,
+        settings,
+    )
+
+
+def _send_facebook_lead_alert(
+    page_id: str,
+    psid: str,
+    sender_name: str,
+    question: str,
+    has_phone: bool,
+    is_handoff: bool,
+    settings: Settings,
+) -> None:
+    gen = get_session(); db = next(gen)
+    try:
+        rows = list(db.scalars(select(TelegramConnection).join(User).where(TelegramConnection.status == "active", User.role == "admin")))
+        if not rows:
+            return
+        safe_preview = _mask_phones_in_text(question)[:240]
+        safe_sender = _mask_phones_in_text(sender_name)[:120] or "Khách Messenger"
+        safe_psid = f"…{psid[-8:]}" if len(psid) > 8 else psid
+        admin_link = settings.public_base_url.rstrip("/") + "/facebook"
+        if has_phone:
+            header = "🔥 Lead nóng Messenger vừa để lại SĐT/Zalo"
+        elif is_handoff:
+            header = "🔥 Khách Messenger yêu cầu kỹ sư liên hệ"
+        else:
+            header = "📩 Lead nóng Messenger cần chú ý"
+        lines = [
+            header,
+            f"Khách: {safe_sender} (PSID {safe_psid})",
+            f"Nội dung: {safe_preview or '(trống)'}",
+            f"Mở hộp thư Facebook trên KSP: {admin_link}",
+        ]
+        body = "\n".join(lines)
+        client = TelegramClient(settings)
+        try:
+            for row in rows:
+                try:
+                    client.send_message(row.chat_id, body, speak_tts=False)
+                except TelegramError:
+                    continue
+        finally:
+            client.close()
+    except Exception:  # noqa: BLE001 - lead alerting must never break Messenger worker
+        return
+    finally:
+        gen.close()

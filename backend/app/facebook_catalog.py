@@ -21,6 +21,9 @@ PUBLIC_CONTACT_URL = "https://inut.vn/contact"
 PUBLIC_SMARTCITY_URL = "https://inut.vn/smartcity"
 PUBLIC_CUACUON_URL = "https://inut.vn/solutions/p/cua-cuon"
 PUBLIC_CAMERALIVE_URL = "https://inut.vn/solutions/camera-live"
+PUBLIC_VIDEO_URL = "https://inut.vn/video"
+PUBLIC_LAB_URL = "https://inut.vn/lab"
+PUBLIC_TOUR_URL = "https://inut.vn/tour"
 
 PUBLIC_PRODUCT_SPECS: tuple[dict[str, Any], ...] = (
     {
@@ -92,6 +95,13 @@ _WEBSITE_PATH_HINTS: tuple[tuple[str, str], ...] = (
     ("camera-live", f"iNut Camera Live ({PUBLIC_CAMERALIVE_URL})"),
     ("smartcity", f"iNut Smart City ({PUBLIC_SMARTCITY_URL})"),
     ("cua-cuon", f"iNut Door — Cửa cuốn thông minh ({PUBLIC_CUACUON_URL})"),
+    ("resources/videos", f"Chuỗi video thực hành iNut PC ({PUBLIC_VIDEO_URL})"),
+    ("/video", f"Chuỗi video thực hành iNut PC ({PUBLIC_VIDEO_URL})"),
+    ("/lab", f"Phòng Lab & Catalogue thiết bị 3D iNut ({PUBLIC_LAB_URL})"),
+    ("/tour", f"Tham quan Nhà máy 3D cùng iNut PC ({PUBLIC_TOUR_URL})"),
+    ("/resources", "Kho tài liệu & Video hướng dẫn kỹ thuật iNut (https://inut.vn/resources)"),
+    ("/help", "Tài liệu hướng dẫn kỹ thuật iNut PC (https://inut.vn/help)"),
+    ("case-studies", "Bằng chứng triển khai thực tế iNut (https://inut.vn/case-studies)"),
 )
 
 # Sales copy is intentionally static and product-level. Prices still come only
@@ -315,6 +325,44 @@ def suggested_products(question: str, entries: list[dict[str, Any]] | None = Non
     return best if best_score >= 1 else []
 
 
+_PLC_BRIDGE_EXTRA_STOPWORDS = frozenset({
+    "inut", "plc", "bridge", "phan", "mem", "windows", "nap", "code", "tu", "xa", "profile",
+})
+
+
+def is_pure_plc_bridge_price_or_info(question: str) -> bool:
+    """True when the customer asks purely about iNut PLC Bridge without mixing unknown items."""
+    folded = _fold(question)
+    if not folded:
+        return False
+    padded = f" {folded} "
+    if " plc bridge " not in padded and " inut bridge " not in padded:
+        return False
+    remaining = re.sub(r"(?<![a-z0-9])(?:inut\s+plc\s+bridge|plc\s+bridge|inut\s+bridge)(?![a-z0-9])", " ", folded)
+    aliases = sorted(
+        {_fold(alias) for spec in PUBLIC_PRODUCT_SPECS for alias in spec["aliases"]},
+        key=len,
+        reverse=True,
+    )
+    for alias in aliases:
+        remaining = re.sub(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", " ", remaining)
+    remaining = re.sub(r"\b\d+(?:[.,]\d+)*\b", " ", remaining)
+    allowed_words = _PRICE_QUERY_STOPWORDS | _PLC_BRIDGE_EXTRA_STOPWORDS
+    unknown_terms = [term for term in remaining.split() if term not in allowed_words]
+    return not unknown_terms
+
+
+def format_plc_bridge_reply() -> str:
+    """Grounded technical-sales reply for iNut PLC Bridge (0đ bundled free with iNut PC)."""
+    return (
+        "iNut PLC Bridge được tặng kèm miễn phí (0đ, không tốn thêm phí) khi mua thiết bị "
+        "iNut PC / Datalogger (https://inut.vn/solutions/p/datalogger-cong-nghiep) — đây là "
+        "phần mềm Windows chính thức của iNut kết nối bảo mật tới iNut PC để nạp code PLC từ xa, "
+        "hỗ trợ chọn nhiều profile (mỗi profile 1 iNut PC, mỗi iNut PC nạp nhiều PLC). "
+        "Bạn đang dùng dòng PLC nào và dự kiến kết nối bao nhiêu tủ/trạm để mình gợi ý mã iNut PC phù hợp?"
+    )
+
+
 def has_unknown_price_terms(question: str) -> bool:
     """Reject a price question that mixes an allowlisted product with another item."""
     remaining = _fold(question)
@@ -406,12 +454,18 @@ def _strip_model_numbers(folded: str, raw: str = "") -> str:
     )
 
 
+_PLC_BRIDGE_RE = re.compile(r"(?i)\b(?:inut\s+)?plc\s+bridge\b|\binut\s+bridge\b")
+
+
 def _problem_hook(question: str) -> str:
     """Echo a concrete customer problem so the reply does not sound like a brochure."""
     raw = str(question or "").strip()
     if not raw:
         return ""
-    folded = _fold(raw)
+    raw = _PLC_BRIDGE_RE.sub(" ", raw).strip()
+    if not raw:
+        return ""
+    folded = _PLC_BRIDGE_RE.sub(" ", _fold(raw)).strip()
     qty_text = _strip_model_numbers(folded, raw=raw)
     padded = f" {folded} "
     if re.search(r"(?i)\bplc\b", raw) or " plc " in padded:
@@ -509,13 +563,19 @@ def format_prompt_catalog(entries: list[dict[str, Any]] | None = None) -> str:
         lines.append(
             f"- iNut Datalogger / iNut PC ({dl['url']}): Edge server self-hosted, 100+ PLC, "
             "Modbus/IEC 104/61850/MQTT/Camera IP/API, lưu ≥1 năm, tặng FUXA PRO 3,3 triệu + "
-            "dựng SCADA mẫu miễn phí, hỗ trợ iNut P2P giữa các thiết bị phần cứng iNut."
+            "iNut PLC Bridge 0đ + dựng SCADA mẫu miễn phí theo bản vẽ, hỗ trợ iNut P2P giữa các thiết bị phần cứng iNut."
         )
         sku_lines = _sku_lines_for_entry(dl)
         if sku_lines:
             lines.extend(sku_lines)
         else:
             lines.append(f"  • Giá công khai: {dl.get('price_text', 'Chưa đọc được giá công khai')}")
+
+    lines.append(
+        "- iNut PLC Bridge (phần mềm Windows tặng kèm miễn phí 0đ khi mua iNut PC / Datalogger): "
+        "kết nối bảo mật nạp code PLC từ xa, hỗ trợ chọn nhiều profile "
+        "(mỗi profile 1 iNut PC, mỗi iNut PC nạp nhiều PLC)."
+    )
 
     lines.append(
         "- Chính sách B2B công khai: 1–2 bộ (mã ưu đãi khách mới -20% trên website), "
@@ -531,6 +591,10 @@ def format_prompt_catalog(entries: list[dict[str, Any]] | None = None) -> str:
     lines.append(
         f"- Giải pháp khác (khảo sát & báo giá theo hiện trạng): Smart City ({PUBLIC_SMARTCITY_URL}), "
         f"Cửa cuốn iNut Door ({PUBLIC_CUACUON_URL}), iNut OPC, giám sát nhà nấm/nông nghiệp/Data Center/ATM."
+    )
+    lines.append(
+        f"- Trải nghiệm & bằng chứng thực tế: Video thực hành từ màn hình trắng ({PUBLIC_VIDEO_URL}), "
+        f"Phòng Lab & Catalogue 3D ({PUBLIC_LAB_URL}), Tham quan Nhà máy 3D ({PUBLIC_TOUR_URL})."
     )
     lines.append(f"- Liên hệ kỹ sư iNut: Hotline/Zalo {PUBLIC_HOTLINE_DISPLAY} · {PUBLIC_CONTACT_URL}")
     return "\n".join(lines)
@@ -691,17 +755,27 @@ def format_commercial_handoff(entry: dict[str, Any] | None = None) -> str:
 
 
 def format_demo_discovery(entry: dict[str, Any] | None = None) -> str:
-    """Offer a low-pressure demo conversation without inventing a demo URL."""
+    """Offer a low-pressure demo conversation with live interactive showcase proof links."""
     if entry and _is_public_entry(entry):
         product = str(entry.get("name") or "giải pháp iNut")
         link = str(entry.get("url") or "")
+        if str(entry.get("key") or "") == "datalogger":
+            return (
+                f"Demo {product} được, bên mình còn hỗ trợ dựng SCADA mẫu miễn phí theo bản vẽ của bạn. "
+                f"Chi tiết: {link} — bạn xem trước Nhà máy 3D ({PUBLIC_TOUR_URL}), "
+                f"Phòng Lab 3D ({PUBLIC_LAB_URL}) và chuỗi video thực hành ({PUBLIC_VIDEO_URL}). "
+                "Bạn muốn demo kết nối/thu thập dữ liệu theo bản vẽ hay một tính năng cụ thể nào?"
+            )
         return (
             f"Demo {product} được, mình tư vấn theo bài toán thực tế hơn là gửi tài liệu chung. "
-            f"Link: {link}. "
+            f"Link: {link} — bạn xem trước Nhà máy 3D ({PUBLIC_TOUR_URL}), "
+            f"Phòng Lab 3D ({PUBLIC_LAB_URL}) và video thực hành ({PUBLIC_VIDEO_URL}). "
             "Bạn muốn demo kết nối/thu thập dữ liệu hay một tính năng cụ thể nào?"
         )
     return (
         "Demo được, mình tư vấn theo bài toán thực tế hơn là gửi tài liệu chung. "
+        f"Bạn xem trước Nhà máy 3D ({PUBLIC_TOUR_URL}), Phòng Lab 3D ({PUBLIC_LAB_URL}) "
+        f"và video thực hành ({PUBLIC_VIDEO_URL}). "
         "Bạn muốn demo kết nối PLC/Modbus, thu thập dữ liệu hay BilliardLive cho CLB bida?"
     )
 
@@ -719,8 +793,19 @@ def format_matches(entries: list[dict[str, Any]]) -> str:
         guide = _SALES_GUIDE.get(str(entry.get("key") or ""), {})
         benefit = guide.get("benefit") or "giải pháp IoT theo nhu cầu"
         price = str(entry.get("price_text") or "Chưa đọc được giá công khai")
-        price_label = price if price.lower().startswith(("liên hệ", "chưa đọc")) else f"từ {price}"
-        vat_note = "" if price.lower().startswith(("liên hệ", "chưa đọc")) else " (đã gồm VAT 8%, BH 12 tháng, trên web có mã ưu đãi -20% cho khách mới)"
+        price_unavailable = price.lower().startswith(("liên hệ", "chưa đọc"))
+        price_label = price if price_unavailable else f"từ {price}"
+        if price_unavailable:
+            vat_note = ""
+        elif str(entry.get("key") or "") == "datalogger":
+            vat_note = (
+                " (đã gồm VAT 8%, BH 12 tháng, trên web có mã ưu đãi -20% cho khách mới; "
+                "tặng kèm bản quyền FUXA PRO 3,3 triệu + phần mềm Windows iNut PLC Bridge 0đ "
+                "nạp nhiều PLC từ xa + dựng SCADA mẫu miễn phí, tham quan Nhà máy 3D tại "
+                f"{PUBLIC_TOUR_URL})"
+            )
+        else:
+            vat_note = " (đã gồm VAT 8%, BH 12 tháng, trên web có mã ưu đãi -20% cho khách mới)"
         return (
             f"Giá niêm yết {entry['name']} trên web là {price_label}{vat_note} — {benefit}. "
             f"Chi tiết các phiên bản tại: {entry['url']}. {discovery}"
