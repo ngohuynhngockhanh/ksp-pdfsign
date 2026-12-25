@@ -135,4 +135,20 @@ Toàn bộ hồ sơ đã được lưu trữ tập trung trên hệ thống qu�
 
 ---
 
-*Hồ sơ biên tập và đối chiếu toàn vẹn kỹ thuật ngày `06/12/2026` phục vụ công tác quản lý chất lượng, chứng minh năng lực pháp lý và tra cứu định danh sản phẩm `VNMAP ONE AI` của Công ty Cổ phần Đầu tư Phát triển Công nghệ Tân Thanh Phương.*
+## 7. Mô Hình Chuỗi Cung Ứng & Khung Báo Giá Thương Mại (`VNMAP ONE AI` — Bản Data Logger có Hợp quy QCVN)
+
+*Cập nhật ngày `25/12/2026` theo định hướng thương mại hóa dòng thiết bị Data Logger có chứng nhận hợp quy QCVN của **INUT JSC**.*
+
+1. **Chuỗi sản xuất & tích hợp:**
+   - **INUT JSC** cung cấp linh kiện đầu vào cho **CTCP ĐTPT Công nghệ Tân Thanh Phương** (MST `2800817718`) tổ chức sản xuất thiết bị thu phát vô tuyến **`VNMAP ONE AI`** đạt chuẩn **Phương thức 3** theo GCN **`PGC-ICT-T447-261030`** (05 QCVN, dấu `CR / ICT-T447`).
+   - **INUT JSC** nhập lại chính ngạch thiết bị nền tảng **`VNMAP ONE AI`** có hợp quy, cấu hình & tích hợp trọn gói phần mềm **iNut OS công nghiệp + bản quyền FUXA PRO Web SCADA + iNut PLC Bridge trọn đời** để cung cấp cho khách hàng/dự án yêu cầu thiết bị Data Logger 4G/Wi-Fi có đầy đủ hồ sơ hợp quy QCVN.
+2. **Định giá tham chiếu chuẩn (đã tích hợp sẵn 4G LTE + Wi-Fi 2.4/5 GHz, chưa gồm gói cước SIM):**
+   - **Chênh lệch chuẩn so với `iNut Data Logger v1.1 + Module 4G` (`6.137.037 đ` chưa VAT):** **+`1.000.000 đ` chưa VAT**.
+   - **Đơn giá chưa VAT:** **`7.137.037 đ` / Bộ**.
+   - **Xuất hóa đơn `≤ 31/12/2026` (VAT 8%):** **`7.708.000 đ`** *(VAT: `570.963 đ`)* — cộng gói SIM Tiêu chuẩn (`385.000 đ` VAT 10%): **`8.093.000 đ`** · cộng gói SIM Tốc độ cao (`1.980.000 đ` VAT 10%): **`9.688.000 đ`**.
+   - **Xuất hóa đơn `≥ 01/01/2027` (VAT 10%):** **`7.850.741 đ`** *(VAT: `713.704 đ`)* — cộng gói SIM Tiêu chuẩn: **`8.235.741 đ`** · cộng gói SIM Tốc độ cao: **`9.830.741 đ`**.
+3. **Báo giá mẫu đã phát hành:** `25-12-2026/BG-INUT-LOWPOWER` (Công ty TNHH Nền Tảng Low Power — Vault Doc `#588`).
+
+---
+
+*Hồ sơ biên tập và đối chiếu toàn vẹn kỹ thuật ngày `06/12/2026` (bổ sung Mục 7 ngày `25/12/2026`) phục vụ công tác quản lý chất lượng, chứng minh năng lực pháp lý, báo giá thương mại và tra cứu định danh sản phẩm `VNMAP ONE AI` của Công ty Cổ phần Đầu tư Phát triển Công nghệ Tân Thanh Phương.*
