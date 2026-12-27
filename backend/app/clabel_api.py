@@ -56,6 +56,19 @@ class ClabelPrintRequest(BaseModel):
     model_name: str = "iNut Smartcity - Data Logger v1.1 - Rockchip"
     product_line: str = "Rockchip · Xuất xưởng v1.1 ©"
     wifi_pass: str = "inut12345"
+    ble_pin: str | None = Field(
+        default=None,
+        description="Ma 6 so BLE Key cho tem xuat xuong Gateway M3 VNMap / IoTPro BLE.",
+    )
+    node_type: str = Field(
+        default="M3",
+        description="Loai thiet bi IoTPro (vd: 'M3', 'K5', 'K3').",
+    )
+    ble_name: str | None = Field(
+        default=None,
+        description="Ten phat BLE tuy chinh (mac dinh IoTPro_<device_id>).",
+    )
+    company_name: str = "CTY CP INUT (iNut®)"
     serial_number: str | None = None
     qr_logo: bool = True
     title: str = "iNut JSC"
@@ -130,6 +143,16 @@ USB_HUB_TEMPLATES = {
     "usb",
 }
 
+M3_VNMAP_TEMPLATES = {
+    "m3_vnmap",
+    "m3-vnmap",
+    "m3_vnmap_40x30",
+    "m3_xuat_xuong",
+    "ble_wifi",
+    "ble_wifi_40x30",
+    "iotpro_ble",
+}
+
 
 def _render_from_payload(payload: ClabelPrintRequest):
     _, _, w_dots, h_dots = clabel.normalize_paper_size(payload.width, payload.height)
@@ -154,6 +177,29 @@ def _render_from_payload(payload: ClabelPrintRequest):
             border=payload.border,
         )
     tpl = (payload.template or "").strip().lower()
+    if tpl in M3_VNMAP_TEMPLATES or (payload.ble_pin and payload.device_id):
+        if not payload.device_id:
+            raise ValueError("Can cung cap device_id cho tem xuat xuong M3 VNMap / BLE Wi-Fi")
+        if not payload.ble_pin:
+            raise ValueError("Can cung cap ble_pin (6 chu so) cho tem xuat xuong M3 VNMap / BLE Wi-Fi")
+        qr_override = payload.qr_data if (payload.qr_data and payload.qr_data != "https://inut.vn") else None
+        prod_override = (
+            payload.product_line
+            if payload.product_line != "Rockchip · Xuất xưởng v1.1 ©"
+            else None
+        )
+        return clabel.render_m3_vnmap_label(
+            device_id=payload.device_id,
+            ble_pin=payload.ble_pin,
+            node_type=payload.node_type,
+            mfg_date=payload.mfg_date,
+            company_name=payload.company_name,
+            product_line=prod_override,
+            ble_name=payload.ble_name,
+            qr_data=qr_override,
+            width=payload.width,
+            height=payload.height,
+        )
     if tpl in USB_HUB_TEMPLATES or (payload.template and "hub" in tpl):
         return clabel.render_usb_hub_label(
             line1=payload.line1,
@@ -477,6 +523,94 @@ def clabel_print_sanxuat(
         raise HTTPException(
             status_code=502,
             detail=error_detail("Lỗi in tem Mẫu Xuất Xưởng v1.1", exc, "ksp.clabel"),
+        ) from exc
+
+
+@router.get("/preview-m3-vnmap")
+def clabel_preview_m3_vnmap(
+    device_id: str = Query(..., description="Ma thiet bi (vd: M3_122026_002)"),
+    ble_pin: str = Query(..., description="Ma BLE Key 6 chu so"),
+    node_type: str = Query(default="M3", description="Loai thiet bi (M3, K5, K3, ...)"),
+    mfg_date: str | None = Query(default=None, description="Ngay xuat xuong DD/MM/YYYY"),
+    company_name: str = Query(default="CTY CP INUT (iNut®)"),
+    product_line: str | None = Query(default=None),
+    ble_name: str | None = Query(default=None),
+    qr_data: str | None = Query(default=None),
+    width: int = Query(default=400),
+    height: int = Query(default=300),
+    user: CurrentUser = Depends(require_clabel_access),
+) -> Response:
+    """Xem truoc anh PNG 1-bit Tem xuat xuong Gateway M3 VNMap / IoTPro BLE (40x30mm mac dinh)."""
+    try:
+        img = clabel.render_m3_vnmap_label(
+            device_id=device_id,
+            ble_pin=ble_pin,
+            node_type=node_type,
+            mfg_date=mfg_date,
+            company_name=company_name,
+            product_line=product_line,
+            ble_name=ble_name,
+            qr_data=qr_data,
+            width=width,
+            height=height,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return Response(content=buf.getvalue(), media_type="image/png")
+
+
+class ClabelM3VnmapPrintRequest(BaseModel):
+    device_id: str = Field(..., description="Ma thiet bi (vd: M3_122026_002)")
+    ble_pin: str = Field(..., description="Ma BLE Key 6 chu so")
+    node_type: str = "M3"
+    mfg_date: str | None = None
+    company_name: str = "CTY CP INUT (iNut®)"
+    product_line: str | None = None
+    ble_name: str | None = None
+    qr_data: str | None = None
+    width: int = 400
+    height: int = 300
+    copies: int = 1
+    density: int | None = None
+    speed: int | None = None
+    mac: str | None = None
+    gateway_host: str | None = None
+    print_remote: bool = True
+
+
+@router.post("/print-m3-vnmap")
+def clabel_print_m3_vnmap(
+    payload: ClabelM3VnmapPrintRequest,
+    user: CurrentUser = Depends(require_clabel_access),
+) -> dict[str, Any]:
+    """In tem xuat xuong Gateway M3 VNMap / IoTPro BLE (40x30mm) kem QR chuan secohome://ble-wifi."""
+    try:
+        return clabel.print_m3_vnmap_label(
+            device_id=payload.device_id,
+            ble_pin=payload.ble_pin,
+            node_type=payload.node_type,
+            mfg_date=payload.mfg_date,
+            company_name=payload.company_name,
+            product_line=payload.product_line,
+            ble_name=payload.ble_name,
+            qr_data=payload.qr_data,
+            width=payload.width,
+            height=payload.height,
+            copies=payload.copies,
+            density=payload.density,
+            speed=payload.speed,
+            mac=payload.mac,
+            gateway_host=payload.gateway_host,
+            print_remote=payload.print_remote,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=error_detail("Lỗi in tem xuất xưởng M3 VNMap qua BLE Gateway", exc, "ksp.clabel"),
         ) from exc
 
 

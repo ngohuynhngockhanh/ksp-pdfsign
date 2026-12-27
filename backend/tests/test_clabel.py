@@ -246,3 +246,103 @@ def test_usb_hub_label_and_endpoints(client):
     assert data_gen["width_dots"] == 320
     assert data_gen["height_dots"] == 240
     assert data_gen["is_printed"] is False
+
+
+def test_m3_vnmap_factory_label_qr_roundtrip_and_api(client):
+    import cv2
+    import numpy as np
+    import pytest
+    from tests.test_api import _login
+
+    # 1. BLE PIN derivation parity with BleConfigManager.cpp & SecoHome crypto.ts
+    assert clabel.derive_iotpro_ble_pin("") == "123456"
+    assert clabel.derive_iotpro_ble_pin("0123456789abcdef") == "210024"
+    assert clabel.derive_iotpro_ble_pin("ffffffffffffffff") == "373971"
+    assert clabel.derive_iotpro_ble_pin("ABCDEF0123456789") == "744108"
+    assert clabel.derive_iotpro_ble_pin(" 0123456789abcdef ") == "319449"
+
+    # 2. Canonical unified QR URI builder
+    qr_uri = clabel.build_ble_wifi_qr_uri("M3_122026_002", "482910", node_type="M3")
+    assert qr_uri == "secohome://ble-wifi?t=M3&id=M3_122026_002&pin=482910"
+    assert (
+        clabel.build_ble_wifi_qr_uri("IoTPro_K5_122026_001", "654321", node_type="K5")
+        == "secohome://ble-wifi?t=K5&id=K5_122026_001&pin=654321"
+    )
+    with pytest.raises(ValueError):
+        clabel.build_ble_wifi_qr_uri("M3_122026_002", "12345")
+
+    # 3. Render 40x30mm (320x240 dots) and verify OpenCV QRCodeDetector decodes exact URI!
+    img = clabel.render_m3_vnmap_label(
+        device_id="M3_122026_002",
+        ble_pin="482910",
+        node_type="M3",
+        mfg_date="27/12/2026",
+        width=400,
+        height=300,
+    )
+    assert img.size == (320, 240)
+    assert img.mode == "1"
+    detector = cv2.QRCodeDetector()
+    arr = np.array(img.convert("RGB"))
+    decoded, _, _ = detector.detectAndDecode(arr)
+    assert decoded == qr_uri
+
+    # 4. Also verify portrait orientation (30x40mm = 240x320 dots) decodes cleanly
+    img_port = clabel.render_m3_vnmap_label(
+        device_id="M3_122026_002",
+        ble_pin="482910",
+        node_type="M3",
+        mfg_date="27/12/2026",
+        width=300,
+        height=400,
+    )
+    assert img_port.size == (240, 320)
+    decoded_port, _, _ = detector.detectAndDecode(np.array(img_port.convert("RGB")))
+    assert decoded_port == qr_uri
+
+    # 5. API endpoints: GET preview-m3-vnmap, POST print-m3-vnmap, POST print (template=m3_vnmap)
+    _login(client)
+    r_prev = client.get(
+        "/api/clabel/preview-m3-vnmap",
+        params={"device_id": "M3_122026_002", "ble_pin": "482910", "node_type": "M3"},
+    )
+    assert r_prev.status_code == 200
+    assert r_prev.headers["content-type"] == "image/png"
+    im_prev = Image.open(io.BytesIO(r_prev.content))
+    assert im_prev.size == (320, 240)
+
+    r_print = client.post(
+        "/api/clabel/print-m3-vnmap",
+        json={
+            "device_id": "M3_122026_002",
+            "ble_pin": "482910",
+            "node_type": "M3",
+            "mfg_date": "27/12/2026",
+            "print_remote": False,
+        },
+    )
+    assert r_print.status_code == 200
+    body = r_print.json()
+    assert body["template"] == "m3_vnmap"
+    assert body["device_id"] == "M3_122026_002"
+    assert body["ble_pin"] == "482910"
+    assert body["qr_data"] == qr_uri
+    assert body["width_mm"] == 40
+    assert body["height_mm"] == 30
+    assert body["width_dots"] == 320
+    assert body["height_dots"] == 240
+    assert body["is_printed"] is False
+
+    r_gen = client.post(
+        "/api/clabel/print",
+        json={
+            "template": "m3_vnmap",
+            "device_id": "M3_122026_002",
+            "ble_pin": "482910",
+            "node_type": "M3",
+            "print_remote": False,
+        },
+    )
+    assert r_gen.status_code == 200
+    assert r_gen.json()["width_dots"] == 320
+    assert r_gen.json()["height_dots"] == 240

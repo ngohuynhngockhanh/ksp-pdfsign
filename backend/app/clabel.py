@@ -19,6 +19,7 @@ Protocol duoc dich nguoc (reverse-engineered) bang REA MCP tu:
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import os
 import re
@@ -28,6 +29,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal, Sequence
+from urllib.parse import quote
 
 import numpy as np
 import qrcode
@@ -1132,6 +1134,424 @@ def render_usb_hub_label(
     draw_slot(line2, sub2, c2_y1, c2_y2)
 
     return im
+
+
+def derive_iotpro_ble_pin(device_token: str | None) -> str:
+    """Tinh ma PIN BLE 6 so chuan IoTPro (100% parity voi BleConfigManager.cpp & SecoHome crypto.ts)."""
+    if not device_token:
+        return "123456"
+    digest = hashlib.sha1(device_token.encode("utf-8")).digest()
+    val = int.from_bytes(digest[:4], "big")
+    return str(100000 + (val % 900000))
+
+
+def build_ble_wifi_qr_uri(
+    device_id: str,
+    ble_pin: str,
+    *,
+    node_type: str = "M3",
+    ble_name: str | None = None,
+) -> str:
+    """Sinh chuoi QR chuan thong nhat de App SecoHome mo thang BLE Wi-Fi Toolkit:
+        secohome://ble-wifi?t=<TYPE>&id=<ID>&pin=<6DIGITS>[&ble=<CUSTOM_ADV>]
+    """
+    raw_id = (device_id or "").strip()
+    if raw_id.lower().startswith("iotpro_"):
+        raw_id = raw_id[7:].strip()
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,47}$", raw_id):
+        raise ValueError(f"Ma thiet bi khong hop le cho QR BLE Wi-Fi: {device_id!r}")
+
+    clean_pin = (ble_pin or "").strip()
+    if not re.match(r"^\d{6}$", clean_pin):
+        raise ValueError(f"Ma BLE Key/PIN phai gom dung 6 chu so: {ble_pin!r}")
+
+    clean_type = (node_type or "M3").strip().upper()
+    if not re.match(r"^[A-Z0-9_-]{2,16}$", clean_type):
+        raise ValueError(f"Loai thiet bi khong hop le cho QR BLE Wi-Fi: {node_type!r}")
+
+    default_ble = f"IoTPro_{raw_id}"
+    uri = (
+        f"secohome://ble-wifi?t={quote(clean_type, safe='')}"
+        f"&id={quote(raw_id, safe='')}"
+        f"&pin={clean_pin}"
+    )
+    custom_ble = (ble_name or "").strip()
+    if custom_ble and custom_ble != default_ble:
+        uri += f"&ble={quote(custom_ble, safe='')}"
+    return uri
+
+
+def _build_crisp_integer_qr(qr_payload: str, max_px: int) -> Image.Image:
+    """Render ma QR 1-bit voi ty le nguyen (exact integer dots/module), khong resize le pixel."""
+    for ec in (
+        qrcode.constants.ERROR_CORRECT_M,
+        qrcode.constants.ERROR_CORRECT_L,
+    ):
+        probe = qrcode.QRCode(version=None, error_correction=ec, box_size=1, border=0)
+        probe.add_data(qr_payload)
+        probe.make(fit=True)
+        modules = len(probe.get_matrix())
+        # Uu tien quiet zone 3 module, neu chat thi 2 module
+        for quiet in (3, 2):
+            box = max_px // (modules + quiet * 2)
+            if box >= 3:
+                qr = qrcode.QRCode(
+                    version=probe.version,
+                    error_correction=ec,
+                    box_size=box,
+                    border=quiet,
+                )
+                qr.add_data(qr_payload)
+                qr.make(fit=False)
+                return qr.make_image(fill_color="black", back_color="white").convert("1")
+
+    # Fallback neu chuoi rat dai: box_size=2 voi quiet zone 2
+    probe = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_L,
+        box_size=1,
+        border=0,
+    )
+    probe.add_data(qr_payload)
+    probe.make(fit=True)
+    modules = len(probe.get_matrix())
+    box = max(2, max_px // (modules + 4))
+    qr = qrcode.QRCode(
+        version=probe.version,
+        error_correction=qrcode.constants.ERROR_CORRECT_L,
+        box_size=box,
+        border=2,
+    )
+    qr.add_data(qr_payload)
+    qr.make(fit=False)
+    img = qr.make_image(fill_color="black", back_color="white").convert("1")
+    if img.width > max_px:
+        img = img.resize((max_px, max_px), Image.Resampling.NEAREST)
+    return img
+
+
+def render_m3_vnmap_label(
+    device_id: str,
+    ble_pin: str,
+    *,
+    node_type: str = "M3",
+    mfg_date: str | None = None,
+    company_name: str = "CTY CP INUT (iNut®)",
+    product_line: str | None = None,
+    ble_name: str | None = None,
+    qr_data: str | None = None,
+    logo_path: str | Path | None = None,
+    width: int = 400,
+    height: int = 300,
+) -> Image.Image:
+    """Render tem xuat xuong Gateway M3 VNMap / IoTPro BLE (mac dinh 40x30mm = 320x240 dots):
+    - 100% nen trang (fill=1), vien den & chu den sac net (chong nhoe nhiet)
+    - Logo iNut + ten CTY CP INUT (iNut®) + dong san pham (VNMAP GATEWAY · M3)
+    - Ngay xuat xuong (NSX: DD/MM/YYYY)
+    - Khung Ma thiet bi (Device ID) to dam de doc
+    - Khung BLE Key 6 so tach cum XXX XXX
+    - Ma QR chuan thong nhat `secohome://ble-wifi?t=<TYPE>&id=<ID>&pin=<6DIGITS>` ty le nguyen 3x3 dots/module
+    - Tu dong thich ung ca kho ngang 40x30mm (320x240) va kho doc 30x40mm / 40x60mm.
+    """
+    _, _, w_dots, h_dots = normalize_paper_size(width, height)
+    resolved_date = (mfg_date or datetime.now().strftime("%d/%m/%Y")).strip()
+    clean_type = (node_type or "M3").strip().upper()
+    raw_id = (device_id or "").strip()
+    clean_id = raw_id[7:].strip() if raw_id.lower().startswith("iotpro_") else raw_id
+    clean_pin = (ble_pin or "").strip()
+    qr_payload = (
+        qr_data.strip()
+        if (qr_data and qr_data.strip())
+        else build_ble_wifi_qr_uri(clean_id, clean_pin, node_type=clean_type, ble_name=ble_name)
+    )
+    pin_formatted = f"{clean_pin[:3]} {clean_pin[3:]}" if len(clean_pin) == 6 else clean_pin
+    eff_product = (
+        product_line.strip()
+        if (product_line and product_line.strip())
+        else ("VNMAP GATEWAY · M3" if clean_type == "M3" else f"SECOHOME BLE · {clean_type}")
+    )
+    resolved_logo = Path(logo_path) if logo_path else get_settings().logo_path
+
+    canvas = Image.new("1", (w_dots, h_dots), 1)
+    draw = ImageDraw.Draw(canvas)
+
+    def fit_font(text: str, max_w: int, max_h: int, start_sz: int, min_sz: int = 9, *, bold: bool = True, mono: bool = False):
+        for sz in range(start_sz, min_sz - 1, -1):
+            f = _load_font(sz, bold=bold, mono=mono)
+            bb = draw.textbbox((0, 0), text, font=f)
+            if (bb[2] - bb[0]) <= max_w and (bb[3] - bb[1]) <= max_h:
+                return f, bb
+        f = _load_font(min_sz, bold=bold, mono=mono)
+        return f, draw.textbbox((0, 0), text, font=f)
+
+    def draw_centered(text: str, x1: int, y1: int, x2: int, y2: int, font: Any, bb: tuple[int, int, int, int]) -> None:
+        tw = bb[2] - bb[0]
+        th = bb[3] - bb[1]
+        tx = x1 + max(0, (x2 - x1 - tw) // 2) - bb[0]
+        ty = y1 + max(0, (y2 - y1 - th) // 2) - bb[1]
+        draw.text((tx, ty), text, font=font, fill=0)
+
+    # Outer industrial border
+    draw.rounded_rectangle([2, 2, w_dots - 3, h_dots - 3], radius=6, outline=0, width=2)
+
+    if h_dots > w_dots:
+        # Portrait layout (vd: 30x40mm = 240x320 dots hoac 40x60mm = 320x480 dots)
+        logo_sz = 36 if w_dots < 280 else 44
+        logo_img = render_monochrome_image(
+            resolved_logo,
+            width=logo_sz,
+            height=logo_sz,
+            threshold=172,
+            preserve_outline=True,
+        )
+        canvas.paste(logo_img, (8, 8))
+        hx = 8 + logo_sz + 8
+        f_co, bb_co = fit_font(company_name, w_dots - hx - 8, 18, 15 if w_dots >= 280 else 13, 10)
+        draw.text((hx, 8 - bb_co[1]), company_name, font=f_co, fill=0)
+        f_pr, bb_pr = fit_font(eff_product, w_dots - hx - 8, 15, 12 if w_dots >= 280 else 10, 9)
+        draw.text((hx, 26 - bb_pr[1]), eff_product, font=f_pr, fill=0)
+        f_dt, bb_dt = fit_font(f"NSX: {resolved_date}", w_dots - hx - 8, 14, 11 if w_dots >= 280 else 9, 8, mono=True)
+        draw.text((hx, 40 - bb_dt[1]), f"NSX: {resolved_date}", font=f_dt, fill=0)
+
+        div_y = max(8 + logo_sz + 4, 56)
+        draw.line([(6, div_y), (w_dots - 7, div_y)], fill=0, width=2)
+
+        # Device ID box
+        id_y1 = div_y + 5
+        id_h = 44 if h_dots < 380 else 58
+        id_y2 = id_y1 + id_h
+        draw.rounded_rectangle([8, id_y1, w_dots - 9, id_y2], radius=5, fill=1, outline=0, width=2)
+        draw.line([(8, id_y1 + 14), (w_dots - 9, id_y1 + 14)], fill=0, width=1)
+        f_lbl, bb_lbl = fit_font("MÃ THIẾT BỊ (DEVICE ID)", w_dots - 24, 12, 10, 8)
+        draw_centered("MÃ THIẾT BỊ (DEVICE ID)", 8, id_y1 + 1, w_dots - 9, id_y1 + 14, f_lbl, bb_lbl)
+        f_id, bb_id = fit_font(clean_id, w_dots - 24, id_h - 18, 26, 12, mono=True)
+        draw_centered(clean_id, 8, id_y1 + 15, w_dots - 9, id_y2, f_id, bb_id)
+
+        # BLE Key box
+        pin_y1 = id_y2 + 5
+        pin_h = 44 if h_dots < 380 else 58
+        pin_y2 = pin_y1 + pin_h
+        draw.rounded_rectangle([8, pin_y1, w_dots - 9, pin_y2], radius=5, fill=1, outline=0, width=2)
+        draw.line([(8, pin_y1 + 14), (w_dots - 9, pin_y1 + 14)], fill=0, width=1)
+        f_plbl, bb_plbl = fit_font("BLE KEY (PIN 6 SỐ)", w_dots - 24, 12, 10, 8)
+        draw_centered("BLE KEY (PIN 6 SỐ)", 8, pin_y1 + 1, w_dots - 9, pin_y1 + 14, f_plbl, bb_plbl)
+        f_pin, bb_pin = fit_font(pin_formatted, w_dots - 24, pin_h - 18, 28, 14, mono=True)
+        draw_centered(pin_formatted, 8, pin_y1 + 15, w_dots - 9, pin_y2, f_pin, bb_pin)
+
+        # Crisp QR in remaining vertical space
+        footer_h = 26
+        qr_top = pin_y2 + 6
+        qr_avail_h = (h_dots - footer_h - 14) - qr_top
+        qr_max = max(84, min(w_dots - 24, qr_avail_h))
+        qr_img = _build_crisp_integer_qr(qr_payload, qr_max)
+        qr_x = (w_dots - qr_img.width) // 2
+        qr_y = qr_top + max(0, (qr_avail_h - qr_img.height) // 2)
+        canvas.paste(qr_img, (qr_x, qr_y))
+
+        f_cap, bb_cap = fit_font("Quét App SECOHOME để cài Wi-Fi BLE", w_dots - 16, 12, 10, 8)
+        draw_centered(
+            "Quét App SECOHOME để cài Wi-Fi BLE",
+            6,
+            h_dots - footer_h - 13,
+            w_dots - 7,
+            h_dots - footer_h - 1,
+            f_cap,
+            bb_cap,
+        )
+        draw.line([(6, h_dots - footer_h), (w_dots - 7, h_dots - footer_h)], fill=0, width=1)
+        f_ft, bb_ft = fit_font("© 2026 iNut® JSC · QC PASS", w_dots - 16, 14, 10, 8)
+        draw_centered("© 2026 iNut® JSC · QC PASS", 6, h_dots - footer_h + 2, w_dots - 7, h_dots - 4, f_ft, bb_ft)
+        return canvas
+
+    # Landscape 40x30mm layout (mac dinh Clabel CT221B-X420: 320x240 dots)
+    # 1. Header band (y = 6..44)
+    logo_sz = 34
+    logo_img = render_monochrome_image(
+        resolved_logo,
+        width=logo_sz,
+        height=logo_sz,
+        threshold=172,
+        preserve_outline=True,
+    )
+    canvas.paste(logo_img, (8, 7))
+
+    hx = 48
+    date_box_x1 = w_dots - 94
+    hdr_max_w = date_box_x1 - hx - 4
+    f_co, bb_co = fit_font(company_name, hdr_max_w, 16, 13, 10)
+    draw.text((hx, 8 - bb_co[1]), company_name, font=f_co, fill=0)
+    f_pr, bb_pr = fit_font(eff_product, hdr_max_w, 14, 11, 9)
+    draw.text((hx, 26 - bb_pr[1]), eff_product, font=f_pr, fill=0)
+
+    # NSX date badge (goc phai tren)
+    draw.rounded_rectangle([date_box_x1, 7, w_dots - 8, 40], radius=4, fill=1, outline=0, width=1)
+    draw.line([(date_box_x1, 20), (w_dots - 8, 20)], fill=0, width=1)
+    f_nsx_lbl, bb_nsx_lbl = fit_font("NGÀY SX", (w_dots - 8) - date_box_x1 - 6, 11, 9, 8)
+    draw_centered("NGÀY SX", date_box_x1, 7, w_dots - 8, 20, f_nsx_lbl, bb_nsx_lbl)
+    f_nsx_val, bb_nsx_val = fit_font(resolved_date, (w_dots - 8) - date_box_x1 - 6, 16, 11, 9, mono=True)
+    draw_centered(resolved_date, date_box_x1, 21, w_dots - 8, 40, f_nsx_val, bb_nsx_val)
+
+    draw.line([(6, 44), (w_dots - 7, 44)], fill=0, width=2)
+
+    # 2. Body: Left column (x = 8..182) + Right QR column (x = 188..312)
+    left_x1, left_x2 = 8, 182
+    left_w = left_x2 - left_x1
+
+    # Card A: MA THIET BI (y = 49..110)
+    draw.rounded_rectangle([left_x1, 49, left_x2, 110], radius=5, fill=1, outline=0, width=2)
+    draw.line([(left_x1, 65), (left_x2, 65)], fill=0, width=1)
+    f_id_lbl, bb_id_lbl = fit_font("MÃ THIẾT BỊ (DEVICE ID)", left_w - 8, 12, 10, 8)
+    draw_centered("MÃ THIẾT BỊ (DEVICE ID)", left_x1, 50, left_x2, 65, f_id_lbl, bb_id_lbl)
+    f_id_val, bb_id_val = fit_font(clean_id, left_w - 10, 36, 22, 12, mono=True)
+    draw_centered(clean_id, left_x1, 66, left_x2, 110, f_id_val, bb_id_val)
+
+    # Card B: BLE KEY 6 SO (y = 115..176)
+    draw.rounded_rectangle([left_x1, 115, left_x2, 176], radius=5, fill=1, outline=0, width=2)
+    draw.line([(left_x1, 131), (left_x2, 131)], fill=0, width=1)
+    f_pin_lbl, bb_pin_lbl = fit_font("BLE KEY (PIN 6 SỐ)", left_w - 8, 12, 10, 8)
+    draw_centered("BLE KEY (PIN 6 SỐ)", left_x1, 116, left_x2, 131, f_pin_lbl, bb_pin_lbl)
+    f_pin_val, bb_pin_val = fit_font(pin_formatted, left_w - 10, 38, 25, 14, mono=True)
+    draw_centered(pin_formatted, left_x1, 132, left_x2, 176, f_pin_val, bb_pin_val)
+
+    # Card C: Huong dan quet App SecoHome (y = 181..211)
+    draw.rounded_rectangle([left_x1, 181, left_x2, 211], radius=4, fill=1, outline=0, width=1)
+    f_h1, bb_h1 = fit_font("App SECOHOME → Quét QR", left_w - 8, 13, 10, 8)
+    draw_centered("App SECOHOME → Quét QR", left_x1, 182, left_x2, 196, f_h1, bb_h1)
+    ble_caption = (ble_name.strip() if (ble_name and ble_name.strip()) else f"BLE: IoTPro_{clean_id}")
+    f_h2, bb_h2 = fit_font(ble_caption, left_w - 8, 12, 9, 7, bold=False, mono=True)
+    draw_centered(ble_caption, left_x1, 196, left_x2, 210, f_h2, bb_h2)
+
+    # Right column: Exact integer-scaled QR (max 124x124 dots)
+    qr_col_x1 = left_x2 + 6
+    qr_col_x2 = w_dots - 8
+    qr_col_w = qr_col_x2 - qr_col_x1
+    qr_img = _build_crisp_integer_qr(qr_payload, min(qr_col_w, 126))
+    qr_x = qr_col_x1 + max(0, (qr_col_w - qr_img.width) // 2)
+    qr_y = 49 + max(0, (126 - qr_img.height) // 2)
+    canvas.paste(qr_img, (qr_x, qr_y))
+
+    # Caption duoi ma QR (y = 178..211)
+    cap_top = max(qr_y + qr_img.height + 2, 178)
+    f_qc1, bb_qc1 = fit_font("QUÉT CÀI WI-FI", qr_col_w, 13, 10, 8)
+    draw_centered("QUÉT CÀI WI-FI", qr_col_x1, cap_top, qr_col_x2, cap_top + 14, f_qc1, bb_qc1)
+    f_qc2, bb_qc2 = fit_font("SECOHOME BLE", qr_col_w, 12, 9, 8, mono=True)
+    draw_centered("SECOHOME BLE", qr_col_x1, cap_top + 15, qr_col_x2, 211, f_qc2, bb_qc2)
+
+    # 3. Footer (y = 215..235)
+    draw.line([(6, 215), (w_dots - 7, 215)], fill=0, width=1)
+    f_ft, bb_ft = fit_font("© 2026 iNut® JSC · MST 4401053694 · inut.vn", w_dots - 84, 14, 10, 8)
+    draw.text((10, 220 - bb_ft[1] + 2), "© 2026 iNut® JSC · MST 4401053694", font=f_ft, fill=0)
+
+    qc_x1, qc_y1, qc_x2, qc_y2 = w_dots - 68, 218, w_dots - 8, 234
+    draw.rounded_rectangle([qc_x1, qc_y1, qc_x2, qc_y2], radius=3, fill=1, outline=0, width=1)
+    f_qc, bb_qc = fit_font("QC PASS", qc_x2 - qc_x1 - 6, 12, 9, 8, mono=True)
+    draw_centered("QC PASS", qc_x1, qc_y1, qc_x2, qc_y2, f_qc, bb_qc)
+
+    return canvas
+
+
+def print_m3_vnmap_label(
+    device_id: str,
+    ble_pin: str,
+    *,
+    node_type: str = "M3",
+    mfg_date: str | None = None,
+    company_name: str = "CTY CP INUT (iNut®)",
+    product_line: str | None = None,
+    ble_name: str | None = None,
+    qr_data: str | None = None,
+    logo_path: str | Path | None = None,
+    width: int = 400,
+    height: int = 300,
+    copies: int = 1,
+    density: int | None = None,
+    speed: int | None = None,
+    mac: str | None = None,
+    gateway_host: str | None = None,
+    print_remote: bool = True,
+    save_preview_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Render va in tem xuat xuong Gateway M3 VNMap / IoTPro BLE (40x30mm mac dinh) qua Clabel CT221B."""
+    resolved_date = (mfg_date or datetime.now().strftime("%d/%m/%Y")).strip()
+    clean_type = (node_type or "M3").strip().upper()
+    raw_id = (device_id or "").strip()
+    clean_id = raw_id[7:].strip() if raw_id.lower().startswith("iotpro_") else raw_id
+    clean_pin = (ble_pin or "").strip()
+    qr_uri = (
+        qr_data.strip()
+        if (qr_data and qr_data.strip())
+        else build_ble_wifi_qr_uri(clean_id, clean_pin, node_type=clean_type, ble_name=ble_name)
+    )
+    img = render_m3_vnmap_label(
+        device_id=clean_id,
+        ble_pin=clean_pin,
+        node_type=clean_type,
+        mfg_date=resolved_date,
+        company_name=company_name,
+        product_line=product_line,
+        ble_name=ble_name,
+        qr_data=qr_uri,
+        logo_path=logo_path,
+        width=width,
+        height=height,
+    )
+    if save_preview_path:
+        img.save(save_preview_path)
+
+    tspl_bytes = build_label_tspl(
+        img,
+        width=width,
+        height=height,
+        copies=copies,
+        density=density,
+        speed=speed,
+    )
+
+    png_buf = io.BytesIO()
+    img.save(png_buf, format="PNG")
+    preview_b64 = base64.b64encode(png_buf.getvalue()).decode("ascii")
+
+    w_mm, h_mm, w_dots, h_dots = normalize_paper_size(width, height)
+    result: dict[str, Any] = {
+        "template": "m3_vnmap",
+        "device_id": clean_id,
+        "node_type": clean_type,
+        "ble_name": (ble_name.strip() if (ble_name and ble_name.strip()) else f"IoTPro_{clean_id}"),
+        "ble_pin": clean_pin,
+        "qr_data": qr_uri,
+        "mfg_date": resolved_date,
+        "company_name": company_name,
+        "width_mm": w_mm,
+        "height_mm": h_mm,
+        "width_dots": w_dots,
+        "height_dots": h_dots,
+        "tspl_bytes_len": len(tspl_bytes),
+        "preview_png_base64": preview_b64,
+        "is_printed": False,
+    }
+
+    if print_remote:
+        gw = ClabelBLEGateway(host=gateway_host or get_settings().ble_gateway_host)
+        send_res = gw.send_tspl(tspl_bytes, mac=mac)
+        result.update(send_res)
+        result["is_printed"] = True
+        try:
+            from contextlib import closing
+            from .db import get_session, init_db
+
+            init_db()
+            with closing(next(get_session())) as db:
+                record_clabel_device_print(
+                    db,
+                    clean_id,
+                    mfg_date=resolved_date,
+                    model_name=product_line or f"VNMAP GATEWAY · {clean_type}",
+                    wifi_pass="",
+                )
+        except Exception:
+            pass
+
+    return result
 
 
 def build_label_tspl(

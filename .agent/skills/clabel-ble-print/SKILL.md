@@ -116,6 +116,19 @@ printf 'header = "Authorization: Bearer %s"\n' "$(<~/.config/inut-crm/inut-crm.t
     -d '{"device_id": "inut_207_153"}'
 ```
 
+### 3.1c. In Tem Xuất Xưởng Gateway M3 VNMap / IoTPro BLE (`--m3-vnmap` — 40x30mm)
+Mẫu tem xuất xưởng chuẩn cho **Gateway M3 VNMap** (và các bo IoTPro BLE khác như K5) gồm: Logo + `CTY CP INUT (iNut®)`, ngày xuất xưởng (`NSX`), Mã thiết bị, 6 số **BLE Key**, và mã **QR chuẩn thống nhất** `secohome://ble-wifi?t=<TYPE>&id=<ID>&pin=<6DIGITS>` (tỷ lệ nguyên 3×3 dots/module siêu nét):
+```bash
+./scripts/print_clabel.py --m3-vnmap --device-id M3_122026_002 --ble-pin 482910 --node-type M3
+# Xem trước ảnh PNG không gửi lệnh in:
+./scripts/print_clabel.py --m3-vnmap --device-id M3_122026_002 --ble-pin 482910 --dry-run --preview-out /tmp/preview_m3.png
+# Hoặc qua API (POST /api/clabel/print-m3-vnmap / GET /api/clabel/preview-m3-vnmap):
+printf 'header = "Authorization: Bearer %s"\n' "$(<~/.config/inut-crm/inut-crm.token)" | \
+  curl -sS --config - -X POST "http://127.0.0.1:2032/api/clabel/print-m3-vnmap" \
+    -H "Content-Type: application/json" \
+    -d '{"device_id": "M3_122026_002", "ble_pin": "482910", "node_type": "M3"}'
+```
+
 ### 3.2. In tem co Ma vach 1D (Code128) hoac tat Logo/QR
 ```bash
 ./scripts/print_clabel.py \

@@ -234,3 +234,23 @@ test('scanner MCP routes status, job polling, scan, save, and cancel safely', as
 
   await assert.rejects(() => client.dispatch('scanner', { operation: 'save', payload: { id: '../escape' } }), /invalid path identifier/)
 })
+
+test('clabel_ble_print MCP routes M3 VNMap factory label print_m3_vnmap safely', async () => {
+  const calls = []
+  const client = new BackendClient({
+    username: 'admin',
+    password: 'fixture',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options })
+      if (String(url).endsWith('/api/login')) return response(200, {}, { 'set-cookie': 'ksp_session=fixture' })
+      return response(200, { ok: true })
+    },
+  })
+
+  await client.dispatch('clabel_ble_print', {
+    operation: 'print_m3_vnmap',
+    payload: { device_id: 'M3_122026_002', ble_pin: '482910', node_type: 'M3', print_remote: false },
+  })
+  assert.equal(calls.at(-1).options.method, 'POST')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/clabel/print-m3-vnmap')
+})

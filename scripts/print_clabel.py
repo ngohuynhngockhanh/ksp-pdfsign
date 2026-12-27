@@ -56,6 +56,33 @@ def main() -> int:
         help="In Mau Xuat Xuong v1.1 Rockchip (400x300) theo ma thiet bi (vd: inut_207_153)",
     )
     parser.add_argument(
+        "--m3-vnmap",
+        "--ble-wifi",
+        dest="m3_vnmap",
+        action="store_true",
+        help="In tem xuat xuong Gateway M3 VNMap / IoTPro BLE (40x30mm) voi QR chuan secohome://ble-wifi",
+    )
+    parser.add_argument(
+        "--ble-pin",
+        default=None,
+        help="Ma 6 so BLE Key (bat buoc voi --m3-vnmap)",
+    )
+    parser.add_argument(
+        "--node-type",
+        default="M3",
+        help="Loai thiet bi IoTPro tren tem --m3-vnmap (mac dinh: M3)",
+    )
+    parser.add_argument(
+        "--ble-name",
+        default=None,
+        help="Ten BLE tuy chinh (mac dinh: IoTPro_<device_id>)",
+    )
+    parser.add_argument(
+        "--company-name",
+        default="CTY CP INUT (iNut®)",
+        help="Ten cong ty in tren tem --m3-vnmap",
+    )
+    parser.add_argument(
         "--usb-hub",
         action="store_true",
         help="In tem 2 dong USB HUB (400x300): USB HUB 0 => va USB HUB 1 =>",
@@ -187,6 +214,37 @@ def main() -> int:
             height=args.height,
             border=not args.no_border,
         )
+    elif args.m3_vnmap:
+        if not args.device_id:
+            parser.error("--m3-vnmap yeu cau --device-id (vd: M3_122026_002)")
+        if not args.ble_pin:
+            parser.error("--m3-vnmap yeu cau --ble-pin <6 chu so>")
+        qr_override = args.qr if (args.qr and args.qr != "https://inut.vn") else None
+        prod_override = (
+            args.product_line
+            if args.product_line != "Rockchip · Xuất xưởng v1.1 ©"
+            else None
+        )
+        qr_uri = qr_override or clabel.build_ble_wifi_qr_uri(
+            args.device_id,
+            args.ble_pin,
+            node_type=args.node_type,
+            ble_name=args.ble_name,
+        )
+        img = clabel.render_m3_vnmap_label(
+            device_id=args.device_id,
+            ble_pin=args.ble_pin,
+            node_type=args.node_type,
+            mfg_date=args.mfg_date,
+            company_name=args.company_name,
+            product_line=prod_override,
+            ble_name=args.ble_name,
+            qr_data=qr_uri,
+            logo_path=args.logo,
+            width=args.width,
+            height=args.height,
+        )
+        print(f"[M3-VNMAP] Device={args.device_id} | Type={args.node_type} | PIN={args.ble_pin} | QR={qr_uri}")
     elif args.usb_hub:
         img = clabel.render_usb_hub_label(
             line1=args.line1,

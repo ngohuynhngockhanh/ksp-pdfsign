@@ -225,7 +225,7 @@ const MUTATION_ROUTES = {
   nas: { test: ['POST', '/api/nas/test'], sync_all: ['POST', '/api/nas/sync-all'] },
   spx: { settings: ['POST', '/api/spx/settings'], test: ['POST', '/api/spx/test-connection'], sync: ['POST', '/api/spx/sync-orders'], quick_print: ['POST', '/api/spx/quick-print'], print_by_label: ['POST', '/api/spx/quick-print'], print: ['POST', '/api/spx/orders/{id}/print-remote'], cancel: ['POST', '/api/spx/orders/{id}/cancel'] },
   spx_print_by_label: { print: ['POST', '/api/spx/quick-print'], quick_print: ['POST', '/api/spx/quick-print'], print_by_label: ['POST', '/api/spx/quick-print'], execute: ['POST', '/api/spx/quick-print'] },
-  clabel_ble_print: { print: ['POST', '/api/clabel/print'], execute: ['POST', '/api/clabel/print'], scan: ['POST', '/api/clabel/scan'], print_tspl: ['POST', '/api/clabel/print-tspl'] },
+  clabel_ble_print: { print: ['POST', '/api/clabel/print'], execute: ['POST', '/api/clabel/print'], print_m3_vnmap: ['POST', '/api/clabel/print-m3-vnmap'], scan: ['POST', '/api/clabel/scan'], print_tspl: ['POST', '/api/clabel/print-tspl'] },
   scanner: {
     status: ['GET', '/api/scanner/status'],
     job_status: ['GET', '/api/scanner/jobs/{id}'],
