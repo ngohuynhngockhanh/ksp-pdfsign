@@ -254,3 +254,31 @@ test('clabel_ble_print MCP routes M3 VNMap factory label print_m3_vnmap safely',
   assert.equal(calls.at(-1).options.method, 'POST')
   assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/clabel/print-m3-vnmap')
 })
+
+test('clabel_ble_print MCP routes post-production suite labels safely', async () => {
+  const calls = []
+  const client = new BackendClient({
+    username: 'admin',
+    password: 'fixture',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options })
+      if (String(url).endsWith('/api/login')) return response(200, {}, { 'set-cookie': 'ksp_session=fixture' })
+      return response(200, { ok: true })
+    },
+  })
+
+  for (const [op, path] of [
+    ['print_usb_hub', '/api/clabel/print-usb-hub'],
+    ['print_hub7', '/api/clabel/print-hub7'],
+    ['print_relay4ch', '/api/clabel/print-relay4ch'],
+    ['print_router_wifi', '/api/clabel/print-router-wifi'],
+    ['print_rs485_stick', '/api/clabel/print-rs485-stick'],
+  ]) {
+    await client.dispatch('clabel_ble_print', {
+      operation: op,
+      payload: { device_id: 'inut_206_44', print_remote: false },
+    })
+    assert.equal(calls.at(-1).options.method, 'POST')
+    assert.equal(calls.at(-1).url, `http://127.0.0.1:2032${path}`)
+  }
+})

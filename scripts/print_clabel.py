@@ -102,6 +102,65 @@ def main() -> int:
     parser.add_argument("--hub-header", default=None, help="Tieu de tren cung tem USB HUB")
     parser.add_argument("--align", choices=["center", "left"], default="center", help="Can le chu tem USB HUB")
     parser.add_argument(
+        "--safe-height-mm",
+        type=float,
+        default=None,
+        help="Chieu cao vung an toan (mm) cho tem --usb-hub (vd: 24 cho canh hop nhom RK3528 cao 28mm)",
+    )
+    parser.add_argument(
+        "--hub7",
+        default=None,
+        help="In tem so do mat bac USB Hub 7 cong 5+2 (truyen so Hub: 0 hoac 1; mac dinh Portrait 30x40mm)",
+    )
+    parser.add_argument("--site-label", default="", help="Ten tram / khach hang ngan (vd: '6.44 Chú Lý Phạm')")
+    parser.add_argument("--baud", default="9600 8N1", help="Toc do RS485 in tren tem Hub/Relay/RS485")
+    parser.add_argument(
+        "--port",
+        action="append",
+        dest="hub_ports",
+        help="Gan nhan cho cong Hub 7 cong dang KEY=VAL (lap nhieu lan, vd: --port .1='CB T1.1' --port .4.3='CB T3.2')",
+    )
+    parser.add_argument("--ports-json", default=None, help="JSON map cong cho --hub7 (vd: '{\".1\":\"CB T1.1\"}')")
+    parser.add_argument("--usb-bus-hint", default=None, help="Chu thich bus USB tren tem --hub7 (vd: 'USB 3.0 (Xanh)')")
+    parser.add_argument(
+        "--orientation",
+        choices=["portrait", "landscape"],
+        default="portrait",
+        help="Huong tem cho --hub7 / --relay4ch (mac dinh: portrait 30x40mm, tu xoay 90 do khi in)",
+    )
+    parser.add_argument("--relay4ch", action="store_true", help="In tem hop Relay 4 kenh RS485 (Portrait 30x40mm)")
+    parser.add_argument("--hub-port", default="HUB 0.3", help="Cong Hub cam Relay (vd: 'HUB 0.3')")
+    parser.add_argument("--slave-id", default="1", help="Modbus Slave ID cua bo Relay (mac dinh: 1)")
+    parser.add_argument("--voltage", default="12V", help="Nguon cap bo Relay (mac dinh: 12V)")
+    parser.add_argument(
+        "--channel",
+        action="append",
+        dest="relay_channels",
+        help="Ten kenh Relay K1..K4 (lap toi da 4 lan, vd: --channel 'P.Sương Tầng 1')",
+    )
+    parser.add_argument(
+        "--no-button-locked",
+        action="store_true",
+        help="Tat canh bao 'DA KHOA NUT NHAN TAI CHO' tren tem --relay4ch",
+    )
+    parser.add_argument("--lock-note", default="Điều khiển qua App / Web", help="Dong ghi chu trong hop khoa nut --relay4ch")
+    parser.add_argument("--router", action="store_true", help="In tem Router Wi-Fi (40x30mm ngang)")
+    parser.add_argument("--router-model", default="Kasda KW5515", help="Model Router Wi-Fi")
+    parser.add_argument("--ssid", default="iNut-WiFi", help="Ten mang Wi-Fi SSID tren tem --router")
+    parser.add_argument("--router-ip", default="192.168.30.1", help="Dia chi IP Gateway Router")
+    parser.add_argument("--wan-note", default="Mạng nhà (Internet)", help="Chu thich cong WAN Router")
+    parser.add_argument("--lan-target", default="HUB 0.4.2 (LAN0)", help="Cong dich cam day LAN Router")
+    parser.add_argument(
+        "--rs485-stick",
+        action="store_true",
+        help="In tem Wrap-L (12mm canh hong + 18mm om than, khong cat keo) cho cuc USB-RS485 CH340",
+    )
+    parser.add_argument("--port-code", default="H1.1", help="Ma cong lon tren canh hong --rs485-stick (vd: H1.1, H0.3)")
+    parser.add_argument("--short-name", default="CB T1.1", help="Ten thiet bi ngan tren canh hong --rs485-stick (vd: CB T1.1)")
+    parser.add_argument("--hub-port-full", default=None, help="Chuoi day du vi tri cam (vd: 'HUB 1 · Cổng .1')")
+    parser.add_argument("--detail-line", default=None, help="Dong chi tiet mat hong rong --rs485-stick")
+    parser.add_argument("--spine-mm", type=float, default=12.0, help="Chieu cao dai canh hong (mm) cua tem Wrap-L (mac dinh 12)")
+    parser.add_argument(
         "--mfg-date",
         default=None,
         help="Ngay san xuat DD/MM/YYYY tren tem xuat xuong (mac dinh: ngay goi lenh in)",
@@ -194,6 +253,7 @@ def main() -> int:
 
     w_mm, h_mm, w_dots, h_dots = clabel.normalize_paper_size(args.width, args.height)
 
+    is_sanxuat_factory = False
     if args.image:
         img = clabel.render_monochrome_image(
             args.image,
@@ -245,6 +305,78 @@ def main() -> int:
             height=args.height,
         )
         print(f"[M3-VNMAP] Device={args.device_id} | Type={args.node_type} | PIN={args.ble_pin} | QR={qr_uri}")
+    elif args.hub7 is not None:
+        port_map: dict[str, str] = {}
+        if args.ports_json:
+            raw_p = args.ports_json
+            if os.path.exists(raw_p):
+                raw_p = Path(raw_p).read_text(encoding="utf-8")
+            port_map.update(json.loads(raw_p))
+        for item in args.hub_ports or []:
+            if "=" not in item:
+                parser.error(f"--port phai co dang KEY=VALUE, nhan duoc: {item!r}")
+            k, v = item.split("=", 1)
+            port_map[k.strip()] = v.strip()
+        img = clabel.render_hub7_map_label(
+            hub_index=args.hub7,
+            device_id=args.device_id or "",
+            site_label=args.site_label,
+            baud_label=args.baud,
+            ports=port_map,
+            usb_bus_hint=args.usb_bus_hint,
+            orientation=args.orientation,
+            width=args.width,
+            height=args.height,
+        )
+    elif args.relay4ch:
+        img = clabel.render_relay4ch_label(
+            device_id=args.device_id or "",
+            site_label=args.site_label,
+            hub_port=args.hub_port,
+            slave_id=args.slave_id,
+            baud_label=args.baud,
+            voltage=args.voltage,
+            channels=args.relay_channels,
+            button_locked=not args.no_button_locked,
+            lock_note=args.lock_note,
+            orientation=args.orientation,
+            width=args.width,
+            height=args.height,
+        )
+    elif args.router:
+        img = clabel.render_router_wifi_label(
+            device_id=args.device_id or "",
+            site_label=args.site_label,
+            router_model=args.router_model,
+            ssid=args.ssid,
+            wifi_pass=args.wifi_pass or "inut12345",
+            router_ip=args.router_ip,
+            wan_note=args.wan_note,
+            lan_target=args.lan_target,
+            width=args.width,
+            height=args.height,
+        )
+    elif args.rs485_stick:
+        hub_full = args.hub_port_full
+        if not hub_full:
+            pc = args.port_code.strip().upper()
+            if pc.startswith("H") and "." in pc:
+                hub_n, rest = pc[1:].split(".", 1)
+                hub_full = f"HUB {hub_n} · Cổng .{rest}"
+            else:
+                hub_full = args.port_code
+        det = args.detail_line or f"{args.short_name} · {args.baud}"
+        img = clabel.render_rs485_stick_label(
+            port_code=args.port_code,
+            short_name=args.short_name,
+            hub_port_full=hub_full,
+            detail_line=det,
+            device_id=args.device_id or "",
+            site_label=args.site_label,
+            spine_mm=args.spine_mm,
+            width=args.width,
+            height=args.height,
+        )
     elif args.usb_hub:
         img = clabel.render_usb_hub_label(
             line1=args.line1,
@@ -254,10 +386,12 @@ def main() -> int:
             header=args.hub_header,
             align=args.align,
             border=not args.no_border,
+            safe_height_mm=args.safe_height_mm,
             width=args.width,
             height=args.height,
         )
     elif args.device_id:
+        is_sanxuat_factory = True
         dev_ids = [d.strip() for d in args.device_id.split(",") if d.strip()]
         if len(dev_ids) > 1:
             payloads: list[bytes] = []
@@ -349,7 +483,7 @@ def main() -> int:
         )
     if args.preview_out:
         img.save(args.preview_out)
-        print(f"[PREVIEW] Da luu anh xem truoc ({w_dots}x{h_dots}px): {args.preview_out}")
+        print(f"[PREVIEW] Da luu anh xem truoc ({img.width}x{img.height}px): {args.preview_out}")
 
     tspl_bytes = clabel.build_label_tspl(
         img,
@@ -377,7 +511,7 @@ def main() -> int:
     print(f"  - Kho giay: {w_mm}x{h_mm}mm ({w_dots}x{h_dots} dots)")
     print(f"  - Dung luong TSPL: {res['bytes_sent']} bytes ({res['chunks_sent']} BLE GATT chunks)")
     print(f"  - Negotiated MTU: {res['negotiated_mtu']} | Thoi gian truyen: {res['elapsed_sec']}s")
-    if args.device_id:
+    if is_sanxuat_factory and args.device_id:
         try:
             from contextlib import closing
             from app.db import get_session, init_db

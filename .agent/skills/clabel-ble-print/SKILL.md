@@ -251,4 +251,39 @@ printf 'header = "Authorization: Bearer %s"\n' "$(<~/.config/inut-crm/inut-crm.t
 - `POST http://127.0.0.1:2032/api/clabel/scan` (kem `Authorization: Bearer <token>`): Quet danh sach thiet bi BLE xung quanh gateway.
 - `GET/POST http://127.0.0.1:2032/api/clabel/preview` (kem `Authorization: Bearer <token>`): Render va tra ve file anh `image/png` 1-bit (`320x240`).
 - `POST http://127.0.0.1:2032/api/clabel/print-tspl` (kem `Authorization: Bearer <token>`): Gui truc tiep chuoi lenh TSPL (`tspl` hoac `tspl_base64`) sang may in.
-- **MCP Tool (`inut-crm-mcp`)**: `clabel_ble_print` (`operation: "print" | "scan" | "print_tspl"`).
+- **Bo tem sau san xuat nguyen to `40x30mm` (boc dan thang, KHONG cat keo):**
+  - `GET /api/clabel/preview-usb-hub?safe_height_mm=24` & `POST /api/clabel/print-usb-hub`: Tem canh USB Box RK3528 (`84x83x28mm`, vung an toan `<=24mm` tranh lem canh).
+  - `GET /api/clabel/preview-hub7` & `POST /api/clabel/print-hub7`: Tem mat bac USB Hub 7 cong 5+2 (Portrait `30x40mm`, tu xoay 90 do khi in, dung hang `.4.2 <-> .4.3`, `.4.4` di xuong, mui ten `DAY HOST`).
+  - `GET /api/clabel/preview-relay4ch` & `POST /api/clabel/print-relay4ch`: Tem Hop Relay 4 kenh RS485 (Portrait `30x40mm`, khe giua domino xanh & LED, canh bao `DA KHOA NUT NHAN TAI CHO (TANG DO BEN)`).
+  - `GET /api/clabel/preview-router-wifi` & `POST /api/clabel/print-router-wifi`: Tem Router Wi-Fi (Landscape `40x30mm`: SSID, Pass, IP Web, WAN/LAN).
+  - `GET /api/clabel/preview-rs485-stick` & `POST /api/clabel/print-rs485-stick`: Tem Wrap-L (`12mm` canh hong chu lon + duong gap 90 do + `18mm` om mat hong) cho cuc USB-RS485 CH340.
+- **MCP Tool (`inut-crm-mcp`)**: `clabel_ble_print` (`operation: "print" | "print_m3_vnmap" | "print_usb_hub" | "print_hub7" | "print_relay4ch" | "print_router_wifi" | "print_rs485_stick" | "scan" | "print_tspl"`).
+
+### 3.6. Bo Tem Sau San Xuat nguyen to `40x30mm` (CLI `scripts/print_clabel.py`)
+```bash
+# 1. Tem canh USB Box RK3528 (canh cao 28mm -> vung an toan 24mm):
+./scripts/print_clabel.py --usb-hub --safe-height-mm 24 \
+  --hub-header "inut_206_44 · CỔNG USB BOX" \
+  --line1 "USB HUB 0 ▶" --sub1 "USB 2.0 (Đen) · Relay + T4 + LAN" \
+  --line2 "USB HUB 1 ▶" --sub2 "USB 3.0 (Xanh) · CB T1–T3"
+
+# 2. Tem mat bac USB Hub 7 cong (Portrait 30x40mm, tu xoay 90 do khi in):
+./scripts/print_clabel.py --hub7 1 --device-id inut_206_44 --site-label "6.44 Chú Lý Phạm" \
+  --port ".1=CB T1.1" --port ".2=CB T1.2" --port ".3=CB T2.1" \
+  --port ".4.1=CB T2.2" --port ".4.2=CB T3.1" --port ".4.3=CB T3.2"
+
+# 3. Tem Hop Relay 4CH RS485 (Portrait 30x40mm, mac dinh canh bao khoa nut tai cho):
+./scripts/print_clabel.py --relay4ch --device-id inut_206_44 --site-label "6.44 Lý Phạm" \
+  --hub-port "HUB 0.3" --slave-id 1 --baud "9600 8N1" --voltage "12V" \
+  --channel "P.Sương Tầng 1" --channel "P.Sương Tầng 2" --channel "P.Sương Tầng 3" --channel "P.Sương Tầng 4"
+
+# 4. Tem Router Wi-Fi (Landscape 40x30mm):
+./scripts/print_clabel.py --router --device-id inut_206_44 --site-label "6.44 Chú Lý Phạm" \
+  --router-model "Kasda KW5515" --ssid "<SSID>" --wifi-pass "<WIFI_PASS>" \
+  --router-ip "192.168.30.1" --wan-note "Mạng nhà (Internet)" --lan-target "HUB 0.4.2 (LAN0)"
+
+# 5. Tem Wrap-L cuc USB-RS485 CH340 (12mm canh hong + gap 90 do 18mm om than, khong cat keo):
+./scripts/print_clabel.py --rs485-stick --device-id inut_206_44 --site-label "6.44 Chú Lý Phạm" \
+  --port-code "H1.1" --short-name "CB T1.1" --hub-port-full "HUB 1 · Cổng .1" \
+  --detail-line "CB Nhiệt Ẩm T1.1 · 9600 8N1"
+```

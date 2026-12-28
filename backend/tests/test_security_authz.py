@@ -360,6 +360,10 @@ def test_tc_sec_09_loopback_unauth_bypass_blocked_and_clabel_post_only(client, t
         "/api/clabel/print?text=x",
         "/api/clabel/print-sanxuat?device_id=inut_1",
         "/api/clabel/print-usb-hub",
+        "/api/clabel/print-hub7",
+        "/api/clabel/print-relay4ch",
+        "/api/clabel/print-router-wifi",
+        "/api/clabel/print-rs485-stick",
         "/api/clabel/sanxuat-batch?device_ids=inut_1",
     ):
         r = anon.get(get_route)

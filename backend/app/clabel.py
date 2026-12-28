@@ -1052,33 +1052,50 @@ def render_usb_hub_label(
     header: str | None = None,
     align: Literal["center", "left"] = "center",
     border: bool = True,
+    safe_height_mm: float | None = None,
     width: int = 400,
     height: int = 300,
 ) -> Image.Image:
     """Render tem nhan 'USB HUB 0 => / USB HUB 1 =>' (400x300 / 40x30mm = 320x240 dots):
-    - 2 o hop vien cong nghiep (rounded rectangle 2px) to ro, tu dong co dan co chu tu 34pt xuong 14pt
+    - 2 o hop vien cong nghiep (rounded rectangle 2px) to ro, tu dong co dan co chu tu 34pt xuong 12pt
     - 100% nen trang vien den va chu den dam sac net, khong dung nen den de tranh nhoe nhiet
-    - Ho tro tuy chinh dong 1 va dong 2, can giua hoac can trai, phu hop dan danh dau cong USB HUB
+    - Ho tro `safe_height_mm` (vd: 24mm cho canh hong box RK3528 cao 28mm) de can le gon giua to 40x30mm,
+      boc dan thang khong can cat keo va khong tran mep canh hop.
     """
     _, _, w_dots, h_dots = normalize_paper_size(width, height)
     im = Image.new("1", (w_dots, h_dots), 1)
     draw = ImageDraw.Draw(im)
 
+    if safe_height_mm is not None:
+        safe_h = max(96, min(h_dots, int(round(float(safe_height_mm) * DOTS_PER_MM))))
+        y_top = (h_dots - safe_h) // 2
+        y_bot = y_top + safe_h - 1
+    else:
+        y_top = 2
+        y_bot = h_dots - 3
+
     if border:
-        draw.rounded_rectangle([2, 2, w_dots - 3, h_dots - 3], radius=8, outline=0, width=2)
+        draw.rounded_rectangle([2, y_top, w_dots - 3, y_bot], radius=7, outline=0, width=2)
 
-    y_start = 8
+    y_start = y_top + 6
     if header:
-        f_hdr = _load_font(11, bold=True)
-        draw.text((12, 7), header, font=f_hdr, fill=0)
-        draw.line([(6, 22), (w_dots - 7, 22)], fill=0, width=1)
-        y_start = 26
+        hdr_h = 20 if safe_height_mm is not None else 18
+        draw.rounded_rectangle([5, y_top + 3, w_dots - 6, y_top + 3 + hdr_h], radius=4, fill=0)
+        f_hdr, bb_h = _fit_font(draw, header, w_dots - 22, hdr_h - 4, max_size=12, min_size=9, bold=True)
+        tw_h, th_h = bb_h[2] - bb_h[0], bb_h[3] - bb_h[1]
+        draw.text(
+            ((w_dots - tw_h) // 2 - bb_h[0], y_top + 3 + (hdr_h - th_h) // 2 - bb_h[1]),
+            header,
+            font=f_hdr,
+            fill=1,
+        )
+        y_start = y_top + 3 + hdr_h + 4
 
-    available_h = (h_dots - 6) - y_start
-    card_gap = 10
+    available_h = (y_bot - 5) - y_start
+    card_gap = 6 if safe_height_mm is not None else 10
     card_h = (available_h - card_gap) // 2
 
-    c1_y1 = y_start + 2
+    c1_y1 = y_start + 1
     c1_y2 = c1_y1 + card_h
     c2_y1 = c1_y2 + card_gap
     c2_y2 = c2_y1 + card_h
@@ -1091,48 +1108,543 @@ def render_usb_hub_label(
     draw.rounded_rectangle([card_x1, c2_y1, card_x2, c2_y2], radius=6, fill=1, outline=0, width=2)
 
     def draw_slot(line_text: str, sub_text: str | None, cy1: int, cy2: int) -> None:
-        inner_w = card_w - 24
-        inner_h = card_h - 16
-        sz = 34 if not sub_text else 26
-        f_main = None
-        bb_main = None
-        while sz >= 14:
-            f = _load_font(sz, bold=True)
-            bb = draw.textbbox((0, 0), line_text, font=f)
-            if (bb[2] - bb[0]) <= inner_w and (bb[3] - bb[1]) <= inner_h:
-                f_main = f
-                bb_main = bb
-                break
-            sz -= 1
-        if not f_main:
-            f_main = _load_font(14, bold=True)
-            bb_main = draw.textbbox((0, 0), line_text, font=f_main)
-
+        inner_w = card_w - 20
+        slot_h = cy2 - cy1
+        inner_h = max(16, slot_h - (28 if sub_text else 14))
+        max_sz = 34 if not sub_text else (24 if slot_h < 78 else 26)
+        f_main, bb_main = _fit_font(draw, line_text, inner_w, inner_h, max_size=max_sz, min_size=12, bold=True)
         tw = bb_main[2] - bb_main[0]
         th = bb_main[3] - bb_main[1]
 
         if not sub_text:
-            tx = card_x1 + (card_w - tw) // 2 if align == "center" else card_x1 + 16
-            ty = cy1 + (card_h - th) // 2 - bb_main[1]
+            tx = card_x1 + (card_w - tw) // 2 - bb_main[0] if align == "center" else card_x1 + 14 - bb_main[0]
+            ty = cy1 + (slot_h - th) // 2 - bb_main[1]
             draw.text((tx, ty), line_text, font=f_main, fill=0)
         else:
-            f_sub = _load_font(12, bold=False)
-            bb_sub = draw.textbbox((0, 0), sub_text, font=f_sub)
+            f_sub, bb_sub = _fit_font(draw, sub_text, inner_w, max(12, slot_h - th - 12), max_size=12, min_size=9, bold=True)
             tw_s, th_s = bb_sub[2] - bb_sub[0], bb_sub[3] - bb_sub[1]
 
-            total_h = th + th_s + 6
-            start_y = cy1 + (card_h - total_h) // 2
-            tx1 = card_x1 + (card_w - tw) // 2 if align == "center" else card_x1 + 16
+            gap_line = 4 if slot_h < 78 else 6
+            total_h = th + th_s + gap_line
+            start_y = cy1 + (slot_h - total_h) // 2
+            tx1 = card_x1 + (card_w - tw) // 2 - bb_main[0] if align == "center" else card_x1 + 14 - bb_main[0]
             ty1 = start_y - bb_main[1]
             draw.text((tx1, ty1), line_text, font=f_main, fill=0)
 
-            tx2 = card_x1 + (card_w - tw_s) // 2 if align == "center" else card_x1 + 16
-            ty2 = start_y + th + 6 - bb_sub[1]
+            tx2 = card_x1 + (card_w - tw_s) // 2 - bb_sub[0] if align == "center" else card_x1 + 14 - bb_sub[0]
+            ty2 = start_y + th + gap_line - bb_sub[1]
             draw.text((tx2, ty2), sub_text, font=f_sub, fill=0)
 
     draw_slot(line1, sub1, c1_y1, c1_y2)
     draw_slot(line2, sub2, c2_y1, c2_y2)
 
+    return im
+
+
+def _fit_font(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    max_w: int,
+    max_h: int,
+    *,
+    max_size: int = 20,
+    min_size: int = 8,
+    bold: bool = True,
+    mono: bool = False,
+) -> tuple[ImageFont.FreeTypeFont | ImageFont.ImageFont, tuple[int, int, int, int]]:
+    """Tim co chu lon nhat khop hoan toan trong khung (max_w x max_h) ma khong tran le."""
+    for sz in range(max_size, min_size - 1, -1):
+        f = _load_font(sz, bold=bold, mono=mono)
+        bb = draw.textbbox((0, 0), text, font=f)
+        if (bb[2] - bb[0]) <= max_w and (bb[3] - bb[1]) <= max_h:
+            return f, bb
+    f = _load_font(min_size, bold=bold, mono=mono)
+    return f, draw.textbbox((0, 0), text, font=f)
+
+
+def _draw_centered_box_text(
+    draw: ImageDraw.ImageDraw,
+    box: tuple[int, int, int, int],
+    text: str,
+    *,
+    max_size: int = 16,
+    min_size: int = 8,
+    bold: bool = True,
+    mono: bool = False,
+    fill: int = 0,
+    pad_x: int = 4,
+    pad_y: int = 2,
+    align: Literal["center", "left", "right"] = "center",
+) -> None:
+    x1, y1, x2, y2 = box
+    bw = max(8, (x2 - x1) - pad_x * 2)
+    bh = max(8, (y2 - y1) - pad_y * 2)
+    f, bb = _fit_font(draw, text, bw, bh, max_size=max_size, min_size=min_size, bold=bold, mono=mono)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    if align == "left":
+        tx = x1 + pad_x - bb[0]
+    elif align == "right":
+        tx = x2 - pad_x - tw - bb[0]
+    else:
+        tx = x1 + (x2 - x1 - tw) // 2 - bb[0]
+    ty = y1 + (y2 - y1 - th) // 2 - bb[1]
+    draw.text((tx, ty), text, font=f, fill=fill)
+
+
+def _normalize_hub7_ports(ports: dict[str, str] | None) -> dict[str, str]:
+    """Chuan hoa map 7 cong USB Hub 5+2 (.1, .2, .3, .4.1, .4.2, .4.3, .4.4)."""
+    canonical = [".1", ".2", ".3", ".4.1", ".4.2", ".4.3", ".4.4"]
+    out = {k: "Trống" for k in canonical}
+    if not ports:
+        return out
+    for raw_k, raw_v in ports.items():
+        k = str(raw_k).strip().replace("_", ".")
+        if k.lower().startswith("hub"):
+            k = re.sub(r"^hub\s*\d+\s*", "", k, flags=re.IGNORECASE).strip()
+        if re.match(r"^[01]\.(1|2|3|4\.[1-4])$", k):
+            k = k[1:]
+        if not k.startswith("."):
+            k = "." + k
+        if k in out:
+            val = str(raw_v or "").strip()
+            out[k] = val if val else "Trống"
+    return out
+
+
+def _is_empty_port_label(val: str) -> bool:
+    low = (val or "").strip().lower()
+    return low in {"", "-", "--", "trong", "trống", "(trống)", "empty", "none", "free"}
+
+
+def render_hub7_map_label(
+    hub_index: int | str = 1,
+    *,
+    device_id: str = "",
+    site_label: str = "",
+    baud_label: str = "9600 8N1",
+    ports: dict[str, str] | None = None,
+    usb_bus_hint: str | None = None,
+    orientation: Literal["portrait", "landscape"] = "portrait",
+    width: int = 400,
+    height: int = 300,
+) -> Image.Image:
+    """Render tem dan mat bac USB Hub 7 cong 2.0 (vo bac-den 81x46mm, mat bac giua ~28-32x80mm).
+
+    Mac dinh `orientation='portrait'` (30mm rong x 40mm cao = 240x320 dots, tu dong xoay 90 do khi in len
+    cuon giay 40x30mm qua `build_label_tspl`) de vua khit mat bac 28-32mm khong lem qua vien cao su den.
+
+    Hinh hoc vat ly dung thuc te Hub 7 cong 5+2:
+    - Canh TRAI (5 cong, tu tren xuong): `.4.2`, `.4.1`, `.3`, `.2`, `.1`
+    - Canh PHAI (2 cong + day Host):
+      - Doi dien `.4.2` la `.4.3`
+      - Di xuong ke tiep (doi dien `.4.1`) la `.4.4`
+      - Phia duoi (doi dien `.2`) la `DAY HOST ->` (cap noi Box iNut)
+    """
+    _, _, roll_w, roll_h = normalize_paper_size(width, height)
+    if orientation == "portrait":
+        w_dots, h_dots = min(roll_w, roll_h), max(roll_w, roll_h)
+    else:
+        w_dots, h_dots = max(roll_w, roll_h), min(roll_w, roll_h)
+
+    port_map = _normalize_hub7_ports(ports)
+    hub_str = str(hub_index).strip()
+    dev_clean = (device_id or "").strip()
+    site_clean = (site_label or "").strip()
+    baud_clean = (baud_label or "").strip()
+    if usb_bus_hint is None:
+        usb_bus_hint = "USB 3.0 (Xanh)" if hub_str == "1" else "USB 2.0 (Đen)"
+
+    im = Image.new("1", (w_dots, h_dots), 1)
+    draw = ImageDraw.Draw(im)
+
+    if orientation == "landscape":
+        # Fallback landscape 320x240 cho nguoi dung muon dan ngang
+        draw.rounded_rectangle([2, 2, w_dots - 3, h_dots - 3], radius=6, outline=0, width=2)
+        draw.rounded_rectangle([4, 4, w_dots - 5, 28], radius=4, fill=0)
+        hdr_txt = f"USB HUB {hub_str} · {dev_clean}" if dev_clean else f"USB HUB {hub_str}"
+        _draw_centered_box_text(draw, (6, 4, w_dots - 7, 28), hdr_txt, max_size=14, min_size=10, bold=True, fill=1)
+        sub_parts = [p for p in [site_clean, baud_clean] if p]
+        if sub_parts:
+            _draw_centered_box_text(draw, (6, 29, w_dots - 7, 45), " · ".join(sub_parts), max_size=11, min_size=9, bold=True)
+        draw.line([(4, 46), (w_dots - 5, 46)], fill=0, width=1)
+        mid_x = 166
+        draw.line([(mid_x, 46), (mid_x, h_dots - 17)], fill=0, width=2)
+        _draw_centered_box_text(draw, (5, 47, mid_x - 2, 62), "◄ CẠNH 5 CỔNG", max_size=10, min_size=8, bold=True)
+        _draw_centered_box_text(draw, (mid_x + 2, 47, w_dots - 5, 62), "CẠNH 2 CỔNG ►", max_size=10, min_size=8, bold=True)
+        draw.line([(4, 63), (w_dots - 5, 63)], fill=0, width=2)
+        left_keys = [".4.2", ".4.1", ".3", ".2", ".1"]
+        y_top, y_bot = 64, h_dots - 17
+        row_h = (y_bot - y_top) / 5.0
+        for idx, pk in enumerate(left_keys):
+            ry1 = int(round(y_top + idx * row_h))
+            ry2 = int(round(y_top + (idx + 1) * row_h))
+            if idx > 0:
+                draw.line([(4, ry1), (mid_x - 1, ry1)], fill=0, width=1)
+            val = port_map[pk]
+            empty = _is_empty_port_label(val)
+            _draw_centered_box_text(draw, (6, ry1 + 1, 56, ry2 - 1), f"◄{pk}", max_size=12, min_size=9, bold=True, align="left")
+            _draw_centered_box_text(draw, (56, ry1 + 1, mid_x - 3, ry2 - 1), "(Trống)" if empty else val, max_size=12, min_size=9, bold=not empty, align="left")
+        for idx, pk in enumerate([".4.3", ".4.4"]):
+            ry1 = int(round(y_top + idx * row_h))
+            ry2 = int(round(y_top + (idx + 1) * row_h))
+            draw.line([(mid_x + 1, ry2), (w_dots - 5, ry2)], fill=0, width=2 if idx == 1 else 1)
+            val = port_map[pk]
+            empty = _is_empty_port_label(val)
+            _draw_centered_box_text(draw, (mid_x + 4, ry1 + 1, w_dots - 54, ry2 - 1), "(Trống)" if empty else val, max_size=12, min_size=9, bold=not empty, align="right")
+            _draw_centered_box_text(draw, (w_dots - 54, ry1 + 1, w_dots - 6, ry2 - 1), f"{pk}►", max_size=12, min_size=9, bold=True, align="right")
+        gy1 = int(round(y_top + 2 * row_h)) + 4
+        draw.rounded_rectangle([mid_x + 6, gy1, w_dots - 8, y_bot - 4], radius=5, outline=0, width=2)
+        _draw_centered_box_text(draw, (mid_x + 8, gy1 + 4, w_dots - 10, gy1 + 26), "DÂY HOST ►", max_size=13, min_size=10, bold=True)
+        _draw_centered_box_text(draw, (mid_x + 8, gy1 + 26, w_dots - 10, gy1 + 44), f"Cáp Box ({usb_bus_hint})", max_size=10, min_size=8, bold=False)
+        _draw_centered_box_text(draw, (mid_x + 8, gy1 + 44, w_dots - 10, y_bot - 6), "Đối diện .4.2 là .4.3", max_size=9, min_size=8, bold=True)
+        draw.line([(4, y_bot), (w_dots - 5, y_bot)], fill=0, width=1)
+        _draw_centered_box_text(draw, (6, y_bot + 1, w_dots - 7, h_dots - 4), "iNut® Smartcity · Cắm đúng lỗ Hub", max_size=9, min_size=8, bold=True)
+        return im
+
+    # PORTRAIT 240x320 (30mm rong x 40mm cao -> vua khit mat bac Hub 7 cong!)
+    draw.rounded_rectangle([2, 2, w_dots - 3, h_dots - 3], radius=6, outline=0, width=2)
+
+    # 1. Top Inverted Header (y=4..32)
+    draw.rounded_rectangle([4, 4, w_dots - 5, 32], radius=4, fill=0)
+    hdr_txt = f"USB HUB {hub_str} · {dev_clean}" if dev_clean else f"USB HUB {hub_str}"
+    _draw_centered_box_text(draw, (6, 4, w_dots - 7, 32), hdr_txt, max_size=14, min_size=10, bold=True, fill=1)
+
+    # 2. Subtitle Bar (y=33..51)
+    sub_parts = [p for p in [site_clean, baud_clean] if p]
+    sub_txt = " · ".join(sub_parts) if sub_parts else f"Hub 7 cổng · {usb_bus_hint}"
+    _draw_centered_box_text(draw, (6, 33, w_dots - 7, 51), sub_txt, max_size=11, min_size=8, bold=True)
+    draw.line([(4, 52), (w_dots - 5, 52)], fill=0, width=1)
+
+    # 3. Column Direction Header (y=53..69)
+    mid_x = 123
+    draw.line([(mid_x, 52), (mid_x, 300)], fill=0, width=2)
+    _draw_centered_box_text(draw, (5, 53, mid_x - 2, 69), "◄ CẠNH 5 CỔNG", max_size=10, min_size=8, bold=True)
+    _draw_centered_box_text(draw, (mid_x + 2, 53, w_dots - 5, 69), "2 CỔNG ►", max_size=10, min_size=8, bold=True)
+    draw.line([(4, 70), (w_dots - 5, 70)], fill=0, width=2)
+
+    # 4. 5 Aligned Physical Port Rows (y=70..300 -> 46px/row)
+    row_ys = [70, 116, 162, 208, 254, 300]
+    left_keys = [".4.2", ".4.1", ".3", ".2", ".1"]
+    for idx, pk in enumerate(left_keys):
+        ry1, ry2 = row_ys[idx], row_ys[idx + 1]
+        if idx > 0:
+            draw.line([(4, ry1), (mid_x - 1, ry1)], fill=0, width=1)
+        val = port_map[pk]
+        empty = _is_empty_port_label(val)
+        # Top half: port code with bold left arrow; bottom half: device label
+        _draw_centered_box_text(
+            draw, (6, ry1 + 2, mid_x - 4, ry1 + 23), f"◄ {pk}", max_size=15, min_size=11, bold=True, align="left"
+        )
+        _draw_centered_box_text(
+            draw,
+            (8, ry1 + 22, mid_x - 4, ry2 - 2),
+            "(Trống)" if empty else val,
+            max_size=14 if not empty else 11,
+            min_size=9,
+            bold=not empty,
+            align="left",
+        )
+
+    # Right side Row 0 (.4.3 directly opposite .4.2) & Row 1 (.4.4 going down next, opposite .4.1)
+    for idx, pk in enumerate([".4.3", ".4.4"]):
+        ry1, ry2 = row_ys[idx], row_ys[idx + 1]
+        draw.line([(mid_x + 1, ry2), (w_dots - 5, ry2)], fill=0, width=2 if idx == 1 else 1)
+        val = port_map[pk]
+        empty = _is_empty_port_label(val)
+        _draw_centered_box_text(
+            draw, (mid_x + 4, ry1 + 2, w_dots - 6, ry1 + 23), f"{pk} ►", max_size=15, min_size=11, bold=True, align="right"
+        )
+        _draw_centered_box_text(
+            draw,
+            (mid_x + 4, ry1 + 22, w_dots - 8, ry2 - 2),
+            "(Trống)" if empty else val,
+            max_size=14 if not empty else 11,
+            min_size=9,
+            bold=not empty,
+            align="right",
+        )
+
+    # Right side Rows 2-4 (y=162..300): Host Cable Orientation Guide Box
+    gx1, gy1, gx2, gy2 = mid_x + 6, 168, w_dots - 7, 294
+    draw.rounded_rectangle([gx1, gy1, gx2, gy2], radius=5, outline=0, width=2)
+    draw.rounded_rectangle([gx1 + 2, gy1 + 2, gx2 - 2, gy1 + 22], radius=3, fill=0)
+    _draw_centered_box_text(draw, (gx1 + 2, gy1 + 2, gx2 - 2, gy1 + 22), "HƯỚNG DÁN", max_size=10, min_size=8, bold=True, fill=1)
+    _draw_centered_box_text(draw, (gx1 + 3, gy1 + 26, gx2 - 3, gy1 + 49), "DÂY HOST ►", max_size=14, min_size=10, bold=True)
+    _draw_centered_box_text(draw, (gx1 + 3, gy1 + 49, gx2 - 3, gy1 + 66), "(Cáp nối Box)", max_size=10, min_size=8, bold=False)
+    draw.line([(gx1 + 5, gy1 + 70), (gx2 - 5, gy1 + 70)], fill=0, width=1)
+    _draw_centered_box_text(draw, (gx1 + 3, gy1 + 74, gx2 - 3, gy1 + 92), usb_bus_hint, max_size=11, min_size=8, bold=True)
+    _draw_centered_box_text(draw, (gx1 + 3, gy1 + 93, gx2 - 3, gy1 + 109), ".4.2 ↔ .4.3", max_size=11, min_size=8, bold=True)
+    _draw_centered_box_text(draw, (gx1 + 3, gy1 + 109, gx2 - 3, gy2 - 2), "dưới .4.3 là .4.4", max_size=9, min_size=8, bold=False)
+
+    # 5. Footer (y=300..317)
+    draw.line([(4, 300), (w_dots - 5, 300)], fill=0, width=1)
+    _draw_centered_box_text(draw, (5, 301, w_dots - 6, h_dots - 4), "iNut® Smartcity · Cắm đúng lỗ Hub", max_size=9, min_size=8, bold=True)
+
+    return im
+
+
+def render_relay4ch_label(
+    *,
+    device_id: str = "",
+    site_label: str = "",
+    hub_port: str = "HUB 0.3",
+    slave_id: int | str = 1,
+    baud_label: str = "9600 8N1",
+    voltage: str = "12V",
+    channels: Sequence[str] | None = None,
+    button_locked: bool = True,
+    lock_note: str = "Điều khiển qua App / Web",
+    orientation: Literal["portrait", "landscape"] = "portrait",
+    width: int = 400,
+    height: int = 300,
+) -> Image.Image:
+    """Render tem dan Hop Relay 4 kenh RS485 (mac dinh Portrait 30x40mm = 240x320 dots).
+
+    Thiet ke doc hep 30mm de dan vua khit khe mat phang (~30-32 x 70mm) giua hang domino xanh va
+    4 lo den LED tren hop nhua Relay 4CH ma khong che den LED hay 4 nut nhan Do/Vang/Xanh/Den.
+    """
+    _, _, roll_w, roll_h = normalize_paper_size(width, height)
+    if orientation == "portrait":
+        w_dots, h_dots = min(roll_w, roll_h), max(roll_w, roll_h)
+    else:
+        w_dots, h_dots = max(roll_w, roll_h), min(roll_w, roll_h)
+
+    ch_list = list(channels) if channels else [f"Kênh {i}" for i in range(1, 5)]
+    while len(ch_list) < 4:
+        ch_list.append(f"Kênh {len(ch_list) + 1}")
+    ch_list = ch_list[:4]
+
+    dev_clean = (device_id or "").strip()
+    site_clean = (site_label or "").strip()
+    im = Image.new("1", (w_dots, h_dots), 1)
+    draw = ImageDraw.Draw(im)
+    draw.rounded_rectangle([2, 2, w_dots - 3, h_dots - 3], radius=6, outline=0, width=2)
+
+    if orientation == "landscape":
+        draw.rounded_rectangle([4, 4, w_dots - 5, 30], radius=4, fill=0)
+        hdr = f"RELAY 4CH RS485 · {dev_clean}" if dev_clean else "RELAY 4CH RS485"
+        _draw_centered_box_text(draw, (6, 4, w_dots - 7, 30), hdr, max_size=14, min_size=10, bold=True, fill=1)
+        spec_txt = f"Cắm: {hub_port} · ID:{slave_id} · {baud_label} · {voltage}"
+        _draw_centered_box_text(draw, (6, 32, w_dots - 7, 49), spec_txt, max_size=11, min_size=9, bold=True)
+        draw.line([(4, 50), (w_dots - 5, 50)], fill=0, width=2)
+        for idx, ch_name in enumerate(ch_list):
+            ry1 = 53 + idx * 28
+            ry2 = ry1 + 26
+            draw.rounded_rectangle([8, ry1 + 2, 42, ry2 - 2], radius=4, fill=0)
+            _draw_centered_box_text(draw, (8, ry1 + 2, 42, ry2 - 2), f"K{idx + 1}", max_size=12, min_size=9, bold=True, fill=1)
+            _draw_centered_box_text(draw, (48, ry1 + 1, w_dots - 8, ry2 - 1), ch_name, max_size=13, min_size=9, bold=True, align="left")
+            if idx < 3:
+                draw.line([(8, ry2 + 1), (w_dots - 8, ry2 + 1)], fill=0, width=1)
+        if button_locked:
+            draw.rounded_rectangle([7, 168, w_dots - 8, 222], radius=5, outline=0, width=2)
+            draw.rounded_rectangle([7, 168, w_dots - 8, 198], radius=5, fill=0)
+            _draw_centered_box_text(draw, (10, 169, w_dots - 11, 197), "ĐÃ KHÓA NÚT NHẤN TẠI CHỖ (TĂNG ĐỘ BỀN)", max_size=12, min_size=9, bold=True, fill=1)
+            _draw_centered_box_text(draw, (10, 199, w_dots - 11, 220), lock_note, max_size=12, min_size=9, bold=True)
+        _draw_centered_box_text(draw, (6, 223, w_dots - 7, h_dots - 4), f"iNut® · {site_clean}" if site_clean else "iNut® Smartcity", max_size=9, min_size=8, bold=True)
+        return im
+
+    # PORTRAIT 240x320 (30mm rong x 40mm cao)
+    draw.rounded_rectangle([4, 4, w_dots - 5, 48], radius=4, fill=0)
+    _draw_centered_box_text(draw, (6, 5, w_dots - 7, 27), "RELAY 4CH RS485", max_size=16, min_size=11, bold=True, fill=1)
+    hdr_sub = dev_clean if not site_clean else f"{dev_clean} · {site_clean}" if dev_clean else site_clean
+    if hdr_sub:
+        _draw_centered_box_text(draw, (6, 27, w_dots - 7, 46), hdr_sub, max_size=12, min_size=9, bold=True, fill=1)
+
+    # Specs bar (y=50..82)
+    _draw_centered_box_text(draw, (6, 50, w_dots - 7, 66), f"Cắm: {hub_port} · ID: {slave_id}", max_size=12, min_size=9, bold=True)
+    _draw_centered_box_text(draw, (6, 66, w_dots - 7, 82), f"{baud_label} · Nguồn {voltage}", max_size=11, min_size=9, bold=True)
+    draw.line([(4, 83), (w_dots - 5, 83)], fill=0, width=2)
+
+    # 4 Relay Channels (y=85..209 -> 31px each)
+    for idx, ch_name in enumerate(ch_list):
+        ry1 = 85 + idx * 31
+        ry2 = ry1 + 30
+        if idx > 0:
+            draw.line([(7, ry1), (w_dots - 8, ry1)], fill=0, width=1)
+        draw.rounded_rectangle([8, ry1 + 4, 42, ry2 - 3], radius=4, fill=0)
+        _draw_centered_box_text(draw, (8, ry1 + 4, 42, ry2 - 3), f"K{idx + 1}", max_size=13, min_size=10, bold=True, fill=1)
+        _draw_centered_box_text(draw, (47, ry1 + 2, w_dots - 7, ry2 - 1), ch_name, max_size=14, min_size=10, bold=True, align="left")
+
+    # Prominent Warning Banner (y=213..298)
+    if button_locked:
+        draw.rounded_rectangle([7, 213, w_dots - 8, 298], radius=6, outline=0, width=3)
+        draw.rounded_rectangle([7, 213, w_dots - 8, 257], radius=5, fill=0)
+        _draw_centered_box_text(draw, (10, 215, w_dots - 11, 236), "ĐÃ KHÓA NÚT NHẤN", max_size=14, min_size=10, bold=True, fill=1)
+        _draw_centered_box_text(draw, (10, 235, w_dots - 11, 255), "TẠI CHỖ (TĂNG ĐỘ BỀN)", max_size=12, min_size=9, bold=True, fill=1)
+        _draw_centered_box_text(draw, (10, 259, w_dots - 11, 279), lock_note, max_size=12, min_size=9, bold=True)
+        _draw_centered_box_text(draw, (10, 279, w_dots - 11, 295), "Không bấm nút cơ trên hộp", max_size=10, min_size=8, bold=False)
+    else:
+        draw.rounded_rectangle([7, 215, w_dots - 8, 296], radius=6, outline=0, width=2)
+        _draw_centered_box_text(draw, (10, 222, w_dots - 11, 254), "NÚT NHẤN TẠI CHỖ: MỞ", max_size=13, min_size=10, bold=True)
+        _draw_centered_box_text(draw, (10, 256, w_dots - 11, 288), "Điều khiển: Nút cơ + App / Web", max_size=11, min_size=9, bold=False)
+
+    draw.line([(4, 301), (w_dots - 5, 301)], fill=0, width=1)
+    _draw_centered_box_text(draw, (5, 302, w_dots - 6, h_dots - 4), "iNut® Smartcity · RS485 Modbus", max_size=9, min_size=8, bold=True)
+    return im
+
+
+def render_router_wifi_label(
+    *,
+    device_id: str = "",
+    site_label: str = "",
+    router_model: str = "Kasda KW5515",
+    ssid: str = "iNut-WiFi",
+    wifi_pass: str = "inut12345",
+    router_ip: str = "192.168.30.1",
+    wan_note: str = "Mạng nhà (Internet)",
+    lan_target: str = "HUB 0.4.2 (LAN0)",
+    width: int = 400,
+    height: int = 300,
+) -> Image.Image:
+    """Render tem dan mat tren Router Wi-Fi (40x30mm ngang = 320x240 dots)."""
+    _, _, w_dots, h_dots = normalize_paper_size(width, height)
+    dev_clean = (device_id or "").strip()
+    site_clean = (site_label or "").strip()
+    model_clean = (router_model or "").strip()
+
+    im = Image.new("1", (w_dots, h_dots), 1)
+    draw = ImageDraw.Draw(im)
+    draw.rounded_rectangle([2, 2, w_dots - 3, h_dots - 3], radius=8, outline=0, width=2)
+
+    # Top Inverted Header (y=4..32)
+    draw.rounded_rectangle([4, 4, w_dots - 5, 32], radius=5, fill=0)
+    hdr = f"ROUTER WI-FI · {dev_clean}" if dev_clean else "ROUTER WI-FI"
+    _draw_centered_box_text(draw, (8, 4, w_dots - 9, 32), hdr, max_size=15, min_size=10, bold=True, fill=1)
+
+    # Subtitle (y=34..52)
+    sub_parts = [p for p in [site_clean, model_clean] if p]
+    if sub_parts:
+        _draw_centered_box_text(draw, (8, 34, w_dots - 9, 52), " · ".join(sub_parts), max_size=12, min_size=9, bold=True)
+    draw.line([(4, 53), (w_dots - 5, 53)], fill=0, width=1)
+
+    # Row 1: SSID (y=57..93)
+    draw.rounded_rectangle([9, 57, w_dots - 10, 93], radius=5, outline=0, width=2)
+    draw.rounded_rectangle([11, 59, 78, 91], radius=4, fill=0)
+    _draw_centered_box_text(draw, (11, 59, 78, 91), "Wi-Fi", max_size=14, min_size=10, bold=True, fill=1)
+    _draw_centered_box_text(draw, (84, 59, w_dots - 14, 91), ssid, max_size=22, min_size=12, bold=True, align="left")
+
+    # Row 2: Pass (y=97..132)
+    draw.rounded_rectangle([9, 97, w_dots - 10, 132], radius=5, outline=0, width=2)
+    draw.rounded_rectangle([11, 99, 78, 130], radius=4, fill=0)
+    _draw_centered_box_text(draw, (11, 99, 78, 130), "Pass", max_size=14, min_size=10, bold=True, fill=1)
+    pass_is_ascii = all(ord(c) < 128 for c in wifi_pass)
+    _draw_centered_box_text(
+        draw, (84, 99, w_dots - 14, 130), wifi_pass, max_size=18, min_size=11, bold=True, mono=pass_is_ascii, align="left"
+    )
+
+    # Row 3: IP Gateway (y=136..168)
+    draw.rounded_rectangle([9, 136, w_dots - 10, 168], radius=5, outline=0, width=1)
+    _draw_centered_box_text(draw, (14, 137, 82, 167), "IP Web:", max_size=13, min_size=10, bold=True, align="left")
+    _draw_centered_box_text(draw, (84, 137, w_dots - 14, 167), router_ip, max_size=17, min_size=11, bold=True, mono=True, align="left")
+
+    # Wiring Box (y=172..217)
+    draw.rounded_rectangle([9, 172, w_dots - 10, 217], radius=5, outline=0, width=2)
+    _draw_centered_box_text(draw, (14, 174, w_dots - 14, 195), f"WAN: {wan_note}", max_size=12, min_size=9, bold=True, align="left")
+    draw.line([(13, 195), (w_dots - 14, 195)], fill=0, width=1)
+    _draw_centered_box_text(draw, (14, 196, w_dots - 14, 216), f"LAN: Cắm → {lan_target}", max_size=12, min_size=9, bold=True, align="left")
+
+    # Footer (y=219..235)
+    _draw_centered_box_text(draw, (8, 220, w_dots - 9, h_dots - 4), "iNut® Smartcity · Không tự ý Reset Router", max_size=10, min_size=8, bold=True)
+    return im
+
+
+def render_rs485_stick_label(
+    *,
+    port_code: str = "H1.1",
+    short_name: str = "CB T1.1",
+    hub_port_full: str = "HUB 1 · Cổng .1",
+    detail_line: str = "CB Nhiệt Ẩm T1.1 · 9600 8N1",
+    device_id: str = "",
+    site_label: str = "",
+    spine_mm: float = 12.0,
+    width: int = 400,
+    height: int = 300,
+) -> Image.Image:
+    """Render tem Wrap-L (gap chu L 12mm + 18mm = 30mm, 1 to 40x30mm nguyen ban KHONG cat keo)
+    cho tung cuc USB-RS485 CH340 xanh trong (~40-45mm than thang x 12-13mm canh hong x 18-24mm mat rong).
+
+    - Dai tren `0..12mm` (canh hong mong lo len tren khi cam 5 cuc sat nhau tren Hub):
+      Chu SIEU TO DAM (`H1.1 | CB T1.1`), doc ngay tu tren xuong!
+    - Duong gap 90 do o moc `y = 12mm` (khong cat).
+    - Dai duoi `12..30mm` (`18mm` om vuong goc sang mat phang rong cua cuc USB-RS485 cho sieu bam chac):
+      Ghi ro `Cam: HUB 1 · Cong .1`, chi tiet cam bien/relay, va `inut_206_44 · 6.44 Chu Ly Pham`.
+    """
+    _, _, w_dots, h_dots = normalize_paper_size(width, height)
+    fold_y = max(72, min(120, int(round(float(spine_mm) * DOTS_PER_MM))))
+
+    im = Image.new("1", (w_dots, h_dots), 1)
+    draw = ImageDraw.Draw(im)
+
+    # 1. TOP SPINE BAND (y = 3..fold_y-6) -> visible from above on Hub!
+    sp_bot = fold_y - 5
+    draw.rounded_rectangle([3, 3, w_dots - 4, sp_bot], radius=6, outline=0, width=2)
+    # Left solid-black port badge (42% width)
+    badge_x2 = 132 if len(port_code.strip()) <= 6 else 146
+    draw.rounded_rectangle([5, 5, badge_x2, sp_bot - 2], radius=5, fill=0)
+    code_is_ascii = all(ord(c) < 128 for c in port_code)
+    _draw_centered_box_text(
+        draw,
+        (7, 6, badge_x2 - 2, sp_bot - 3),
+        port_code.strip(),
+        max_size=36,
+        min_size=16,
+        bold=True,
+        mono=code_is_ascii,
+        fill=1,
+    )
+    # Right giant bold short name
+    _draw_centered_box_text(
+        draw,
+        (badge_x2 + 6, 6, w_dots - 8, sp_bot - 3),
+        short_name.strip(),
+        max_size=34,
+        min_size=14,
+        bold=True,
+        fill=0,
+    )
+
+    # 2. FOLD GUIDE AT y = fold_y (12mm) — fold 90 deg, NO scissors!
+    guide_y = fold_y + 2
+    for dx in range(4, 82, 8):
+        draw.line([(dx, guide_y), (min(dx + 4, 82), guide_y)], fill=0, width=1)
+    for dx in range(238, w_dots - 4, 8):
+        draw.line([(dx, guide_y), (min(dx + 4, w_dots - 5), guide_y)], fill=0, width=1)
+    _draw_centered_box_text(
+        draw, (84, fold_y - 4, 236, fold_y + 10), "▼ GẤP 90° ÔM THÂN ▼", max_size=9, min_size=8, bold=True
+    )
+
+    # 3. LOWER WIDE SIDE-FACE WRAP BAND (y = fold_y+12..h_dots-4, ~18mm)
+    low_y1 = fold_y + 12
+    low_y2 = h_dots - 4
+    draw.rounded_rectangle([4, low_y1, w_dots - 5, low_y2], radius=6, outline=0, width=2)
+
+    # Sub-row 1: Exact Hub + Port slot
+    r1_y2 = low_y1 + 33
+    _draw_centered_box_text(
+        draw, (10, low_y1 + 3, w_dots - 11, r1_y2), f"Cắm: {hub_port_full}", max_size=17, min_size=11, bold=True
+    )
+    draw.line([(8, r1_y2 + 1), (w_dots - 9, r1_y2 + 1)], fill=0, width=1)
+
+    # Sub-row 2: Sensor / Relay detail + baud
+    r2_y1 = r1_y2 + 3
+    r2_y2 = r2_y1 + 30
+    _draw_centered_box_text(
+        draw, (10, r2_y1, w_dots - 11, r2_y2), detail_line, max_size=14, min_size=10, bold=True
+    )
+    draw.line([(8, r2_y2 + 1), (w_dots - 9, r2_y2 + 1)], fill=0, width=1)
+
+    # Sub-row 3: Device ID + Site
+    r3_y1 = r2_y2 + 3
+    r3_y2 = r3_y1 + 26
+    dev_site = " · ".join([p for p in [device_id.strip(), site_label.strip()] if p]) or "iNut Smartcity"
+    _draw_centered_box_text(
+        draw, (10, r3_y1, w_dots - 11, r3_y2), dev_site, max_size=13, min_size=9, bold=True
+    )
+
+    # Micro-footer
+    _draw_centered_box_text(
+        draw, (10, r3_y2 + 1, w_dots - 11, low_y2 - 2), "iNut® Smartcity · Cắm đúng cổng Hub", max_size=10, min_size=8, bold=False
+    )
     return im
 
 
@@ -1566,7 +2078,11 @@ def build_label_tspl(
     media_type: Literal["gap", "continuous", "mark"] = "gap",
     threshold: int = 150,
 ) -> bytes:
-    """Dong goi 1 anh PIL thanh goi lenh TSPL hoan chinh de gui toi CT221B."""
+    """Dong goi 1 anh PIL thanh goi lenh TSPL hoan chinh de gui toi CT221B.
+
+    Neu anh preview o dang doc (vd: 240x320 dots cho tem 30x40mm) trong khi cuon giay la 40x30mm
+    (320x240 dots), tu dong xoay 90 do lossless (Image.Transpose.ROTATE_90) de khop chinh xac 1 to giay.
+    """
     s = get_settings()
     builder = ClabelTSPLBuilder(
         width=width,
@@ -1576,6 +2092,11 @@ def build_label_tspl(
         density=density if density is not None else s.clabel_default_density,
         speed=speed if speed is not None else s.clabel_default_speed,
     )
+    if (
+        image.size == (builder.height_dots, builder.width_dots)
+        and builder.width_dots != builder.height_dots
+    ):
+        image = image.transpose(Image.Transpose.ROTATE_90)
     builder.bitmap(0, 0, image, mode=1, threshold=threshold)
     return builder.build(sets=1, copies=copies)
 
@@ -2195,6 +2716,7 @@ def print_usb_hub_label(
     header: str | None = None,
     align: Literal["center", "left"] = "center",
     border: bool = True,
+    safe_height_mm: float | None = None,
     width: int = 400,
     height: int = 300,
     copies: int = 1,
@@ -2214,6 +2736,7 @@ def print_usb_hub_label(
         header=header,
         align=align,
         border=border,
+        safe_height_mm=safe_height_mm,
         width=width,
         height=height,
     )
@@ -2239,6 +2762,7 @@ def print_usb_hub_label(
         "line1": line1,
         "line2": line2,
         "align": align,
+        "safe_height_mm": safe_height_mm,
         "width_mm": w_mm,
         "height_mm": h_mm,
         "width_dots": w_dots,
@@ -2255,6 +2779,282 @@ def print_usb_hub_label(
         result["is_printed"] = True
 
     return result
+
+
+def _finalize_postprod_print(
+    img: Image.Image,
+    *,
+    template: str,
+    meta: dict[str, Any],
+    width: int = 400,
+    height: int = 300,
+    copies: int = 1,
+    density: int | None = None,
+    speed: int | None = None,
+    mac: str | None = None,
+    gateway_host: str | None = None,
+    print_remote: bool = True,
+    save_preview_path: str | Path | None = None,
+) -> dict[str, Any]:
+    if save_preview_path:
+        img.save(save_preview_path)
+    tspl_bytes = build_label_tspl(
+        img,
+        width=width,
+        height=height,
+        copies=copies,
+        density=density,
+        speed=speed,
+    )
+    png_buf = io.BytesIO()
+    img.save(png_buf, format="PNG")
+    w_mm, h_mm, w_dots, h_dots = normalize_paper_size(width, height)
+    result: dict[str, Any] = {
+        "template": template,
+        **meta,
+        "width_mm": w_mm,
+        "height_mm": h_mm,
+        "width_dots": w_dots,
+        "height_dots": h_dots,
+        "preview_size": list(img.size),
+        "tspl_bytes_len": len(tspl_bytes),
+        "preview_png_base64": base64.b64encode(png_buf.getvalue()).decode("ascii"),
+        "is_printed": False,
+    }
+    if print_remote:
+        gw = ClabelBLEGateway(host=gateway_host or get_settings().ble_gateway_host)
+        send_res = gw.send_tspl(tspl_bytes, mac=mac)
+        result.update(send_res)
+        result["is_printed"] = True
+    return result
+
+
+def print_hub7_map_label(
+    hub_index: int | str = 1,
+    *,
+    device_id: str = "",
+    site_label: str = "",
+    baud_label: str = "9600 8N1",
+    ports: dict[str, str] | None = None,
+    usb_bus_hint: str | None = None,
+    orientation: Literal["portrait", "landscape"] = "portrait",
+    width: int = 400,
+    height: int = 300,
+    copies: int = 1,
+    density: int | None = None,
+    speed: int | None = None,
+    mac: str | None = None,
+    gateway_host: str | None = None,
+    print_remote: bool = True,
+    save_preview_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Render va in tem so do mat bac USB Hub 7 cong (5+2 cong) qua BLE Gateway 77.88.207.23."""
+    norm_ports = _normalize_hub7_ports(ports)
+    img = render_hub7_map_label(
+        hub_index=hub_index,
+        device_id=device_id,
+        site_label=site_label,
+        baud_label=baud_label,
+        ports=norm_ports,
+        usb_bus_hint=usb_bus_hint,
+        orientation=orientation,
+        width=width,
+        height=height,
+    )
+    return _finalize_postprod_print(
+        img,
+        template="hub7_map",
+        meta={
+            "hub_index": str(hub_index),
+            "device_id": device_id,
+            "site_label": site_label,
+            "baud_label": baud_label,
+            "ports": norm_ports,
+            "orientation": orientation,
+        },
+        width=width,
+        height=height,
+        copies=copies,
+        density=density,
+        speed=speed,
+        mac=mac,
+        gateway_host=gateway_host,
+        print_remote=print_remote,
+        save_preview_path=save_preview_path,
+    )
+
+
+def print_relay4ch_label(
+    *,
+    device_id: str = "",
+    site_label: str = "",
+    hub_port: str = "HUB 0.3",
+    slave_id: int | str = 1,
+    baud_label: str = "9600 8N1",
+    voltage: str = "12V",
+    channels: Sequence[str] | None = None,
+    button_locked: bool = True,
+    lock_note: str = "Điều khiển qua App / Web",
+    orientation: Literal["portrait", "landscape"] = "portrait",
+    width: int = 400,
+    height: int = 300,
+    copies: int = 1,
+    density: int | None = None,
+    speed: int | None = None,
+    mac: str | None = None,
+    gateway_host: str | None = None,
+    print_remote: bool = True,
+    save_preview_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Render va in tem hop Relay 4 kenh RS485 (Portrait 30x40mm) qua BLE Gateway 77.88.207.23."""
+    ch_list = list(channels) if channels else [f"Kênh {i}" for i in range(1, 5)]
+    img = render_relay4ch_label(
+        device_id=device_id,
+        site_label=site_label,
+        hub_port=hub_port,
+        slave_id=slave_id,
+        baud_label=baud_label,
+        voltage=voltage,
+        channels=ch_list,
+        button_locked=button_locked,
+        lock_note=lock_note,
+        orientation=orientation,
+        width=width,
+        height=height,
+    )
+    return _finalize_postprod_print(
+        img,
+        template="relay4ch",
+        meta={
+            "device_id": device_id,
+            "site_label": site_label,
+            "hub_port": hub_port,
+            "slave_id": slave_id,
+            "channels": ch_list[:4],
+            "button_locked": button_locked,
+            "orientation": orientation,
+        },
+        width=width,
+        height=height,
+        copies=copies,
+        density=density,
+        speed=speed,
+        mac=mac,
+        gateway_host=gateway_host,
+        print_remote=print_remote,
+        save_preview_path=save_preview_path,
+    )
+
+
+def print_router_wifi_label(
+    *,
+    device_id: str = "",
+    site_label: str = "",
+    router_model: str = "Kasda KW5515",
+    ssid: str = "iNut-WiFi",
+    wifi_pass: str = "inut12345",
+    router_ip: str = "192.168.30.1",
+    wan_note: str = "Mạng nhà (Internet)",
+    lan_target: str = "HUB 0.4.2 (LAN0)",
+    width: int = 400,
+    height: int = 300,
+    copies: int = 1,
+    density: int | None = None,
+    speed: int | None = None,
+    mac: str | None = None,
+    gateway_host: str | None = None,
+    print_remote: bool = True,
+    save_preview_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Render va in tem Router Wi-Fi (40x30mm ngang) qua BLE Gateway 77.88.207.23."""
+    img = render_router_wifi_label(
+        device_id=device_id,
+        site_label=site_label,
+        router_model=router_model,
+        ssid=ssid,
+        wifi_pass=wifi_pass,
+        router_ip=router_ip,
+        wan_note=wan_note,
+        lan_target=lan_target,
+        width=width,
+        height=height,
+    )
+    return _finalize_postprod_print(
+        img,
+        template="router_wifi",
+        meta={
+            "device_id": device_id,
+            "site_label": site_label,
+            "router_model": router_model,
+            "ssid": ssid,
+            "router_ip": router_ip,
+            "lan_target": lan_target,
+        },
+        width=width,
+        height=height,
+        copies=copies,
+        density=density,
+        speed=speed,
+        mac=mac,
+        gateway_host=gateway_host,
+        print_remote=print_remote,
+        save_preview_path=save_preview_path,
+    )
+
+
+def print_rs485_stick_label(
+    *,
+    port_code: str = "H1.1",
+    short_name: str = "CB T1.1",
+    hub_port_full: str = "HUB 1 · Cổng .1",
+    detail_line: str = "CB Nhiệt Ẩm T1.1 · 9600 8N1",
+    device_id: str = "",
+    site_label: str = "",
+    spine_mm: float = 12.0,
+    width: int = 400,
+    height: int = 300,
+    copies: int = 1,
+    density: int | None = None,
+    speed: int | None = None,
+    mac: str | None = None,
+    gateway_host: str | None = None,
+    print_remote: bool = True,
+    save_preview_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Render va in tem Wrap-L (12mm canh hong + 18mm om than) cho cuc USB-RS485 CH340."""
+    img = render_rs485_stick_label(
+        port_code=port_code,
+        short_name=short_name,
+        hub_port_full=hub_port_full,
+        detail_line=detail_line,
+        device_id=device_id,
+        site_label=site_label,
+        spine_mm=spine_mm,
+        width=width,
+        height=height,
+    )
+    return _finalize_postprod_print(
+        img,
+        template="rs485_stick",
+        meta={
+            "port_code": port_code,
+            "short_name": short_name,
+            "hub_port_full": hub_port_full,
+            "detail_line": detail_line,
+            "device_id": device_id,
+            "site_label": site_label,
+            "spine_mm": spine_mm,
+        },
+        width=width,
+        height=height,
+        copies=copies,
+        density=density,
+        speed=speed,
+        mac=mac,
+        gateway_host=gateway_host,
+        print_remote=print_remote,
+        save_preview_path=save_preview_path,
+    )
 
 
 def parse_device_id_list(raw: str | Sequence[str]) -> list[str]:

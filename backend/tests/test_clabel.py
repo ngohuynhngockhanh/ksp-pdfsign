@@ -346,3 +346,98 @@ def test_m3_vnmap_factory_label_qr_roundtrip_and_api(client):
     assert r_gen.status_code == 200
     assert r_gen.json()["width_dots"] == 320
     assert r_gen.json()["height_dots"] == 240
+
+
+def test_postprod_label_suite_portrait_autorotate_and_api(client):
+    from tests.test_api import _login
+
+    # 1. USB Box label with safe_height_mm=24 leaves top & bottom white buffer rows (for 28mm box wall)
+    img_usb = clabel.render_usb_hub_label(
+        line1="USB HUB 0 ▶",
+        line2="USB HUB 1 ▶",
+        sub1="USB 2.0 (Đen) · Relay + T4 + LAN",
+        sub2="USB 3.0 (Xanh) · CB T1–T3",
+        header="inut_206_44 · CỔNG USB BOX",
+        safe_height_mm=24,
+    )
+    assert img_usb.size == (320, 240)
+    # Top 20 rows and bottom 20 rows must be pure white (255 in mode '1' -> getpixel == 255)
+    assert all(img_usb.getpixel((x, 4)) != 0 for x in range(0, 320, 10))
+    assert all(img_usb.getpixel((x, 235)) != 0 for x in range(0, 320, 10))
+
+    # 2. Hub 7-port map (Portrait 240x320) auto-rotates to 320x240 in TSPL for 40x30mm roll!
+    img_hub1 = clabel.render_hub7_map_label(
+        hub_index=1,
+        device_id="inut_206_44",
+        site_label="6.44 Chú Lý Phạm",
+        ports={".1": "CB T1.1", ".2": "CB T1.2", ".3": "CB T2.1", ".4.1": "CB T2.2", ".4.2": "CB T3.1", ".4.3": "CB T3.2"},
+    )
+    assert img_hub1.size == (240, 320)
+    assert img_hub1.mode == "1"
+    tspl_hub1 = clabel.build_label_tspl(img_hub1, width=400, height=300, copies=1)
+    assert b"SIZE 40 mm,30 mm\r\n" in tspl_hub1
+    assert b"BITMAP 0,0,40,240,1," in tspl_hub1
+
+    # 3. Relay 4CH RS485 (Portrait 240x320) auto-rotates cleanly
+    img_relay = clabel.render_relay4ch_label(
+        device_id="inut_206_44",
+        site_label="6.44 Lý Phạm",
+        channels=["P.Sương Tầng 1", "P.Sương Tầng 2", "P.Sương Tầng 3", "P.Sương Tầng 4"],
+        button_locked=True,
+    )
+    assert img_relay.size == (240, 320)
+    tspl_relay = clabel.build_label_tspl(img_relay, width=400, height=300, copies=1)
+    assert b"BITMAP 0,0,40,240,1," in tspl_relay
+
+    # 4. Router Wi-Fi (Landscape 320x240)
+    img_router = clabel.render_router_wifi_label(
+        device_id="inut_206_44",
+        site_label="6.44 Chú Lý Phạm",
+        ssid="iNut-WiFi",
+        wifi_pass="inut12345",
+        router_ip="192.168.30.1",
+        lan_target="HUB 0.4.2 (LAN0)",
+    )
+    assert img_router.size == (320, 240)
+
+    # 5. USB-RS485 Wrap-L (12mm spine + 18mm wrap = 30mm, Landscape 320x240)
+    img_stick = clabel.render_rs485_stick_label(
+        port_code="H1.4.3",
+        short_name="CB T3.2",
+        hub_port_full="HUB 1 · Cổng .4.3",
+        detail_line="CB Nhiệt Ẩm T3.2 · 9600 8N1",
+        device_id="inut_206_44",
+        site_label="6.44 Chú Lý Phạm",
+    )
+    assert img_stick.size == (320, 240)
+
+    # 6. REST API preview & dry-run print endpoints
+    _login(client)
+    for url, params, expected_sz in (
+        ("/api/clabel/preview-hub7", {"hub_index": "1", "device_id": "inut_206_44"}, (240, 320)),
+        ("/api/clabel/preview-relay4ch", {"device_id": "inut_206_44"}, (240, 320)),
+        ("/api/clabel/preview-router-wifi", {"device_id": "inut_206_44", "ssid": "PYMID"}, (320, 240)),
+        ("/api/clabel/preview-rs485-stick", {"port_code": "H0.3", "short_name": "RELAY 4CH"}, (320, 240)),
+    ):
+        r = client.get(url, params=params)
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "image/png"
+        assert Image.open(io.BytesIO(r.content)).size == expected_sz
+
+    for url, body, tpl in (
+        ("/api/clabel/print-hub7", {"hub_index": 0, "device_id": "inut_206_44", "ports": {".3": "RELAY 4CH"}, "print_remote": False}, "hub7_map"),
+        ("/api/clabel/print-relay4ch", {"device_id": "inut_206_44", "button_locked": True, "print_remote": False}, "relay4ch"),
+        ("/api/clabel/print-router-wifi", {"device_id": "inut_206_44", "ssid": "PYMID", "print_remote": False}, "router_wifi"),
+        ("/api/clabel/print-rs485-stick", {"port_code": "H1.1", "short_name": "CB T1.1", "print_remote": False}, "rs485_stick"),
+    ):
+        r = client.post(url, json=body)
+        assert r.status_code == 200
+        j = r.json()
+        assert j["template"] == tpl
+        assert j["is_printed"] is False
+        assert j["tspl_bytes_len"] > 9650
+
+    for tpl in ("hub7", "relay4ch", "router_wifi", "rs485_stick"):
+        r = client.post("/api/clabel/print", json={"template": tpl, "device_id": "inut_206_44", "print_remote": False})
+        assert r.status_code == 200
+        assert r.json()["tspl_bytes_len"] > 9650

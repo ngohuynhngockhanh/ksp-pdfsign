@@ -145,7 +145,7 @@ const definitions = [
   ['nas', 'Read NAS status/browse/disk or prepare/execute test and sync operations.', 'high_risk', 'prepare_execute', 'integrations'],
   ['spx', 'Read SPX stats/orders or prepare/execute order, label, print, sync, and cancel operations.', 'high_risk', 'prepare_execute', 'integrations'],
   ['spx_print_by_label', 'In nhanh tem vận đơn SPX theo mã (SPXVN... / VN...) chuẩn Tỉ lệ vàng 65% sang máy in nhiệt TP732H.', 'high_risk', 'prepare_execute', 'integrations'],
-  ['clabel_ble_print', 'In tem nhãn nhiệt Clabel CT221B-X420 (logo iNut, text, hình ảnh, QR, barcode, tem xuất xưởng M3 VNMap/BLE Wi-Fi, JSON elements) qua BLE Gateway 77.88.207.23 trên khổ giấy 400x300 (40x30mm).', 'high_risk', 'prepare_execute', 'integrations'],
+  ['clabel_ble_print', 'In tem nhãn nhiệt Clabel CT221B-X420 (logo iNut, text, hình ảnh, QR, barcode, tem xuất xưởng M3 VNMap/BLE Wi-Fi, bộ tem sau sản xuất USB Hub 7 cổng / Relay 4CH / Router Wi-Fi / USB-RS485 Wrap-L, JSON elements) qua BLE Gateway 77.88.207.23 trên khổ giấy 400x300 (40x30mm).', 'high_risk', 'prepare_execute', 'integrations'],
   ['scanner_status', 'Read remote scanner gateway status, detected Fujitsu scanner devices, config, or poll an active scan job/session.', 'read', 'read', 'integrations'],
   ['scanner', 'Control remote Fujitsu fi-6230 duplex scanner (300 DPI -> PDF + Page-1 OCR title): start scan, poll job status, save to KSP Vault, or cancel.', 'high_risk', 'prepare_execute', 'integrations'],
   ['pymid', 'Read or prepare/execute PYMID staff, catalog, and order operations.', 'write', 'prepare_execute', 'integrations'],
