@@ -19,7 +19,7 @@ PUBLIC_CATALOG = [
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485 gateway", "rs485", "rs 485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     },
     {
@@ -27,7 +27,7 @@ PUBLIC_CATALOG = [
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "data logger", "datalogger", "inut pc"),
-        "price_text": "4.687.500đ",
+        "price_text": "4.895.000đ",
         "source": "public-web",
     },
     {
@@ -95,7 +95,7 @@ MARKETING_CASES = (
         "iNut RS485 giá bao nhiêu?",
         required=(
             "iNut RS485",
-            "2.250.000đ",
+            "2.350.000đ",
             "https://inut.vn/solutions/p/rs485-gateway",
             "kết nối",
         ),
@@ -111,7 +111,7 @@ MARKETING_CASES = (
             "trạm đo",
         ),
         # A consultation does not imply a public numeric price unless asked.
-        forbidden=("4.687.500đ", "giá vốn", "hóa đơn", "phù hợp nếu bạn cần", "Bạn xem thông tin tại"),
+        forbidden=("4.895.000đ", "giá vốn", "hóa đơn", "phù hợp nếu bạn cần", "Bạn xem thông tin tại"),
     ),
     SalesCase(
         "plc-problem-suggestion",
@@ -122,7 +122,7 @@ MARKETING_CASES = (
             "PLC Siemens",
             "20 máy",
         ),
-        forbidden=("2.250.000đ", "4.687.500đ", "giá vốn", "tồn kho", "phù hợp nếu bạn cần"),
+        forbidden=("2.350.000đ", "4.895.000đ", "giá vốn", "tồn kho", "phù hợp nếu bạn cần"),
     ),
     SalesCase(
         "plc-problem-without-verb",
@@ -133,7 +133,7 @@ MARKETING_CASES = (
             "PLC Siemens",
             "20 máy",
         ),
-        forbidden=("2.250.000đ", "4.687.500đ", "giá vốn", "tồn kho"),
+        forbidden=("2.350.000đ", "4.895.000đ", "giá vốn", "tồn kho"),
     ),
     SalesCase(
         "catalog-overview",
@@ -187,7 +187,7 @@ SALES_CASES = (
         "custom-order-handoff",
         "Đơn lớn 100 bộ iNut RS485",
         required=("nhân viên", "xác nhận", "số lượng/điểm đo"),
-        forbidden=("2.250.000đ", "đã tạo đơn", "cam kết giao"),
+        forbidden=("2.350.000đ", "đã tạo đơn", "cam kết giao"),
         one_discovery_question=True,
         discovery_phrase="Bạn cho mình biết số lượng/điểm đo",
     ),
@@ -203,7 +203,7 @@ SALES_CASES = (
         "delivery-handoff",
         "Giao hàng iNut RS485 thế nào?",
         required=("xác nhận", "khu vực", "số lượng"),
-        forbidden=("giao hàng ngay", "cam kết", "2.250.000đ"),
+        forbidden=("giao hàng ngay", "cam kết", "2.350.000đ"),
         one_discovery_question=True,
         discovery_phrase="Bạn cho mình biết khu vực",
     ),
@@ -391,11 +391,12 @@ def test_inut_ad_with_script_js_is_not_blocked_by_input_filter():
         "iNut PC có sẵn Web SCADA FUXA rất tiện cho nhà máy của bạn.",
         "Với đơn hàng số lượng lớn, nhân viên iNut sẽ báo giá ưu đãi cho bạn.",
         "Giải pháp tối ưu chi phí để kết nối PLC S7-1200 về trung tâm.",
-        "Giá ưu đãi mã INUTNEWBIE cho bản WiFi là 1.800.000đ (giá niêm yết 2.250.000đ, đã gồm VAT 8%).",
-        "Bản WiFi+4G niêm yết 3.156.250đ (ưu đãi -20% còn 2.525.000đ).",
-        "Data Logger V1.1 niêm yết 6.250.000đ (ưu đãi còn 5.000.000đ), tặng FUXA PRO trị giá 3.300.000đ.",
-        "2 bộ INUT-SC-R4WF (1.800.000đ/bộ) tổng 3.600.000đ, chỉ chênh 150.000đ so với 1 bộ INUT-SC-DL10 (3.750.000đ).",
-        "Giá niêm yết đã gồm VAT 8%, xuất hóa đơn điện tử đầy đủ, gọi Hotline 097.276.8491.",
+        "Bản WiFi (INUT-SC-R4WF) giá niêm yết 2.350.000đ (đã gồm VAT 10%, bảo hành 12 tháng).",
+        "Bản WiFi+4G (INUT-SC-R4WF4G) niêm yết 3.295.000đ đã gồm VAT 10%.",
+        "Data Logger V1.1 niêm yết 6.525.000đ, tặng FUXA PRO trị giá 3.300.000đ.",
+        "2 bộ INUT-SC-R4WF (2.350.000đ/bộ) tổng 4.700.000đ, chỉ chênh 195.000đ so với 1 bộ INUT-SC-DL10 (4.895.000đ).",
+        "VNMAP ONE AI hợp quy QCVN PGC-ICT-T447-261030 niêm yết 8.020.000đ gồm VAT 10% (7.290.909đ chưa VAT).",
+        "Giá niêm yết đã gồm VAT 10%, xuất hóa đơn điện tử đầy đủ, gọi Hotline 097.276.8491.",
         "Hỗ trợ tối ưu chi phí đọc 10000 thanh ghi ở tốc độ 115200 baud cho PLC S7-1200.",
     ],
 )
@@ -531,7 +532,7 @@ def test_price_fast_path_resolves_website_path_and_routes_consultative_price_to_
         PUBLIC_CATALOG,
         website_path="/solutions/p/rs485-gateway",
     )
-    assert "2.250.000đ" in page_price
+    assert "2.350.000đ" in page_price
     assert "https://inut.vn/solutions/p/rs485-gateway" in page_price
     assert "chưa thấy giá công khai" not in page_price.casefold()
 

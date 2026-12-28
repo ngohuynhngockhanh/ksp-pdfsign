@@ -24,7 +24,7 @@ def _catalog() -> list[dict[str, object]]:
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }]
 
@@ -43,7 +43,7 @@ def test_sales_mode_answers_with_public_catalog_without_opening_hermes(monkeypat
 
     answer = result["answer"]
     assert answer["sourceBasis"] == "documentation-only"
-    assert "2.250.000đ" in answer["answer"]
+    assert "2.350.000đ" in answer["answer"]
     assert "https://inut.vn/solutions/p/rs485-gateway" in answer["answer"]
     assert "Bạn đang kết nối thiết bị nào" in answer["answer"]
 
@@ -252,13 +252,13 @@ def test_sales_output_firewall_allows_allowlisted_public_price():
     from app import sales_assistant
 
     result = sales_assistant.sanitize_result(
-        {"answer": {"answer": "Giá 2.250.000đ", "sourceBasis": "hermes"}},
+        {"answer": {"answer": "Giá 2.350.000đ", "sourceBasis": "hermes"}},
         mode=sales_assistant.SALES_MODE,
         entries=_catalog(),
     )
 
     assert result["answer"]["sourceBasis"] == "hermes"
-    assert result["answer"]["answer"] == "Giá 2.250.000đ"
+    assert result["answer"]["answer"] == "Giá 2.350.000đ"
 
 
 def test_training_job_forwards_sales_mode(monkeypatch):
@@ -380,7 +380,7 @@ def test_training_ask_skips_duplicate_playbook_and_preserves_11kb_context(monkey
     personal = (
         "FACEBOOK SALES MODE: tư vấn tự nhiên.\n"
         + ("Khách: Cần đọc đồng hồ Selec qua RS485.\n" * 40)
-        + "CATALOG CÔNG KHAI: INUT-SC-R4WF 2.250.000đ"
+        + "CATALOG CÔNG KHAI: INUT-SC-R4WF 2.350.000đ"
     )
     training.ask(_settings(), "20 điểm thì chọn bản nào?", personal_context=personal, assistant_mode="sales")
 
@@ -389,7 +389,7 @@ def test_training_ask_skips_duplicate_playbook_and_preserves_11kb_context(monkey
     assert len(sent_message.encode("utf-8")) <= training._MAX_ENRICHED_MESSAGE_BYTES
     assert sent_message.count("FACEBOOK SALES MODE") == 1
     assert "SALES ASSISTANT MODE" not in sent_message
-    assert "INUT-SC-R4WF 2.250.000đ" in sent_message
+    assert "INUT-SC-R4WF 2.350.000đ" in sent_message
 
 
 def test_sales_mode_plc_bridge_price_returns_free_with_inut_pc_and_keeps_unknown_blocked(monkeypatch):
@@ -421,12 +421,25 @@ def test_prompt_catalog_and_website_path_hints_include_video_lab_tour(monkeypatc
     assert "https://inut.vn/video" in prompt
     assert "https://inut.vn/lab" in prompt
     assert "https://inut.vn/tour" in prompt
+    assert "https://inut.vn/solutions/qcvn-industrial-datalogger" in prompt
+    assert "VNMAP ONE AI" in prompt
+    assert "PGC-ICT-T447-261030" in prompt
+    assert "8.020.000đ" in prompt
+    assert "7.290.909đ" in prompt
+    assert "VAT 10%" in prompt
+    assert "10 bộ" in prompt
     assert "iNut PLC Bridge" in prompt
+    assert "VAT 8%" not in prompt
+    assert "3+ bộ" not in prompt
 
     assert "https://inut.vn/video" in facebook_catalog.product_hint_for_website_path("/video")
     assert "https://inut.vn/video" in facebook_catalog.product_hint_for_website_path("/resources/videos/video-inutpc-qua-cac-vi-du-thuc-te")
     assert "https://inut.vn/lab" in facebook_catalog.product_hint_for_website_path("/lab")
     assert "https://inut.vn/tour" in facebook_catalog.product_hint_for_website_path("/tour")
+    assert "https://inut.vn/solutions/web-scada" in facebook_catalog.product_hint_for_website_path("/solutions/web-scada")
+    assert "https://inut.vn/solutions/opc-server" in facebook_catalog.product_hint_for_website_path("/solutions/opc-server")
+    assert "https://inut.vn/solutions/remote-plc-programming" in facebook_catalog.product_hint_for_website_path("/solutions/remote-plc-programming")
+    assert "https://inut.vn/solutions/qcvn-industrial-datalogger" in facebook_catalog.product_hint_for_website_path("/solutions/qcvn-industrial-datalogger")
 
 
 def _full_public_catalog() -> list[dict[str, object]]:
@@ -436,7 +449,7 @@ def _full_public_catalog() -> list[dict[str, object]]:
             "name": "iNut RS485",
             "url": "https://inut.vn/solutions/p/rs485-gateway",
             "aliases": ("inut rs485", "rs485"),
-            "price_text": "2.250.000đ",
+            "price_text": "2.350.000đ",
             "source": "public-web",
         },
         {
@@ -444,7 +457,7 @@ def _full_public_catalog() -> list[dict[str, object]]:
             "name": "iNut Datalogger / iNut PC",
             "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
             "aliases": ("inut datalogger", "datalogger", "inut pc"),
-            "price_text": "4.687.500đ",
+            "price_text": "4.895.000đ",
             "source": "public-web",
         },
         {
@@ -471,9 +484,9 @@ def test_datalogger_fast_path_value_stacking_passes_sanitizers_as_single_paragra
     assert "\n-" not in reply
     assert not any(line.lstrip().startswith("- ") for line in reply.splitlines())
     for expected in (
-        "từ 4.687.500đ",
-        "VAT 8%",
-        "-20%",
+        "từ 4.895.000đ",
+        "VAT 10%",
+        "10 bộ",
         "FUXA PRO 3,3 triệu",
         "iNut PLC Bridge 0đ",
         "SCADA mẫu miễn phí",
@@ -481,6 +494,8 @@ def test_datalogger_fast_path_value_stacking_passes_sanitizers_as_single_paragra
         "https://inut.vn/solutions/p/datalogger-cong-nghiep",
     ):
         assert expected in reply
+    assert "-20%" not in reply
+    assert "VAT 8%" not in reply
 
     sanitized = sales_assistant.sanitize_result(
         {"sessionId": "dl-1", "answer": {"answer": reply, "sourceBasis": "documentation-only"}},
@@ -641,3 +656,62 @@ def test_facebook_process_message_triggers_lead_alert_only_for_valid_phone_or_ha
     assert len(alerts) == 2
     assert alerts[1]["is_handoff"] is True
     assert alerts[1]["has_phone"] is False
+
+
+@pytest.mark.parametrize(
+    "approved_reply",
+    [
+        "VNMAP ONE AI (GCN PGC-ICT-T447-261030, đạt QCVN 86:2025/BKHCN và QCVN 117:2023/BTTTT, dùng SIMCom A7680C-LANV) giá niêm yết 8.020.000đ đã gồm VAT 10% (7.290.909đ chưa VAT, thuế GTGT 729.091đ).",
+        "4 bộ iNut PC V1.1 (INUT-SC-DL11) giá niêm yết 6.525.000đ/bộ, tổng 26.100.000đ đã gồm VAT 10% (chiết khấu dự án/SI áp dụng từ 10 bộ trở lên).",
+        "12 bộ INUT-SC-DL11 niêm yết 6.525.000đ/bộ (tổng niêm yết 78.300.000đ đã gồm VAT 10%), với đơn từ 10 bộ trở lên kỹ sư iNut sẽ gửi báo giá chiết khấu dự án riêng.",
+        "iNut RS485 bản WiFi (INUT-SC-R4WF) 2.350.000đ, bản WiFi+4G (INUT-SC-R4WF4G) 3.295.000đ; Data Logger V1 4.895.000đ, V1.1 6.525.000đ, V2 9.135.000đ (đã gồm VAT 10%, tặng FUXA PRO 3.300.000đ).",
+    ],
+)
+def test_sales_firewall_allows_vat10_qcvn_and_listed_multiples(approved_reply, monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    catalog = _full_public_catalog()
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: catalog)
+
+    sanitized = sales_assistant.sanitize_result(
+        {"answer": {"answer": approved_reply, "sourceBasis": "documentation-only"}},
+        mode=sales_assistant.SALES_MODE,
+        entries=catalog,
+    )
+    assert sanitized["answer"]["sourceBasis"] == "documentation-only"
+    assert sanitized["answer"]["answer"] == approved_reply
+
+    fb_text, fb_res = facebook._safe_facebook_answer(
+        {"answer": {"answer": approved_reply, "sourceBasis": "documentation-only"}},
+    )
+    assert fb_res["answer"]["sourceBasis"] == "documentation-only"
+    assert fb_text == approved_reply
+
+
+@pytest.mark.parametrize(
+    "stale_reply",
+    [
+        "Giá iNut RS485 WiFi là 2.250.000đ.",
+        "Giá ưu đãi -20% cho INUT-SC-R4WF là 1.800.000đ.",
+        "Data Logger V1.1 niêm yết 6.250.000đ, ưu đãi còn 5.000.000đ.",
+        "Data Logger V1 giá 4.687.500đ, V2 giá 8.750.000đ.",
+        "4 bộ INUT-SC-DL11 (6.525.000đ/bộ) áp dụng giảm 5% còn 24.795.000đ.",
+    ],
+)
+def test_sales_firewall_blocks_stale_prices_and_unauthorized_5pct_discount(stale_reply, monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    catalog = _full_public_catalog()
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: catalog)
+
+    sanitized = sales_assistant.sanitize_result(
+        {"answer": {"answer": stale_reply, "sourceBasis": "documentation-only"}},
+        mode=sales_assistant.SALES_MODE,
+        entries=catalog,
+    )
+    assert sanitized["answer"]["sourceBasis"] == "guardrail"
+
+    _fb_text, fb_res = facebook._safe_facebook_answer(
+        {"answer": {"answer": stale_reply, "sourceBasis": "documentation-only"}},
+    )
+    assert fb_res["answer"]["sourceBasis"] == "guardrail"

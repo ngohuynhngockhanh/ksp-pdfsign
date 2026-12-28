@@ -21,6 +21,7 @@ PUBLIC_CONTACT_URL = "https://inut.vn/contact"
 PUBLIC_SMARTCITY_URL = "https://inut.vn/smartcity"
 PUBLIC_CUACUON_URL = "https://inut.vn/solutions/p/cua-cuon"
 PUBLIC_CAMERALIVE_URL = "https://inut.vn/solutions/camera-live"
+PUBLIC_QCVN_DATALOGGER_URL = "https://inut.vn/solutions/qcvn-industrial-datalogger"
 PUBLIC_VIDEO_URL = "https://inut.vn/video"
 PUBLIC_LAB_URL = "https://inut.vn/lab"
 PUBLIC_TOUR_URL = "https://inut.vn/tour"
@@ -35,14 +36,12 @@ PUBLIC_PRODUCT_SPECS: tuple[dict[str, Any], ...] = (
             {
                 "code": "INUT-SC-R4WF",
                 "label": "WiFi (tủ điện trong xưởng có WiFi ổn định)",
-                "retail_price": "2.250.000đ",
-                "promo_price": "1.800.000đ",
+                "retail_price": "2.350.000đ",
             },
             {
                 "code": "INUT-SC-R4WF4G",
                 "label": "WiFi + 4G Failover (trạm ngoài trời/điểm xa luôn online)",
-                "retail_price": "3.156.250đ",
-                "promo_price": "2.525.000đ",
+                "retail_price": "3.295.000đ",
             },
         ),
     },
@@ -58,20 +57,17 @@ PUBLIC_PRODUCT_SPECS: tuple[dict[str, Any], ...] = (
             {
                 "code": "INUT-SC-DL10",
                 "label": "V1 · 1GB/8GB (trạm nhỏ ≤10 thiết bị)",
-                "retail_price": "4.687.500đ",
-                "promo_price": "3.750.000đ",
+                "retail_price": "4.895.000đ",
             },
             {
                 "code": "INUT-SC-DL11",
                 "label": "V1.1 · 2GB/16GB (nhà máy vừa 10–50 PLC + FUXA)",
-                "retail_price": "6.250.000đ",
-                "promo_price": "5.000.000đ",
+                "retail_price": "6.525.000đ",
             },
             {
                 "code": "INUT-SC-DL20",
                 "label": "V2 · 4GB/32GB (nhà máy lớn, thủy điện, 100+ PLC, IEC 104/61850)",
-                "retail_price": "8.750.000đ",
-                "promo_price": "7.000.000đ",
+                "retail_price": "9.135.000đ",
             },
         ),
     },
@@ -91,6 +87,10 @@ _PUBLIC_PRODUCT_URLS = frozenset(spec["url"] for spec in PUBLIC_PRODUCT_SPECS)
 _WEBSITE_PATH_HINTS: tuple[tuple[str, str], ...] = (
     ("rs485-gateway", "iNut RS485 Gateway (https://inut.vn/solutions/p/rs485-gateway)"),
     ("datalogger-cong-nghiep", "iNut Datalogger / iNut PC (https://inut.vn/solutions/p/datalogger-cong-nghiep)"),
+    ("qcvn-industrial-datalogger", f"VNMAP ONE AI — Data Logger 4G/Wi-Fi Hợp Quy QCVN ({PUBLIC_QCVN_DATALOGGER_URL})"),
+    ("web-scada", "Giải pháp Web SCADA FUXA PRO không giới hạn Tag (https://inut.vn/solutions/web-scada)"),
+    ("opc-server", "Phần mềm iNut OPC Server (OPC DA / OPC UA) (https://inut.vn/solutions/opc-server)"),
+    ("remote-plc-programming", "Giải pháp nạp code PLC từ xa qua iNut PLC Bridge (https://inut.vn/solutions/remote-plc-programming)"),
     ("billiard-live", "iNut BilliardLive (https://inut.vn/solutions/billiard-live)"),
     ("camera-live", f"iNut Camera Live ({PUBLIC_CAMERALIVE_URL})"),
     ("smartcity", f"iNut Smart City ({PUBLIC_SMARTCITY_URL})"),
@@ -531,8 +531,7 @@ def _sku_lines_for_entry(entry: dict[str, Any]) -> list[str]:
     lines: list[str] = []
     for sku in skus or ():
         lines.append(
-            f"  • {sku['code']} ({sku['label']}): niêm yết {sku['retail_price']} "
-            f"(ưu đãi -20% web: {sku['promo_price']})"
+            f"  • {sku['code']} ({sku['label']}): niêm yết {sku['retail_price']}"
         )
     return lines
 
@@ -544,7 +543,7 @@ def format_prompt_catalog(entries: list[dict[str, Any]] | None = None) -> str:
         if _is_public_entry(entry)
     ]
     by_key = {str(entry.get("key") or ""): entry for entry in catalog}
-    lines = ["CATALOG CÔNG KHAI INUT.VN (giá đã gồm VAT 8%, bảo hành 12 tháng, xuất HĐĐT):"]
+    lines = ["CATALOG CÔNG KHAI INUT.VN (giá niêm yết đã gồm VAT 10%, bảo hành 12 tháng, xuất HĐĐT):"]
 
     rs = by_key.get("rs485")
     if rs:
@@ -572,14 +571,22 @@ def format_prompt_catalog(entries: list[dict[str, Any]] | None = None) -> str:
             lines.append(f"  • Giá công khai: {dl.get('price_text', 'Chưa đọc được giá công khai')}")
 
     lines.append(
+        f"- VNMAP ONE AI — Data Logger 4G/Wi-Fi Hợp Quy QCVN ({PUBLIC_QCVN_DATALOGGER_URL}): "
+        "GCN PGC-ICT-T447-261030 (đạt 5 QCVN gồm QCVN 86:2025/BKHCN & QCVN 117:2023/BTTTT), "
+        "niêm yết 8.020.000đ đã gồm VAT 10% (7.290.909đ chưa VAT), tích hợp sẵn FUXA PRO SCADA + "
+        "iNut PLC Bridge trọn đời, chưa gồm gói SIM."
+    )
+
+    lines.append(
         "- iNut PLC Bridge (phần mềm Windows tặng kèm miễn phí 0đ khi mua iNut PC / Datalogger): "
         "kết nối bảo mật nạp code PLC từ xa, hỗ trợ chọn nhiều profile "
         "(mỗi profile 1 iNut PC, mỗi iNut PC nạp nhiều PLC)."
     )
 
     lines.append(
-        "- Chính sách B2B công khai: 1–2 bộ (mã ưu đãi khách mới -20% trên website), "
-        "3+ bộ (chiết khấu dự án thêm -5%), ≥10 bộ/đại lý SI & combo RS485+Datalogger (báo giá dự án riêng)."
+        "- Chính sách B2B công khai: 1–9 bộ áp dụng giá niêm yết công khai (đã gồm VAT 10%, "
+        "bảo hành 12 tháng, xuất HĐĐT, không có mã giảm -20%); từ 10 bộ trở lên / đại lý SI "
+        "& combo dự án RS485+Datalogger áp dụng chiết khấu dự án riêng."
     )
 
     bd = by_key.get("billiard")
@@ -626,7 +633,7 @@ def format_sales_catalog(entries: list[dict[str, Any]] | None = None) -> str:
         if _is_public_entry(entry)
     ]
     count = len(catalog) or 3
-    lines = [f"iNut đang có {count} nhóm giải pháp chủ lực (giá niêm yết đã gồm VAT 8%, bảo hành 12 tháng):"]
+    lines = [f"iNut đang có {count} nhóm giải pháp chủ lực (giá niêm yết đã gồm VAT 10%, bảo hành 12 tháng):"]
     for entry in catalog:
         guide = _SALES_GUIDE.get(str(entry.get("key") or ""), {})
         benefit = guide.get("benefit") or "giải pháp IoT theo nhu cầu"
@@ -799,13 +806,13 @@ def format_matches(entries: list[dict[str, Any]]) -> str:
             vat_note = ""
         elif str(entry.get("key") or "") == "datalogger":
             vat_note = (
-                " (đã gồm VAT 8%, BH 12 tháng, trên web có mã ưu đãi -20% cho khách mới; "
+                " (đã gồm VAT 10%, BH 12 tháng, xuất HĐĐT; chiết khấu dự án/SI từ 10 bộ trở lên; "
                 "tặng kèm bản quyền FUXA PRO 3,3 triệu + phần mềm Windows iNut PLC Bridge 0đ "
                 "nạp nhiều PLC từ xa + dựng SCADA mẫu miễn phí, tham quan Nhà máy 3D tại "
                 f"{PUBLIC_TOUR_URL})"
             )
         else:
-            vat_note = " (đã gồm VAT 8%, BH 12 tháng, trên web có mã ưu đãi -20% cho khách mới)"
+            vat_note = " (đã gồm VAT 10%, BH 12 tháng, xuất HĐĐT; chiết khấu dự án/SI từ 10 bộ trở lên)"
         return (
             f"Giá niêm yết {entry['name']} trên web là {price_label}{vat_note} — {benefit}. "
             f"Chi tiết các phiên bản tại: {entry['url']}. {discovery}"

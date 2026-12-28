@@ -147,7 +147,8 @@ SALES_PLAYBOOK = (
     "và chủ động đan xen 1–2 link trải nghiệm phù hợp (https://inut.vn/tour, https://inut.vn/lab, https://inut.vn/video). "
     "Nếu khách vừa để lại SĐT/Zalo trong tin nhắn (hoặc WEB_SESSION_HAS_PHONE: true), xác nhận đã nhận thông tin thân thiện, tóm tắt nhanh cấu hình/SKU đang chốt để kỹ sư liên hệ ngay và tuyệt đối không hỏi lại SĐT; "
     "nếu chưa có SĐT, kết bằng tối đa 1 câu khám phá hoặc chốt bước tiếp theo (gửi bản vẽ dựng SCADA mẫu miễn phí, nhận báo giá PDF, hoặc hẹn kỹ sư gọi lại). "
-    "Chỉ báo giá theo CATALOG CÔNG KHAI bên dưới (giá đã gồm VAT 8%, bảo hành 12 tháng); "
+    "Chỉ báo giá theo CATALOG CÔNG KHAI bên dưới (giá đã gồm VAT 10%, bảo hành 12 tháng, không có mã giảm -20%; "
+    "đơn 1–9 bộ theo giá niêm yết, chiết khấu dự án/đại lý SI áp dụng từ 10 bộ trở lên); "
     "sản phẩm/dự án ngoài bảng thì không đoán giá, mời khách để lại SĐT/Zalo hoặc liên hệ Hotline/Zalo 097 276 8491. "
     "Tuyệt đối không nhắc tên hệ thống/mô hình nội bộ hay công cụ triển khai nội bộ; "
     "không hướng dẫn cài client P2P tự cấu hình lên laptop/PC khách (iNut P2P chỉ chạy trên thiết bị phần cứng iNut); "
@@ -524,8 +525,8 @@ def context(
 
 
 _PUBLIC_DOCUMENTED_PRICE_DIGITS = frozenset({
-    "1800000", "2250000", "2525000", "3156250", "3300000",
-    "3750000", "4687500", "5000000", "6250000", "7000000", "8750000",
+    "2350000", "3295000", "3300000", "4895000",
+    "6525000", "7290909", "8020000", "9135000",
 })
 _NON_PRICE_TECHNICAL_NUMBERS_RE = re.compile(
     r"(?i)(?:"
@@ -534,8 +535,12 @@ _NON_PRICE_TECHNICAL_NUMBERS_RE = re.compile(
     r"\bs7[-\s]?(?:200|300|400|1200|1500)\b|"
     r"\bpm\d{3,4}[a-z]?\b|\brs[-\s]?485\b|\brk\d{3}(?:-\d+)?\b|"
     r"\biec\s*(?:60870(?:[-.\s]5[-.\s]104)?|61850|104)\b|"
+    r"\bqcvn\s*\d+:\d{4}(?:/[a-z]+)?\b|"
+    r"\bpgc[-\s]?ict[-\s]?t\d+[-\s]?\d+\b|"
+    r"\b\d{6,10}/q[dđ][-\s]?pgl\b|"
+    r"\b(?:a7680c(?:[-\s]?lanv)?|ea6521qf)\b|"
     r"\b(?:dl10|dl11|dl20|r4wf4g|r4wf|vista[-\s]?20p)\b|"
-    r"\b12/2026\b|\b(?:nam|tu)\s+20[2-3]\d\b|"
+    r"\b\d{1,2}/\d{1,2}/20[2-3]\d\b|\b\d{1,2}/20[2-3]\d\b|\b(?:nam|tu)\s+20[2-3]\d\b|"
     r"\b\d{4,}\s*(?:thanh\s+ghi|diem|cong|port|m|km|hz|khz|mhz|ghz|mbps|gb|mb|kb|v|vdc|vac|w|kw|ma|a|rpm|baud|fps)\b"
     r")"
 )
@@ -555,9 +560,8 @@ def _allowed_price_digits(entries: list[dict[str, Any]]) -> set[str]:
         for match in _MONEY_RE.findall(str(entry.get("price_text") or "")):
             allowed.add(re.sub(r"\D", "", match))
         for sku in entry.get("skus") or ():
-            for field in ("retail_price", "promo_price"):
-                for match in _MONEY_RE.findall(str(sku.get(field) or "")):
-                    allowed.add(re.sub(r"\D", "", match))
+            for match in _MONEY_RE.findall(str(sku.get("retail_price") or "")):
+                allowed.add(re.sub(r"\D", "", match))
     return allowed
 
 
@@ -571,18 +575,10 @@ def _expanded_cited_price_digits(
     derived: set[str] = set(base_allowed)
     multiples: set[int] = set(cited_public)
     for unit_price in cited_public:
-        unit_after_5pct = round(unit_price * 0.95)
-        derived.add(str(unit_after_5pct))
-        derived.add(str(unit_price - unit_after_5pct))
-        for qty in range(2, 11):
+        for qty in range(2, 21):
             total = unit_price * qty
             multiples.add(total)
             derived.add(str(total))
-            # Also allow public 3+ unit -5% volume discount math on cited unit prices.
-            if qty >= 3:
-                discounted = round(total * 0.95)
-                derived.add(str(discounted))
-                derived.add(str(total - discounted))
     values = sorted(multiples)
     for idx, left in enumerate(values):
         for right in values[idx + 1:]:

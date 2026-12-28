@@ -280,7 +280,7 @@ def test_public_question_forwards_website_path_and_locale_to_sales_context(clien
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: [{
         "key": "rs485", "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
-        "aliases": ("rs485",), "price_text": "2.250.000đ", "source": "public-web",
+        "aliases": ("rs485",), "price_text": "2.350.000đ", "source": "public-web",
     }])
 
     captured_start: dict[str, object] = {}
@@ -339,7 +339,7 @@ def test_public_training_job_returns_grounded_fallback_and_alerts_on_upstream_er
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: [{
         "key": "rs485", "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
-        "aliases": ("rs485",), "price_text": "2.250.000đ", "source": "public-web",
+        "aliases": ("rs485",), "price_text": "2.350.000đ", "source": "public-web",
     }])
     gen = get_session()
     db = next(gen)
@@ -413,7 +413,7 @@ def test_public_training_followup_price_uses_prior_product_and_enqueues_lead_ale
     catalog = [{
         "key": "rs485", "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
-        "aliases": ("inut rs485", "rs485"), "price_text": "2.250.000đ", "source": "public-web",
+        "aliases": ("inut rs485", "rs485"), "price_text": "2.350.000đ", "source": "public-web",
     }]
     monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: catalog)
 
@@ -458,7 +458,7 @@ def test_public_training_followup_price_uses_prior_product_and_enqueues_lead_ale
     )
     assert resp.status_code == 200
     answer_text = resp.json()["result"]["answer"]["answer"]
-    assert "2.250.000đ" in answer_text
+    assert "2.350.000đ" in answer_text
     assert "rs485-gateway" in answer_text
     # Not first turn and not handoff -> no duplicate lead alert on turn 2
     assert lead_alerts == []

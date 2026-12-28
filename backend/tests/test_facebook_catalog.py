@@ -8,8 +8,8 @@ def test_public_catalog_has_exactly_three_allowlisted_web_products(monkeypatch):
     from app import facebook_catalog
 
     pages = {
-        "https://inut.vn/solutions/p/rs485-gateway": "Giá niêm yết từ <strong>2.250.000<!-- -->đ</strong>",
-        "https://inut.vn/solutions/p/datalogger-cong-nghiep": "Giá niêm yết từ <strong>4.687.500<!-- -->đ</strong>",
+        "https://inut.vn/solutions/p/rs485-gateway": "Giá niêm yết từ <strong>2.350.000<!-- -->đ</strong>",
+        "https://inut.vn/solutions/p/datalogger-cong-nghiep": "Giá niêm yết từ <strong>4.895.000<!-- -->đ</strong>",
         "https://inut.vn/solutions/billiard-live": "Khảo sát &amp; báo giá theo quy mô CLB",
     }
 
@@ -23,8 +23,8 @@ def test_public_catalog_has_exactly_three_allowlisted_web_products(monkeypatch):
 
     assert len(entries) == 3
     assert {entry["url"] for entry in entries} == set(pages)
-    assert entries[0]["price_text"] == "2.250.000đ"
-    assert entries[1]["price_text"] == "4.687.500đ"
+    assert entries[0]["price_text"] == "2.350.000đ"
+    assert entries[1]["price_text"] == "4.895.000đ"
     assert entries[2]["price_text"] == "Liên hệ báo giá theo quy mô"
 
 
@@ -51,7 +51,7 @@ def test_matching_products_rejects_internal_inventory_names():
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }]
 
@@ -67,7 +67,7 @@ def test_matching_products_uses_product_boundaries_and_common_aliases():
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485", "rs 485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }, {
         "key": "billiard",
@@ -132,7 +132,7 @@ def test_sales_catalog_uses_benefit_led_copy_and_one_discovery_prompt():
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }]
 
@@ -153,13 +153,13 @@ def test_sales_price_reply_adds_public_price_and_qualification_question():
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }]
 
     reply = facebook_catalog.format_matches(entries)
 
-    assert "từ 2.250.000đ" in reply
+    assert "từ 2.350.000đ" in reply
     assert "Bạn đang kết nối thiết bị nào" in reply
 
 
@@ -171,14 +171,14 @@ def test_price_discovery_is_consultative_for_vague_price_question():
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }, {
         "key": "datalogger",
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.687.500đ",
+        "price_text": "4.895.000đ",
         "source": "public-web",
     }]
 
@@ -209,7 +209,7 @@ def test_product_consultation_and_link_are_benefit_led_without_unrequested_price
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.687.500đ",
+        "price_text": "4.895.000đ",
         "source": "public-web",
     }
 
@@ -218,7 +218,7 @@ def test_product_consultation_and_link_are_benefit_led_without_unrequested_price
 
     assert "thu thập, lưu trữ và xử lý dữ liệu" in consultation
     assert entry["url"] in consultation
-    assert "4.687.500" not in consultation
+    assert "4.895.000" not in consultation
     assert "phù hợp nếu bạn cần" not in consultation
     assert "Bạn xem thông tin tại" not in consultation
     assert entry["url"] in link
@@ -233,7 +233,7 @@ def test_consultation_echoes_the_customer_problem_instead_of_a_brochure():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.687.500đ",
+        "price_text": "4.895.000đ",
         "source": "public-web",
     }
 
@@ -256,7 +256,7 @@ def test_problem_hook_prefers_device_scale_over_an_earlier_count():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.687.500đ",
+        "price_text": "4.895.000đ",
         "source": "public-web",
     }
 
@@ -277,7 +277,7 @@ def test_problem_hook_understands_unaccented_messenger_vietnamese():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.687.500đ",
+        "price_text": "4.895.000đ",
         "source": "public-web",
     }
 
@@ -297,7 +297,7 @@ def test_purchase_consultation_echoes_the_customer_problem():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.687.500đ",
+        "price_text": "4.895.000đ",
         "source": "public-web",
     }
 
@@ -308,7 +308,7 @@ def test_purchase_consultation_echoes_the_customer_problem():
     assert "có thể phù hợp" in reply
     assert "PLC Siemens" in reply
     assert "20 máy" in reply
-    assert "4.687.500" not in reply
+    assert "4.895.000" not in reply
 
 
 def test_follow_up_helpers_detect_details_and_answered_discovery():
@@ -331,13 +331,13 @@ def test_single_price_reply_is_a_chat_line_not_a_catalog_dump():
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }]
 
     reply = facebook_catalog.format_matches(entries)
 
-    assert "từ 2.250.000đ" in reply
+    assert "từ 2.350.000đ" in reply
     assert "Bạn đang kết nối thiết bị nào" in reply
     assert "\n-" not in reply
     assert not any(line.lstrip().startswith("- ") for line in reply.splitlines())
@@ -351,14 +351,14 @@ def test_solution_hints_suggest_a_public_product_without_infering_price():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.687.500đ",
+        "price_text": "4.895.000đ",
         "source": "public-web",
     }, {
         "key": "rs485",
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }]
 
@@ -377,7 +377,7 @@ def test_custom_order_and_demo_formatters_stay_consultative():
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }
 
@@ -385,7 +385,7 @@ def test_custom_order_and_demo_formatters_stay_consultative():
     demo = facebook_catalog.format_demo_discovery(entry)
 
     assert "nhân viên" in custom.casefold()
-    assert "2.250.000" not in custom
+    assert "2.350.000" not in custom
     assert "số lượng/điểm đo" in custom
     assert entry["url"] in demo
     assert "Bạn muốn demo" in demo
@@ -399,7 +399,7 @@ def test_custom_order_handoff_has_one_discovery_question():
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }
 
@@ -437,7 +437,7 @@ def test_prompt_catalog_exposes_all_five_skus_and_verified_urls():
             "name": "iNut RS485",
             "url": "https://inut.vn/solutions/p/rs485-gateway",
             "aliases": ("rs485",),
-            "price_text": "2.250.000đ",
+            "price_text": "2.350.000đ",
             "source": "public-web",
         },
         {
@@ -445,7 +445,7 @@ def test_prompt_catalog_exposes_all_five_skus_and_verified_urls():
             "name": "iNut Datalogger / iNut PC",
             "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
             "aliases": ("datalogger",),
-            "price_text": "4.687.500đ",
+            "price_text": "4.895.000đ",
             "source": "public-web",
         },
         {
@@ -460,15 +460,23 @@ def test_prompt_catalog_exposes_all_five_skus_and_verified_urls():
 
     prompt_catalog = facebook_catalog.format_prompt_catalog(entries)
     for token in (
-        "INUT-SC-R4WF", "2.250.000đ", "1.800.000đ",
-        "INUT-SC-R4WF4G", "3.156.250đ", "2.525.000đ",
-        "INUT-SC-DL10", "4.687.500đ", "3.750.000đ",
-        "INUT-SC-DL11", "6.250.000đ", "5.000.000đ",
-        "INUT-SC-DL20", "8.750.000đ", "7.000.000đ",
-        "VAT 8%", "12 tháng", "097 276 8491",
+        "INUT-SC-R4WF", "2.350.000đ",
+        "INUT-SC-R4WF4G", "3.295.000đ",
+        "INUT-SC-DL10", "4.895.000đ",
+        "INUT-SC-DL11", "6.525.000đ",
+        "INUT-SC-DL20", "9.135.000đ",
+        "VNMAP ONE AI", "PGC-ICT-T447-261030", "8.020.000đ", "7.290.909đ",
+        "https://inut.vn/solutions/qcvn-industrial-datalogger",
+        "VAT 10%", "12 tháng", "10 bộ", "097 276 8491",
         "https://inut.vn/smartcity", "https://inut.vn/solutions/p/cua-cuon",
     ):
         assert token in prompt_catalog
+    for stale in (
+        "1.800.000đ", "2.250.000đ", "2.525.000đ", "3.156.250đ",
+        "3.750.000đ", "4.687.500đ", "5.000.000đ", "6.250.000đ",
+        "7.000.000đ", "8.750.000đ", "VAT 8%", "ưu đãi -20%", "3+ bộ",
+    ):
+        assert stale not in prompt_catalog
     assert "https://inut.vn/solutions/smart-city" not in prompt_catalog
     assert "https://inut.vn/solutions/cua-cuon" not in prompt_catalog
 

@@ -206,7 +206,7 @@ _FACEBOOK_SALES_PLAYBOOK = (
     "và chủ động đan xen 1–2 link trải nghiệm phù hợp (https://inut.vn/tour, https://inut.vn/lab, https://inut.vn/video). "
     "Khi khách để lại SĐT/Zalo trong tin nhắn, xác nhận đã nhận thân thiện ngay, tóm tắt cấu hình/SKU đang chốt để kỹ sư iNut liên hệ, và tuyệt đối không hỏi lại SĐT. "
     "Nếu chưa có SĐT, kết bằng tối đa một câu khám phá hoặc chốt bước tiếp theo (gửi bản vẽ dựng SCADA mẫu miễn phí, nhận báo giá PDF, để lại SĐT/Zalo hoặc Hotline/Zalo 097 276 8491). "
-    "Chỉ báo giá theo CATALOG CÔNG KHAI (đã gồm VAT 8%, BH 12 tháng); custom, đơn lớn hoặc ngoài bảng thì nói nhân viên iNut xác nhận. "
+    "Chỉ báo giá theo CATALOG CÔNG KHAI (đã gồm VAT 10%, BH 12 tháng, không có mã giảm -20%, chiết khấu dự án/SI từ 10 bộ trở lên); custom, đơn lớn hoặc ngoài bảng thì nói nhân viên iNut xác nhận. "
     "Không hứa tồn kho/ngày giao cố định, không tự tạo đơn, không xin mật khẩu/OTP/thẻ; "
     "tuyệt đối không nhắc tên hệ thống/công cụ nội bộ, hồ sơ bán hàng hay dữ liệu nội bộ; "
     "không hướng dẫn cài client P2P lên laptop/PC khách (iNut P2P chỉ chạy trên thiết bị phần cứng iNut)."
@@ -223,7 +223,7 @@ def _contains_customer_phone(text: str) -> bool:
             return True
     return False
 _FACEBOOK_SALES_CONTEXT_POLICY = (
-    "CHẾ ĐỘ FACEBOOK CÔNG KHAI / PUBLIC FACEBOOK DATA ONLY: Chỉ dùng catalog và giá niêm yết/ưu đãi công khai từ website iNut. "
+    "CHẾ ĐỘ FACEBOOK CÔNG KHAI / PUBLIC FACEBOOK DATA ONLY: Chỉ dùng catalog và giá niêm yết công khai từ website iNut. "
     "Không dùng hóa đơn, mua bán, tồn kho, giá vốn, CRM hoặc thông tin khách hàng nội bộ."
 )
 _CONTEXT_MAX_BYTES = 8_800

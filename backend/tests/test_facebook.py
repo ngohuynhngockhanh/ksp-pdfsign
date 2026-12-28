@@ -386,7 +386,7 @@ def test_facebook_public_price_follow_up_uses_web_catalog_without_hermes(client,
         lambda **kwargs: [{
             "key": "rs485", "name": "iNut RS485",
             "url": "https://inut.vn/solutions/p/rs485-gateway",
-            "aliases": ("inut rs485", "rs485"), "price_text": "2.250.000đ",
+            "aliases": ("inut rs485", "rs485"), "price_text": "2.350.000đ",
             "source": "public-web",
         }],
     )
@@ -423,7 +423,7 @@ def test_facebook_public_price_follow_up_uses_web_catalog_without_hermes(client,
     )
 
     assert called is False
-    assert sent and "2.250.000đ" in sent[0]
+    assert sent and "2.350.000đ" in sent[0]
     assert "https://inut.vn/solutions/p/rs485-gateway" in sent[0]
     generator = get_session()
     db = next(generator)
@@ -702,7 +702,7 @@ def test_facebook_does_not_turn_quantity_question_into_public_price_reply(client
         lambda **kwargs: [{
             "key": "rs485", "name": "iNut RS485",
             "url": "https://inut.vn/solutions/p/rs485-gateway",
-            "aliases": ("inut rs485", "rs485"), "price_text": "2.250.000đ",
+            "aliases": ("inut rs485", "rs485"), "price_text": "2.350.000đ",
             "source": "public-web",
         }],
     )
@@ -733,7 +733,7 @@ def test_facebook_does_not_turn_quantity_question_into_public_price_reply(client
         "100063494173321", "psid.quantity-scope", "mid.quantity-scope", question,
     )
 
-    assert sent and "2.250.000" not in sent[0]
+    assert sent and "2.350.000" not in sent[0]
     assert "cấu hình thực tế" in sent[0].casefold()
 
 
@@ -747,7 +747,7 @@ def test_facebook_does_not_turn_purchase_price_question_into_public_price_reply(
         lambda **kwargs: [{
             "key": "rs485", "name": "iNut RS485",
             "url": "https://inut.vn/solutions/p/rs485-gateway",
-            "aliases": ("inut rs485", "rs485"), "price_text": "2.250.000đ",
+            "aliases": ("inut rs485", "rs485"), "price_text": "2.350.000đ",
             "source": "public-web",
         }],
     )
@@ -778,7 +778,7 @@ def test_facebook_does_not_turn_purchase_price_question_into_public_price_reply(
         "100063494173321", "psid.purchase-price", "mid.purchase-price", question,
     )
 
-    assert sent and "2.250.000" not in sent[0]
+    assert sent and "2.350.000" not in sent[0]
     assert "bộ phận phụ trách" in sent[0].casefold()
 
 
@@ -1114,7 +1114,7 @@ def test_facebook_sales_product_reply_routes_to_ai_with_benefit_led_fallback(mon
         lambda **kwargs: [{
             "key": "rs485", "name": "iNut RS485",
             "url": "https://inut.vn/solutions/p/rs485-gateway",
-            "aliases": ("inut rs485", "rs485"), "price_text": "2.250.000đ",
+            "aliases": ("inut rs485", "rs485"), "price_text": "2.350.000đ",
             "source": "public-web",
         }],
     )
@@ -1254,14 +1254,14 @@ def _sales_test_catalog() -> list[dict[str, object]]:
         "name": "iNut RS485",
         "url": "https://inut.vn/solutions/p/rs485-gateway",
         "aliases": ("inut rs485", "rs485"),
-        "price_text": "2.250.000đ",
+        "price_text": "2.350.000đ",
         "source": "public-web",
     }, {
         "key": "datalogger",
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "data logger", "datalogger"),
-        "price_text": "4.687.500đ",
+        "price_text": "4.895.000đ",
         "source": "public-web",
     }, {
         "key": "billiard",
@@ -1282,8 +1282,8 @@ def test_facebook_vague_price_asks_which_public_product(monkeypatch):
 
     assert "cần biết bạn đang hỏi sản phẩm nào" in reply
     assert "iNut RS485" in reply
-    assert "2.250.000" not in reply
-    assert "4.687.500" not in reply
+    assert "2.350.000" not in reply
+    assert "4.895.000" not in reply
     assert "chỉ tra giá công khai" not in reply.casefold()
 
 
@@ -1309,8 +1309,8 @@ def test_facebook_solution_request_routes_to_ai_with_safe_fallback(monkeypatch):
     reply = sales_assistant.fallback_consult_reply("Mình cần giải pháp cho nhà máy")
 
     assert "bài toán" in reply.casefold()
-    assert "2.250.000" not in reply
-    assert "4.687.500" not in reply
+    assert "2.350.000" not in reply
+    assert "4.895.000" not in reply
     assert "Liên hệ báo giá" not in reply
 
 
@@ -1339,7 +1339,7 @@ def test_facebook_product_consultation_routes_to_ai_for_datalogger(monkeypatch):
     assert "iNut Datalogger / iNut PC" in reply
     assert "thu thập, lưu trữ và xử lý dữ liệu" in reply
     assert "https://inut.vn/solutions/p/datalogger-cong-nghiep" in reply
-    assert "4.687.500" not in reply
+    assert "4.895.000" not in reply
 
 
 def test_facebook_product_link_request_is_local(monkeypatch):
@@ -1386,7 +1386,7 @@ def test_facebook_price_follow_up_uses_prior_public_product_context(client, monk
         "100063494173321", "psid.context-price", "mid.pronoun-price", "Món này bao nhiêu tiền?",
     )
 
-    assert sent and "2.250.000đ" in sent[0]
+    assert sent and "2.350.000đ" in sent[0]
     assert "https://inut.vn/solutions/p/rs485-gateway" in sent[0]
 
 
@@ -1398,7 +1398,7 @@ def test_facebook_public_selling_price_is_not_treated_as_internal(monkeypatch):
     assert facebook._contains_private_data("Giá bán iNut RS485 bao nhiêu?") is False
     assert facebook._is_price_request("Giá bán iNut RS485 bao nhiêu?") is True
     reply = facebook._local_facebook_reply("Giá bán iNut RS485 bao nhiêu?")
-    assert "2.250.000đ" in reply
+    assert "2.350.000đ" in reply
 
 
 @pytest.mark.parametrize("question", ["đ.ịt mẹ", "d i t mẹ", "đ ị t mẹ", "đ.ụ mẹ"])
@@ -1458,7 +1458,7 @@ def test_facebook_delivery_question_routes_to_ai_with_consultant_fallback(monkey
     reply = sales_assistant.fallback_consult_reply("Giao hàng iNut RS485 thế nào?")
     assert "xác nhận" in reply.casefold()
     assert "khu vực" in reply.casefold()
-    assert "2.250.000" not in reply
+    assert "2.350.000" not in reply
 
 
 def test_facebook_sales_context_keeps_only_public_product_focus(client, monkeypatch):
@@ -1553,7 +1553,7 @@ def test_facebook_custom_order_routes_to_ai_with_staff_handoff_fallback(monkeypa
 
     assert "nhân viên" in reply.casefold()
     assert "số lượng/điểm đo" in reply
-    assert "2.250.000" not in reply
+    assert "2.350.000" not in reply
 
 
 def test_facebook_named_product_interest_routes_to_ai_with_consultation_fallback(monkeypatch):
@@ -1579,7 +1579,7 @@ def test_facebook_problem_statement_routes_to_ai_with_datalogger_fallback(monkey
 
     assert "Datalogger" in reply
     assert "thu thập, lưu trữ và xử lý dữ liệu" in reply
-    assert "4.687.500" not in reply
+    assert "4.895.000" not in reply
 
 
 def test_facebook_presence_question_is_stock_guard_but_buying_question_is_not():
@@ -1658,7 +1658,7 @@ def test_facebook_discount_intent_routes_to_ai_with_safe_fallback(monkeypatch):
 
     assert "xác nhận" in reply.casefold()
     assert "khu vực" in reply.casefold()
-    assert "2.250.000" not in reply
+    assert "2.350.000" not in reply
 
 
 def test_facebook_safe_answer_replaces_abusive_upstream_output():
@@ -1743,7 +1743,7 @@ def test_facebook_short_price_follow_up_does_not_use_stale_product_context(clien
     generator.close()
 
     assert "cần biết bạn đang hỏi sản phẩm nào" in reply
-    assert "2.250.000" not in reply
+    assert "2.350.000" not in reply
 
 
 def test_facebook_vague_price_then_product_name_returns_price(client, monkeypatch):
@@ -1761,7 +1761,7 @@ def test_facebook_vague_price_then_product_name_returns_price(client, monkeypatc
     )
     generator.close()
 
-    assert "4.687.500đ" in reply
+    assert "4.895.000đ" in reply
     assert "https://inut.vn/solutions/p/datalogger-cong-nghiep" in reply
 
 
