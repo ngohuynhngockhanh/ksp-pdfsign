@@ -39,7 +39,7 @@
   .dated { font-size: 8.8pt; font-style: italic; margin-top: 3px; color: #334155; }
   h1 { text-align: center; font-size: 11.6pt; font-weight: bold; text-transform: uppercase; color: #0f3d68; margin: 6px 0 2px 0; }
   .sub { text-align: center; font-size: 8.8pt; font-style: italic; color: #334155; margin-bottom: 8px; }
-  .sec { font-size: 9.5pt; font-weight: bold; text-transform: uppercase; color: #0f3d68; border-bottom: 1px solid #94a3b8; padding-bottom: 2px; margin: 8px 0 4px 0; }
+  .sec { font-size: 9.5pt; font-weight: bold; text-transform: uppercase; color: #0f3d68; border-bottom: 1px solid #94a3b8; padding-bottom: 2px; margin: 8px 0 4px 0; page-break-after: avoid; break-after: avoid; }
   p { margin: 3.5px 0; text-align: justify; }
   table.tbl { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 8.6pt; }
   table.tbl th, table.tbl td { border: 1px solid #94a3b8; padding: 4.5px 6px; }
@@ -131,21 +131,26 @@
 </div>
 
 <div class="sec">ĐIỀU 3. HIỆU LỰC THANH LÝ</div>
-<p>Hai Bên thống nhất thanh lý hoàn toàn Hợp đồng số <strong>{{ contract_code }}</strong>. <strong>Biên bản thanh lý chỉ có hiệu lực khi Bên B nhận đủ {{ total_amount_vnd_dot }} đồng.</strong> Sau khi Bên A hoàn tất chuyển khoản đủ <strong>{{ total_amount_vnd_dot }} đồng</strong> và Bên B phát hành Hóa đơn điện tử hợp lệ, hai Bên không còn bất kỳ công nợ hay khiếu nại tài chính nào đối với nhau phát sinh từ Hợp đồng này./.</p>
+<p>Hai Bên thống nhất thanh lý hoàn toàn Hợp đồng số <strong>{{ contract_code }}</strong>. <strong>Biên bản thanh lý chỉ có hiệu lực khi Bên B nhận đủ {{ total_amount_vnd_dot }} đồng.</strong> Sau khi Bên A hoàn tất chuyển khoản đủ <strong>{{ total_amount_vnd_dot }} đồng</strong> và Bên B phát hành Hóa đơn điện tử hợp lệ, hai Bên không còn bất kỳ công nợ hay khiếu nại tài chính nào đối với nhau phát sinh từ Hợp đồng này.{% if signing_mode == 'paper' %} Biên bản được lập thành 02 bản giấy có giá trị pháp lý như nhau, mỗi Bên giữ 01 bản.{% endif %}/.</p>
 
 <div class="signs">
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN A (CHỦ SỞ HỮU)</div>
-    <div class="hint">(Ký số, đóng dấu)</div>
+    <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên và đóng dấu){% else %}(Ký số, đóng dấu){% endif %}</div>
     <div class="space">{% if inut_wet_stamp_data_uri %}<img src="{{ inut_wet_stamp_data_uri }}" alt="Con dấu và chữ ký INUT" style="height:78px; max-width:175px; object-fit:contain;">{% endif %}</div>
     <div class="name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
+    <div style="font-size:8.3pt; font-style:italic; color:#334155;">Giám đốc Công ty CP ĐT&amp;PT Công nghệ INUT</div>
     {% if inut_wet_stamp_data_uri %}<div style="height:64px; margin-top:4px;"></div>{% endif %}
   </div>
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN B ({{ hkd_name }})</div>
-    <div class="hint">(Chủ hộ ký điện tử eKYC)</div>
+    <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên){% else %}(Chủ hộ ký điện tử eKYC){% endif %}</div>
     <div class="space">
-      {% if acc_owner_signature_data %}
+      {% if signing_mode == 'paper' %}
+        {% if acc_owner_signature_data %}
+        <img src="{{ acc_owner_signature_data }}" alt="Chữ ký Chủ HKD" style="max-height:70px; max-width:170px; object-fit:contain;">
+        {% endif %}
+      {% elif acc_owner_signature_data %}
       <div style="display:flex; justify-content:center; align-items:center; gap:10px;">
         <img src="{{ acc_owner_signature_data }}" alt="Chữ ký Chủ HKD" style="max-height:66px; max-width:155px; object-fit:contain;">
         {% if acc_owner_face_photo_data %}
@@ -158,6 +163,7 @@
       {% endif %}
     </div>
     <div class="name">{{ owner_name }}</div>
+    <div style="font-size:8.3pt; font-style:italic; color:#334155;">Chủ {{ hkd_name }}</div>
   </div>
 </div>
 </body>
