@@ -118,6 +118,9 @@ Khi thực hiện đối soát các khoản thanh toán mua hàng hóa/dịch v�
   2. **Ngày giao dịch / Hạch toán (Transaction Date)**: Thời điểm Core Banking ghi sổ.
 * Nếu lệnh chuyển tiền thực hiện vào chiều tối muộn hoặc **ngày nghỉ (Thứ Bảy, Chủ Nhật)**, ngân hàng có thể hạch toán sang ngày làm việc tiếp theo.
   * *Ví dụ*: HĐ 573 Song Long xuất ngày `16/08/2026` (Chủ nhật). Lệnh chuyển tiền Techcombank thực hiện lúc `17:07 ngày 16/08/2026` ($\Delta = 0$). Ngân hàng hạch toán sang ngày `17/08/2026`. Thực tế giao dịch phát sinh hoàn toàn cùng ngày với hóa đơn.
+* **Quy ước đọc ảnh chứng từ (`bank_proof` / UNC) Techcombank Business (TK `79713`)**:
+  * Ảnh chụp màn hình ***"Tạo yêu cầu chuyển khoản thành công"*** (*"Ngay sau khi phê duyệt thành công"*, không hiển thị mã `FT...`) được tính là **đã chuyển khoản xong** (ví dụ thực tế: HĐGK `#2` Fuji `4.999.000đ` ngày `10/10/2026 10:46 SA` lưu đúng màn hình này và khớp sao kê `FT26283065773295` lúc `10:46:13`).
+  * **Không** cảnh báo chưa duyệt lệnh hay yêu cầu mở app xác nhận lại trừ khi người nhận báo chưa nhận được tiền; nếu tháng đó chưa import sao kê thì chỉ ghi chú *"chưa có sao kê T{MM}/{YYYY} để khớp mã FT"*.
 
 ### 4.3. Quy tắc Lọc Đối Tượng & Yêu Cầu Hợp Đồng Kinh Tế
 * **Phạm vi kiểm tra**: Chỉ xét các hóa đơn mua vào thương mại có tổng thanh toán **$\ge 5.000.000$ VNĐ** (theo yêu cầu quản trị nội bộ và kiểm soát rủi ro thuế).
