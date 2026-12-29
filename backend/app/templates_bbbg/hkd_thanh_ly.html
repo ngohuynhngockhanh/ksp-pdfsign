@@ -60,7 +60,8 @@
   .signs .col { width: 48%; text-align: center; }
   .signs .role { font-weight: bold; font-size: 9.2pt; text-transform: uppercase; }
   .signs .hint { font-size: 8.2pt; font-style: italic; color: #475569; }
-  .signs .space { min-height: 82px; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 4px 0; }
+  .signs .space { min-height: 84px; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 4px 0; }
+  .lio-sign-marker { position: absolute; left: 16px; top: 8px; color: #ffffff; font-size: 1pt; line-height: 1; user-select: none; }
   .signs .name { font-weight: bold; font-size: 9.4pt; text-transform: uppercase; }
 </style>
 </head>
@@ -131,12 +132,13 @@
 </div>
 
 <div class="sec">ĐIỀU 3. HIỆU LỰC THANH LÝ</div>
-<p>Hai Bên thống nhất thanh lý hoàn toàn Hợp đồng số <strong>{{ contract_code }}</strong>. <strong>Biên bản thanh lý chỉ có hiệu lực khi Bên B nhận đủ {{ total_amount_vnd_dot }} đồng.</strong> Sau khi Bên A hoàn tất chuyển khoản đủ <strong>{{ total_amount_vnd_dot }} đồng</strong> và Bên B phát hành Hóa đơn điện tử hợp lệ, hai Bên không còn bất kỳ công nợ hay khiếu nại tài chính nào đối với nhau phát sinh từ Hợp đồng này.{% if signing_mode == 'paper' %} Biên bản được lập thành 02 bản giấy có giá trị pháp lý như nhau, mỗi Bên giữ 01 bản.{% endif %}/.</p>
+{% set use_lio_digital = (not acc_owner_signature_data) and (hkd_tax_code == '054202003668') %}
+<p>Hai Bên thống nhất thanh lý hoàn toàn Hợp đồng số <strong>{{ contract_code }}</strong>. <strong>Biên bản thanh lý chỉ có hiệu lực khi Bên B nhận đủ {{ total_amount_vnd_dot }} đồng.</strong> Sau khi Bên A hoàn tất chuyển khoản đủ <strong>{{ total_amount_vnd_dot }} đồng</strong> và Bên B phát hành Hóa đơn điện tử hợp lệ, hai Bên không còn bất kỳ công nợ hay khiếu nại tài chính nào đối với nhau phát sinh từ Hợp đồng này.{% if use_lio_digital %} Biên bản được lập dưới dạng thông điệp dữ liệu, ký bằng chữ ký số của hai Bên theo Luật Giao dịch điện tử số 20/2023/QH15 và có giá trị pháp lý như bản giấy.{% elif signing_mode == 'paper' %} Biên bản được lập thành 02 bản giấy có giá trị pháp lý như nhau, mỗi Bên giữ 01 bản.{% endif %}/.</p>
 
 <div class="signs">
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN A (CHỦ SỞ HỮU)</div>
-    <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên và đóng dấu){% else %}(Ký số, đóng dấu){% endif %}</div>
+    <div class="hint">{% if use_lio_digital %}(Ký số, đóng dấu){% elif signing_mode == 'paper' %}(Ký, ghi rõ họ tên và đóng dấu){% else %}(Ký số, đóng dấu){% endif %}</div>
     <div class="space">{% if inut_wet_stamp_data_uri %}<img src="{{ inut_wet_stamp_data_uri }}" alt="Con dấu và chữ ký INUT" style="height:78px; max-width:175px; object-fit:contain;">{% endif %}</div>
     <div class="name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
     <div style="font-size:8.3pt; font-style:italic; color:#334155;">Giám đốc Công ty CP ĐT&amp;PT Công nghệ INUT</div>
@@ -144,9 +146,11 @@
   </div>
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN B ({{ hkd_name }})</div>
-    <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên){% else %}(Chủ hộ ký điện tử eKYC){% endif %}</div>
+    <div class="hint">{% if use_lio_digital %}(Ký số){% elif signing_mode == 'paper' %}(Ký, ghi rõ họ tên){% else %}(Chủ hộ ký điện tử eKYC){% endif %}</div>
     <div class="space">
-      {% if signing_mode == 'paper' %}
+      {% if use_lio_digital %}
+        <span class="lio-sign-marker">[[LIO_SIGN]]</span>
+      {% elif signing_mode == 'paper' %}
         {% if acc_owner_signature_data %}
         <img src="{{ acc_owner_signature_data }}" alt="Chữ ký Chủ HKD" style="max-height:70px; max-width:170px; object-fit:contain;">
         {% endif %}

@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from . import nas, storage, telegram
 from .config import Settings, get_settings
-from .db import Document, TelegramConnection, User, get_session
+from .db import Document, HkdContract, TelegramConnection, User, get_session
 from .security_utils import safe_http_get, validate_outbound_url
 
 logger = logging.getLogger(__name__)
@@ -279,6 +279,27 @@ def _apply_signed_pdf_bytes(
     if placement_method:
         d.lio_placement_method = placement_method
     d.lio_reason = ""
+
+    # Nếu hồ sơ thuộc luồng Hợp đồng HKD -> đồng bộ bản PDF đã đủ chữ ký số 2 bên về HkdContract
+    if d.source_system == "hkd_contract" and d.source_external_id:
+        ext_parts = d.source_external_id.split("_", 1)
+        if len(ext_parts) == 2 and ext_parts[0].isdigit():
+            hkd_c = db.get(HkdContract, int(ext_parts[0]))
+            if hkd_c is not None:
+                kind = ext_parts[1].upper()
+                if kind == "BBNT":
+                    hkd_c.acceptance_pdf_doc_id = new_doc_id
+                    hkd_c.is_acceptance_signed_by_owner = True
+                    hkd_c.acceptance_owner_signed_at = _now()
+                elif kind == "TL":
+                    hkd_c.liquidation_pdf_doc_id = new_doc_id
+                    hkd_c.is_acceptance_signed_by_owner = True
+                    hkd_c.acceptance_owner_signed_at = _now()
+                elif kind == "HD":
+                    hkd_c.contract_pdf_doc_id = new_doc_id
+                    hkd_c.is_signed_by_owner = True
+                hkd_c.updated_at = _now()
+
     db.commit()
     db.refresh(d)
 

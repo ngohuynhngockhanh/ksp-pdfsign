@@ -56,7 +56,8 @@
   .signs .col { width: 48%; text-align: center; }
   .signs .role { font-weight: bold; font-size: 9.2pt; text-transform: uppercase; }
   .signs .hint { font-size: 8.2pt; font-style: italic; color: #475569; }
-  .signs .space { min-height: 82px; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 4px 0; }
+  .signs .space { min-height: 84px; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 4px 0; }
+  .lio-sign-marker { position: absolute; left: 16px; top: 8px; color: #ffffff; font-size: 1pt; line-height: 1; user-select: none; }
   .signs .name { font-weight: bold; font-size: 9.4pt; text-transform: uppercase; }
   .photo-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
   .photo-card {
@@ -127,12 +128,13 @@
 
 <div class="sec">III. KẾT LUẬN NGHIỆM THU</div>
 <p>1. Bên A xác nhận Bên B đã hoàn thành đầy đủ, đúng tiến độ và đạt <strong>100% tiêu chuẩn kỹ thuật (KPI)</strong> cho toàn bộ {{ items|length }} gói công việc; đồng thời đã bàn giao trọn vẹn mã nguồn, cấu hình, bộ kiểm thử và tài liệu kỹ thuật dự án <strong>{{ project_name }}</strong>.</p>
-<p>2. Biên bản này là căn cứ để Bên B lập, phát hành <strong>Hóa đơn bán hàng điện tử hợp lệ</strong> và Bên A thực hiện thanh toán <strong>100% giá trị Hợp đồng ({{ "{:,.0f}".format(total_amount) }} VNĐ — {{ total_amount_words }})</strong>, đồng thời xác lập toàn bộ quyền sở hữu trí tuệ duy nhất của Bên A theo Điều 3 Hợp đồng.{% if signing_mode == 'paper' %} Biên bản được lập thành 02 bản giấy có giá trị pháp lý như nhau, mỗi Bên giữ 01 bản.{% endif %}/.</p>
+{% set use_lio_digital = (not acc_owner_signature_data) and (hkd_tax_code == '054202003668') %}
+<p>2. Biên bản này là căn cứ để Bên B lập, phát hành <strong>Hóa đơn bán hàng điện tử hợp lệ</strong> và Bên A thực hiện thanh toán <strong>100% giá trị Hợp đồng ({{ "{:,.0f}".format(total_amount) }} VNĐ — {{ total_amount_words }})</strong>, đồng thời xác lập toàn bộ quyền sở hữu trí tuệ duy nhất của Bên A theo Điều 3 Hợp đồng.{% if use_lio_digital %} Biên bản được lập dưới dạng thông điệp dữ liệu, ký bằng chữ ký số của hai Bên theo Luật Giao dịch điện tử số 20/2023/QH15 và có giá trị pháp lý như bản giấy.{% elif signing_mode == 'paper' %} Biên bản được lập thành 02 bản giấy có giá trị pháp lý như nhau, mỗi Bên giữ 01 bản.{% endif %}/.</p>
 
 <div class="signs">
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN A (NGHIỆM THU &amp; NHẬN BÀN GIAO)</div>
-    <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên và đóng dấu){% else %}(Ký số, đóng dấu){% endif %}</div>
+    <div class="hint">{% if use_lio_digital %}(Ký số, đóng dấu){% elif signing_mode == 'paper' %}(Ký, ghi rõ họ tên và đóng dấu){% else %}(Ký số, đóng dấu){% endif %}</div>
     <div class="space">{% if inut_wet_stamp_data_uri %}<img src="{{ inut_wet_stamp_data_uri }}" alt="Con dấu và chữ ký INUT" style="height:78px; max-width:175px; object-fit:contain;">{% endif %}</div>
     <div class="name">Ông NGÔ HUỲNH NGỌC KHÁNH</div>
     <div style="font-size:8.3pt; font-style:italic; color:#334155;">Giám đốc Công ty CP ĐT&amp;PT Công nghệ INUT</div>
@@ -140,9 +142,11 @@
   </div>
   <div class="col">
     <div class="role">ĐẠI DIỆN BÊN B (BÀN GIAO MÃ NGUỒN)</div>
-    <div class="hint">{% if signing_mode == 'paper' %}(Ký, ghi rõ họ tên){% else %}(Chủ hộ ký điện tử eKYC){% endif %}</div>
+    <div class="hint">{% if use_lio_digital %}(Ký số){% elif signing_mode == 'paper' %}(Ký, ghi rõ họ tên){% else %}(Chủ hộ ký điện tử eKYC){% endif %}</div>
     <div class="space">
-      {% if signing_mode == 'paper' %}
+      {% if use_lio_digital %}
+        <span class="lio-sign-marker">[[LIO_SIGN]]</span>
+      {% elif signing_mode == 'paper' %}
         {% if acc_owner_signature_data %}
         <img src="{{ acc_owner_signature_data }}" alt="Chữ ký Chủ HKD" style="max-height:70px; max-width:170px; object-fit:contain;">
         {% endif %}
