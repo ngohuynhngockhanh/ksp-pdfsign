@@ -1286,9 +1286,9 @@ def _calculate_appendix_dates(c: PieceworkContract) -> tuple[datetime, datetime]
         app2_dt = datetime(2026, 11, 7, 9, 8, 23)
         app3_dt = datetime(2026, 11, 7, 9, 14, 37)
     elif is_nebi:
-        # HĐ Khoán hỗ trợ kỹ thuật từ xa 2 nhà yến (HĐĐT số 59 C26TPK ngày 10/11/2026), nghiệm thu cuối tháng 11, thanh toán ngày 01/12/2026
-        app2_dt = datetime(2026, 11, 30, 16, 15, 0)
-        app3_dt = datetime(2026, 12, 1, 9, 30, 0)
+        # HĐ Khoán hỗ trợ kỹ thuật từ xa 2 nhà yến Nhơn Đông & Nhà 716 (HĐĐT số 59/C26TPK ngày 10/11/2026), nghiệm thu & thanh toán UNC Techcombank 1.000.000đ ngày 29/12/2026 (16:24)
+        app2_dt = datetime(2026, 12, 29, 15, 42, 18)
+        app3_dt = datetime(2026, 12, 29, 16, 29, 43)
     elif is_kaly:
         # HĐ Khoán cài đặt & cấu hình AI Camera từ xa cụm sân Kaly Pickleball ký 10/11/2026, hoàn thành nghiệm thu & thanh toán ngày 04/12/2026 (chuyển khoản Techcombank lúc 15:17)
         app2_dt = datetime(2026, 12, 4, 14, 12, 37)
@@ -1343,7 +1343,8 @@ def render_appendix2_pdf(c: PieceworkContract) -> bytes:
         or ("05122026-10" in code_up_app2)
     )
     is_hoang_sa_app2 = (c.contract_type != "mua_ban_ca_nhan") and ("HOANGSA" in code_up_app2 or "HOANG_SA" in code_up_app2)
-    not_custom_app2 = (not is_dossier_app2) and (not is_kaly_nguyenhue_app2) and (not is_hoang_sa_app2)
+    is_nebi_app2 = (c.contract_type != "mua_ban_ca_nhan") and (not is_hoang_sa_app2) and ("NEBI" in code_up_app2 or "PYMID" in code_up_app2 or c.id == 7)
+    not_custom_app2 = (not is_dossier_app2) and (not is_kaly_nguyenhue_app2) and (not is_hoang_sa_app2) and (not is_nebi_app2)
     ctx = {
         "contract_code": c.contract_code,
         "contract_date_display": contract_date_display,
@@ -1370,6 +1371,7 @@ def render_appendix2_pdf(c: PieceworkContract) -> bytes:
         "is_kaly": not_custom_app2 and ("KALY" in code_up_app2),
         "is_kaly_nguyenhue": is_kaly_nguyenhue_app2,
         "is_hoang_sa": is_hoang_sa_app2,
+        "is_nebi": is_nebi_app2,
         "is_dossier": is_dossier_app2,
         "payment_method": "cash" if (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash" else "bank_transfer",
         "is_cash": (getattr(c, "payment_method", "bank_transfer") or "bank_transfer") == "cash",
