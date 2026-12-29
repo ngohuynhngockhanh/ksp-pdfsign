@@ -531,8 +531,8 @@ def test_publish_idempotent_and_verify_and_telegram(tmp_path: Path) -> None:
     assert md_item["is_pinned"] is True and md_item["sort_order"] == 10
     assert pdf_item["is_pinned"] is True and pdf_item["sort_order"] == 20
     assert png_item["section_tag"] == "screenshot" and "Sơ đồ kiến trúc" in png_item["note"]
-    # Share link notify_telegram defaults to False
-    assert fake.shares[m1["share_id"]]["notify_telegram"] is False
+    # Share link notify_telegram defaults to True (Video Delivery Gate tracking on by default)
+    assert fake.shares[m1["share_id"]]["notify_telegram"] is True
 
     # 2nd publish (idempotent — unchanged files skipped, token preserved)
     m2 = ci.publish_bundle(
@@ -633,3 +633,41 @@ def test_run_pipeline_halts_immediately_on_lint_failure(tmp_path: Path) -> None:
     # Must NOT have generated PDF or .publish-result.json after lint failed!
     assert not (bdir / "Huong_Dan_Test.pdf").exists()
     assert not (bdir / ci.PUBLISH_RESULT_FILENAME).exists()
+
+
+def test_notify_drive_opens_default_true_and_opt_out(tmp_path: Path) -> None:
+    parser = ci.build_arg_parser()
+
+    # Default True on both publish and run; --notify-drive-opens backward-compatible; --no-notify-drive-opens opts out
+    for cmd in ("publish", "run"):
+        base_argv = [cmd, str(tmp_path), "--project-code", "TEST-NOTIFY", "--folder-name", "Test Notify"]
+        assert parser.parse_args(base_argv).notify_drive_opens is True
+        assert parser.parse_args([*base_argv, "--notify-drive-opens"]).notify_drive_opens is True
+        assert parser.parse_args([*base_argv, "--no-notify-drive-opens"]).notify_drive_opens is False
+
+    # End-to-end mock publish with explicit opt-out sets notify_telegram=False on create & reuse
+    bdir = _create_golden_bundle(tmp_path)
+    assert ci.build_and_verify_pdf(bdir).passed
+    fake = _FakeKspDriveServer()
+    client = httpx.Client(base_url="http://127.0.0.1:2032", transport=httpx.MockTransport(fake.handler))
+    try:
+        m_off = ci.publish_bundle(
+            bdir,
+            project_code="GUIDE-OPT-OUT",
+            folder_name="Opt Out Tracking",
+            notify_drive_opens=False,
+            http_client=client,
+        )
+        assert fake.shares[m_off["share_id"]]["notify_telegram"] is False
+
+        # Re-publishing with default (True) re-enables notify_telegram on reused share
+        m_on = ci.publish_bundle(
+            bdir,
+            project_code="GUIDE-OPT-OUT",
+            folder_name="Opt Out Tracking",
+            http_client=client,
+        )
+        assert m_on["share_id"] == m_off["share_id"]
+        assert fake.shares[m_on["share_id"]]["notify_telegram"] is True
+    finally:
+        client.close()

@@ -964,7 +964,7 @@ def publish_bundle(
     customer_name: str = "Đội Video (Nhâm) — iNut JSC",
     description: str = "",
     share_label: str = "",
-    notify_drive_opens: bool = False,
+    notify_drive_opens: bool = True,
     api_base: str = DEFAULT_API_BASE,
     token_file: str | None = None,
     http_client: httpx.Client | None = None,
@@ -1639,7 +1639,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_pub.add_argument("--customer", default="Đội Video (Nhâm) — iNut JSC")
     p_pub.add_argument("--description", default="")
     p_pub.add_argument("--share-label", default="")
-    p_pub.add_argument("--notify-drive-opens", action="store_true")
+    p_pub.add_argument(
+        "--notify-drive-opens",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Bật/tắt báo Telegram khi khách xem link Drive (mặc định: bật)",
+    )
     p_pub.add_argument("--api-base", default=DEFAULT_API_BASE)
     p_pub.add_argument("--token-file", default=None)
     p_pub.add_argument("--json", action="store_true")
@@ -1678,7 +1683,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--chat-id", default=None)
     p_run.add_argument("--strict-editorial", action="store_true")
     p_run.add_argument("--forbid-regex", action="append", default=[])
-    p_run.add_argument("--notify-drive-opens", action="store_true")
+    p_run.add_argument(
+        "--notify-drive-opens",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Bật/tắt báo Telegram khi khách xem link Drive (mặc định: bật)",
+    )
     p_run.add_argument("--skip-playwright", action="store_true")
     p_run.add_argument("--skip-telegram", action="store_true")
     p_run.add_argument("--dry-run-telegram", action="store_true")
