@@ -11,6 +11,7 @@ import os
 import random
 import re
 import secrets
+import shutil
 import subprocess
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -1724,8 +1725,17 @@ def sync_hkd_contract_drive(
         if not Path(env.get("HOME", ""), ".config/rclone/rclone.conf").exists() and Path("/home/ksp/.config/rclone/rclone.conf").exists():
             env["HOME"] = "/home/ksp"
 
+        rclone_bin = shutil.which("rclone")
+        if not rclone_bin:
+            for cand in (Path.home() / ".local/bin/rclone", Path("/home/ksp/.local/bin/rclone")):
+                if cand.is_file():
+                    rclone_bin = str(cand)
+                    break
+        if not rclone_bin:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Không tìm thấy công cụ rclone trên máy chủ")
+
         r_copy = subprocess.run(
-            ["rclone", "copy", str(tmp), f"vnmap-drive:{folder_path}", "--transfers", "4"],
+            [rclone_bin, "copy", str(tmp), f"vnmap-drive:{folder_path}", "--transfers", "4"],
             capture_output=True,
             text=True,
             timeout=120,
@@ -1735,7 +1745,7 @@ def sync_hkd_contract_drive(
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Lỗi rclone sync Drive: {r_copy.stderr.strip()[:300]}")
 
         r_link = subprocess.run(
-            ["rclone", "link", f"vnmap-drive:{folder_path}"],
+            [rclone_bin, "link", f"vnmap-drive:{folder_path}"],
             capture_output=True,
             text=True,
             timeout=30,
