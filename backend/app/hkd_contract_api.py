@@ -1722,8 +1722,10 @@ def sync_hkd_contract_drive(
                 exported.append(fname)
 
         env = dict(os.environ)
+        cfg_args: list[str] = []
         if not Path(env.get("HOME", ""), ".config/rclone/rclone.conf").exists() and Path("/home/ksp/.config/rclone/rclone.conf").exists():
             env["HOME"] = "/home/ksp"
+            cfg_args = ["--config", "/home/ksp/.config/rclone/rclone.conf"]
 
         rclone_bin = shutil.which("rclone")
         if not rclone_bin:
@@ -1734,8 +1736,9 @@ def sync_hkd_contract_drive(
         if not rclone_bin:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Không tìm thấy công cụ rclone trên máy chủ")
 
+        bind_ip = (getattr(get_settings(), "accountant_drive_bind", "") or "0.0.0.0").strip()
         r_copy = subprocess.run(
-            [rclone_bin, "copy", str(tmp), f"vnmap-drive:{folder_path}", "--transfers", "4"],
+            [rclone_bin, *cfg_args, "copy", str(tmp), f"vnmap-drive:{folder_path}", "--transfers", "4", "--bind", bind_ip],
             capture_output=True,
             text=True,
             timeout=120,
@@ -1745,7 +1748,7 @@ def sync_hkd_contract_drive(
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Lỗi rclone sync Drive: {r_copy.stderr.strip()[:300]}")
 
         r_link = subprocess.run(
-            [rclone_bin, "link", f"vnmap-drive:{folder_path}"],
+            [rclone_bin, *cfg_args, "link", f"vnmap-drive:{folder_path}", "--bind", bind_ip],
             capture_output=True,
             text=True,
             timeout=30,
