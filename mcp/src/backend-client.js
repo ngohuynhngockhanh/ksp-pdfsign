@@ -120,7 +120,12 @@ const READ_ROUTES = {
   bidding_attachments: ({ args }) => [`/api/bidding/tenders/${segment(args.id || args.query)}/attachments`],
   bidding_competitors: ({ args }) => [`/api/bidding/tenders/${segment(args.id || args.query)}/competitors`],
   inventory_warehouses: () => ['/api/inv/warehouses'],
-  inventory_items: ({ args }) => ['/api/inv/items', { q: args.query, ...(args.filters || {}) }],
+  inventory_items: ({ args }) => {
+    if (args.filters?.resource === 'suggest_code') {
+      return ['/api/inv/items/suggest-code', { prefix: args.filters?.prefix || 'HH' }]
+    }
+    return ['/api/inv/items', { q: args.query, ...(args.filters || {}) }]
+  },
   inventory_stock: ({ args }) => stockRoute(args),
   inventory_purchases: ({ args }) => ['/api/inv/purchase', args.filters || {}],
   inventory_sales: ({ args }) => ['/api/inv/sale', args.filters || {}],
@@ -439,6 +444,14 @@ export class BackendClient {
       if (payload.do_import !== undefined) query.do_import = payload.do_import
       if (payload.send_telegram !== undefined) query.send_telegram = payload.send_telegram
       return { method: 'POST', path: '/api/tax/auto-sync', query }
+    }
+    if (toolName === 'inventory_items' && args?.operation === 'merge') {
+      const payload = args.payload || {}
+      return {
+        method: 'POST',
+        path: '/api/inv/items/merge',
+        query: { source_id: payload.source_id, target_id: payload.target_id },
+      }
     }
     if (toolName === 'tax_status' && filters.resource) {
       const resources = { credentials: '/api/tax/credentials', session: '/api/tax/session', policy: '/api/tax/policy', auto_sync: '/api/tax/auto-sync/status' }

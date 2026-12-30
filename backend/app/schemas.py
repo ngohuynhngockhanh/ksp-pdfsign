@@ -471,6 +471,7 @@ class InvItemCreate(BaseModel):
 
 
 class InvItemUpdate(BaseModel):
+    ma_hang: str | None = None
     ten: str | None = None
     dvt: str | None = None
     note: str | None = None

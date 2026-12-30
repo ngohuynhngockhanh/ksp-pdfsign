@@ -180,6 +180,7 @@ def validate_pairs(db: Session, pairs: set[tuple[int, int]]) -> None:
     Tu dong lan truyen gia thanh lenh san xuat (production rollup) neu co sx_out thay doi.
     """
     to_process = set(pairs)
+    all_processed: set[tuple[int, int]] = set()
     all_violations: list[Violation] = []
     max_passes = 15
 
@@ -190,6 +191,7 @@ def validate_pairs(db: Session, pairs: set[tuple[int, int]]) -> None:
         to_process = set()
 
         for item_id, wh_id in current_pairs:
+            all_processed.add((item_id, wh_id))
             all_violations.extend(replay(db, item_id, wh_id))
 
         affected_prods: set[int] = set()
@@ -260,6 +262,41 @@ def validate_pairs(db: Session, pairs: set[tuple[int, int]]) -> None:
                 v.ma_hang = it.ma_hang
                 v.ten = it.ten
         raise NegativeStockError(all_violations)
+
+    # Dong bo lai gia_von / tong_gia_von tren cac phieu xuat kho (posted) bi anh huong
+    affected_issues: set[int] = set()
+    for item_id, wh_id in all_processed:
+        for m in db.scalars(
+            select(InvMove).where(
+                InvMove.item_id == item_id,
+                InvMove.warehouse_id == wh_id,
+                InvMove.ref_type == "issue",
+                InvMove.loai == "xuat",
+            )
+        ):
+            if m.ref_id:
+                affected_issues.add(m.ref_id)
+    for iid in affected_issues:
+        iss = db.get(InvIssue, iid)
+        if not iss or iss.status != "posted":
+            continue
+        moves_by_line = {
+            m.ref_line_id: m
+            for m in db.scalars(
+                select(InvMove).where(
+                    InvMove.ref_type == "issue",
+                    InvMove.ref_id == iid,
+                    InvMove.loai == "xuat",
+                )
+            )
+        }
+        tong_gv = 0.0
+        for ln in iss.lines:
+            mv = moves_by_line.get(ln.id)
+            if mv is not None:
+                ln.gia_von = float(mv.gia_tri or 0.0)
+            tong_gv += float(ln.gia_von or 0.0)
+        iss.tong_gia_von = round(tong_gv, 2)
 
 
 @dataclass

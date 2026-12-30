@@ -291,6 +291,102 @@ def apply_opening(db: Session, parsed: dict, ngay: str = "2025-12-31") -> dict:
     }
 
 
+def parse_misa_catalog_xlsx(data: bytes) -> list[dict]:
+    """Doc danh muc vat tu hang hoa MISA (3 cot: Ma | Ten | Kho ngam dinh)."""
+    import openpyxl
+
+    wb = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+    ws = wb.active
+    header_row = None
+    col_ma = col_ten = col_kho = None
+    for r in range(1, min(ws.max_row + 1, 15)):
+        vals = [normalize_name(str(ws.cell(r, c).value or "")) for c in range(1, min(ws.max_column + 1, 15))]
+        if any(v in ("ma", "ma hang", "ma vat tu", "ma vthh") for v in vals) and any(
+            v in ("ten", "ten hang", "ten vat tu", "ten vthh") for v in vals
+        ):
+            header_row = r
+            for idx, v in enumerate(vals, start=1):
+                if col_ma is None and v in ("ma", "ma hang", "ma vat tu", "ma vthh"):
+                    col_ma = idx
+                elif col_ten is None and v in ("ten", "ten hang", "ten vat tu", "ten vthh"):
+                    col_ten = idx
+                elif col_kho is None and ("kho" in v):
+                    col_kho = idx
+            break
+
+    if header_row is None or col_ma is None or col_ten is None:
+        raise ValueError("Không tìm thấy dòng tiêu đề MISA (cần cột 'Mã' và 'Tên')")
+
+    rows: list[dict] = []
+    seen: set[str] = set()
+    for r in range(header_row + 1, ws.max_row + 1):
+        ma_raw = ws.cell(r, col_ma).value
+        ten_raw = ws.cell(r, col_ten).value
+        kho_raw = ws.cell(r, col_kho).value if col_kho else None
+        if ma_raw is None and ten_raw is None:
+            continue
+        ma = str(ma_raw or "").strip()
+        ten = str(ten_raw or "").strip()
+        kho = str(kho_raw or "").strip()
+        if not ma or ma.lower().startswith("số dòng"):
+            continue
+        if ma in seen:
+            continue
+        seen.add(ma)
+        rows.append({"ma_hang": ma[:50], "ten": (ten or ma)[:500], "kho": kho[:50]})
+
+    if not rows:
+        raise ValueError("File MISA không có dòng vật tư nào")
+    return rows
+
+
+def apply_misa_catalog(
+    db: Session, rows: list[dict], *, update_names: bool = False
+) -> dict:
+    """Dong bo danh muc MISA vao inv_items (idempotent, them ma con thieu)."""
+    existing = {it.ma_hang: it for it in db.scalars(select(InvItem))}
+    created = 0
+    updated = 0
+    skipped = 0
+    created_codes: list[str] = []
+
+    for r in rows:
+        ma = r["ma_hang"]
+        ten = r["ten"]
+        kho = r.get("kho") or ""
+        note_misa = f"MISA KT (Kho: {kho})" if kho else "MISA KT"
+        cur = existing.get(ma)
+        if cur is None:
+            obj = InvItem(
+                ma_hang=ma,
+                ten=ten,
+                ten_norm=normalize_name(ten),
+                dvt="",
+                note=note_misa,
+                active=True,
+            )
+            db.add(obj)
+            existing[ma] = obj
+            created += 1
+            created_codes.append(ma)
+        else:
+            if update_names and ten and cur.ten != ten:
+                cur.ten = ten
+                cur.ten_norm = normalize_name(ten)
+                updated += 1
+            else:
+                skipped += 1
+
+    db.commit()
+    return {
+        "total_rows": len(rows),
+        "created": created,
+        "updated": updated,
+        "skipped": skipped,
+        "created_codes": created_codes[:100],
+    }
+
+
 # ---------------------------------------------------------------------------
 # Hoa don mua vao -> draft (XML chinh xac > PDF pdfplumber > AI scan)
 # ---------------------------------------------------------------------------

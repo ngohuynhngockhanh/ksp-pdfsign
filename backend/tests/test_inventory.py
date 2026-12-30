@@ -1029,3 +1029,112 @@ def test_generate_from_sale_links_recipe_and_warns_fractional_bom(client):
         vao_good = [l for l in prod_good.lines if l.chieu == "vao"]
         assert vao_good[0].so_luong == pytest.approx(16.0)
         assert not any("định mức lẻ" in w for w in res_good["warnings"])
+
+
+def test_misa_catalog_import_suggest_code_and_rename(client):
+    """Import danh muc MISA -> suggest-code noi tiep HH/TP/NVL -> doi ma hang."""
+    import openpyxl
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["DANH SÁCH VẬT TƯ, HÀNG HÓA, DỊCH VỤ"])
+    ws.append(["Mã", "Tên", "Kho ngầm định"])
+    ws.append(["HH600", "Màn hình LED 27 inch", "HH"])
+    ws.append(["HH080826", "Cảm biến khí RK300-08", "HH"])
+    ws.append(["HH9056", "Mạch ZenoRTU0105", "HH"])
+    ws.append(["TP0055", "Webcam 4K", "TP"])
+    ws.append(["TP080801", "Thiết bị CheckVar 6C", "TP"])
+    ws.append(["NVL85", "Pin AA vỉ 2", "NVL"])
+    ws.append(["Số dòng = 6"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    raw = buf.getvalue()
+
+    # Dry-run preview
+    r_dry = client.post(
+        "/api/inv/items/import-misa?dry_run=true",
+        files={"file": ("misa.xlsx", raw, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert r_dry.status_code == 200, r_dry.text
+    assert r_dry.json()["to_create"] == 6
+
+    # Apply import
+    r_app = client.post(
+        "/api/inv/items/import-misa?dry_run=false",
+        files={"file": ("misa.xlsx", raw, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert r_app.status_code == 200, r_app.text
+    assert r_app.json()["created"] == 6
+
+    # Idempotent re-import skips all
+    r_again = client.post(
+        "/api/inv/items/import-misa?dry_run=false",
+        files={"file": ("misa.xlsx", raw, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert r_again.status_code == 200
+    assert r_again.json()["created"] == 0
+    assert r_again.json()["skipped"] == 6
+
+    # Suggest-code continues sequentially from MISA (ignoring HH9xxx and 6-digit date codes)
+    assert client.get("/api/inv/items/suggest-code").json()["code"] == "HH601"
+    assert client.get("/api/inv/items/suggest-code?prefix=TP").json()["code"] == "TP0056"
+    assert client.get("/api/inv/items/suggest-code?prefix=NVL").json()["code"] == "NVL86"
+
+    # Rename ma_hang via PATCH + reject duplicate
+    new_id = _mk_item(client, "OLD_CODE", "Hàng đổi mã")
+    r_ren = client.patch(f"/api/inv/items/{new_id}", json={"ma_hang": "HH601"})
+    assert r_ren.status_code == 200, r_ren.text
+    assert r_ren.json()["ma_hang"] == "HH601"
+    assert client.get("/api/inv/items/suggest-code").json()["code"] == "HH602"
+
+    r_dup = client.patch(f"/api/inv/items/{new_id}", json={"ma_hang": "HH600"})
+    assert r_dup.status_code == 409
+
+
+def test_merge_items_updates_all_refs_and_recalculates_issue_cost(client):
+    """Merge 2 ma hang: cap nhat sale/alias/moves va tinh lai gia_von phieu xuat."""
+    import app.db as app_db
+    from app.db import InvItemAlias, InvSale, InvSaleLine
+    from sqlalchemy import select
+
+    wh_hh = _wh(client, "HH")
+    id_a = _mk_item(client, "HH0017", "Camera DH-F4C-LED")
+    id_b = _mk_item(client, "HH9023", "Camera DH-F4C-LED (mã cũ)")
+
+    # Mua A: 2 cai @ 100k (01/01), mua B: 2 cai @ 200k (01/02)
+    _purchase(client, "2026-01-01", [(id_a, wh_hh, 2, 100_000)], so_hd="M1")
+    _purchase(client, "2026-02-01", [(id_b, wh_hh, 2, 200_000)], so_hd="M2")
+    # Xuat A ngay 01/03 (2 cai -> truoc merge la 200k; sau merge gia BQ = 150k -> 300k)
+    iss_a, _ = _issue(client, "2026-03-01", [(id_a, wh_hh, 2)])
+    # Xuat B ngay 01/04 (2 cai -> truoc merge la 400k; sau merge gia BQ = 150k -> 300k)
+    iss_b, _ = _issue(client, "2026-04-01", [(id_b, wh_hh, 2)])
+
+    # Gan them sale line + alias tren ma B (de dam bao merge khong bo sot)
+    with app_db._SessionLocal() as db:
+        sale = InvSale(
+            so_hd="S99", ky_hieu="C26T", mst_mua="0101010101", ten_mua="KH Merge",
+            ngay="2026-04-01", tong_truoc_thue=500000, tong_thue=40000, tong_tien=540000, status="reviewed",
+        )
+        db.add(sale)
+        db.add(InvSaleLine(
+            invoice=sale, stt=1, ten_raw="Camera B", dvt="Cái", so_luong=2,
+            don_gia_ban=250000, thanh_tien=500000, item_id=id_b, warehouse_id=wh_hh,
+        ))
+        db.add(InvItemAlias(ten_norm="camera dh-f4c-led ma cu", mst_ban="0123456789", item_id=id_b, warehouse_id=wh_hh))
+        db.commit()
+
+    r_merge = client.post(f"/api/inv/items/merge?source_id={id_b}&target_id={id_a}")
+    assert r_merge.status_code == 200, r_merge.text
+    assert r_merge.json()["ma_hang"] == "HH0017"
+
+    # Kiem tra phieu xuat da duoc tinh lai tong_gia_von theo gia BQ moi (150k x 2 = 300k)
+    issues = {x["id"]: x for x in client.get("/api/inv/issues").json()}
+    assert issues[iss_a]["tong_gia_von"] == pytest.approx(300_000)
+    assert issues[iss_b]["tong_gia_von"] == pytest.approx(300_000)
+
+    # Kiem tra sale line & alias da chuyen sang id_a
+    with app_db._SessionLocal() as db:
+        sl = db.scalars(select(InvSaleLine).where(InvSaleLine.ten_raw == "Camera B")).first()
+        assert sl is not None and sl.item_id == id_a
+        al = db.scalars(select(InvItemAlias).where(InvItemAlias.ten_norm == "camera dh-f4c-led ma cu")).first()
+        assert al is not None and al.item_id == id_a

@@ -282,3 +282,29 @@ test('clabel_ble_print MCP routes post-production suite labels safely', async ()
     assert.equal(calls.at(-1).url, `http://127.0.0.1:2032${path}`)
   }
 })
+
+test('inventory_items MCP routes suggest_code prefix, rename update, and merge query params', async () => {
+  const calls = []
+  const client = new BackendClient({
+    username: 'admin',
+    password: 'fixture',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options })
+      if (String(url).endsWith('/api/login')) return response(200, {}, { 'set-cookie': 'ksp_session=fixture' })
+      return response(200, { ok: true })
+    },
+  })
+
+  await client.dispatch('inventory_items', { filters: { resource: 'suggest_code', prefix: 'TP' } })
+  assert.equal(calls.at(-1).options.method, 'GET')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/inv/items/suggest-code?prefix=TP')
+
+  await client.dispatch('inventory_items', { operation: 'update', payload: { id: 12, ma_hang: 'HH601' } })
+  assert.equal(calls.at(-1).options.method, 'PATCH')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/inv/items/12')
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body), { id: 12, ma_hang: 'HH601' })
+
+  await client.dispatch('inventory_items', { operation: 'merge', payload: { source_id: 66, target_id: 52 } })
+  assert.equal(calls.at(-1).options.method, 'POST')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/inv/items/merge?source_id=66&target_id=52')
+})

@@ -180,24 +180,73 @@ def list_items(
         stmt = stmt.where(
             InvItem.ten.ilike(like) | InvItem.ma_hang.ilike(like) | InvItem.ten_norm.ilike(norm)
         )
-    stmt = stmt.order_by(InvItem.ma_hang).limit(1000)
+    stmt = stmt.order_by(InvItem.ma_hang).limit(5000)
     return [_item_out(i) for i in db.scalars(stmt)]
 
 
+_MISA_SEQ_PATTERNS = {
+    # Bo qua ma cu HH9xxx (tu sinh truoc dong bo MISA) va ma dang ngay 6+ chu so (vd HH080826)
+    "HH": (re.compile(r"^HH([1-8]\d{2,3})$"), 3),
+    "TP": (re.compile(r"^TP0*(\d{1,4})$"), 4),
+    "NVL": (re.compile(r"^NVL0*(\d{1,4})$"), 0),
+}
 _HH9_RE = re.compile(r"^HH9(\d{3,})$")
 
 
 @router.get("/items/suggest-code")
 def suggest_item_code(
-    user: CurrentUser = Depends(require_admin), db: Session = Depends(get_session)
+    prefix: str = "HH",
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
 ):
-    """Goi y ma hang tiep theo trong day HH9xxx (danh cho hang moi phat sinh tu import)."""
+    """Goi y ma hang tiep theo noi tiep danh muc MISA ke toan (HH6xx+, TP00xx+, NVLxx+)."""
+    pfx = (prefix or "HH").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9_]{1,12}", pfx):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Prefix mã hàng không hợp lệ")
+    existing = {ma for ma in db.scalars(select(InvItem.ma_hang)) if ma}
+    spec = _MISA_SEQ_PATTERNS.get(pfx)
+    if spec:
+        pat, pad = spec
+        best = 0
+        for ma in existing:
+            m = pat.match(ma)
+            if m:
+                best = max(best, int(m.group(1)))
+        if best == 0 and pfx == "HH":
+            # Fallback cho CSDL rong/chua nap MISA: noi tiep HH00xxx hoac HH9xxx neu co
+            for ma in existing:
+                m0 = re.match(r"^HH0*(\d{1,4})$", ma)
+                if m0:
+                    val = int(m0.group(1))
+                    if val < 9000:
+                        best = max(best, val)
+            if best == 0:
+                best_legacy = 0
+                for ma in existing:
+                    m9 = _HH9_RE.match(ma)
+                    if m9:
+                        best_legacy = max(best_legacy, int(m9.group(1)))
+                if best_legacy > 0:
+                    cand = f"HH9{best_legacy + 1:03d}"
+                    return {"code": cand, "prefix": pfx}
+        nxt = best + 1
+        while True:
+            cand = f"{pfx}{nxt:0{pad}d}" if pad else f"{pfx}{nxt}"
+            if cand not in existing:
+                return {"code": cand, "prefix": pfx}
+            nxt += 1
+
+    # Custom prefix
+    pat = re.compile(rf"^{re.escape(pfx)}0*(\d{{1,5}})$")
     best = 0
-    for ma in db.scalars(select(InvItem.ma_hang)):
-        m = _HH9_RE.match(ma or "")
+    for ma in existing:
+        m = pat.match(ma)
         if m:
             best = max(best, int(m.group(1)))
-    return {"code": f"HH9{best + 1:03d}"}
+    nxt = best + 1
+    while f"{pfx}{nxt}" in existing:
+        nxt += 1
+    return {"code": f"{pfx}{nxt}", "prefix": pfx}
 
 
 def _last_thue_suat(db: Session, item_id: int) -> float:
@@ -290,6 +339,22 @@ def update_item(
     it = db.get(InvItem, item_id)
     if not it:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy mặt hàng")
+    old_ma = it.ma_hang
+    renamed = False
+    if body.ma_hang is not None:
+        new_ma = body.ma_hang.strip()
+        if not new_ma:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mã hàng không được để trống")
+        if new_ma != it.ma_hang:
+            clash = db.scalars(
+                select(InvItem).where(InvItem.ma_hang == new_ma, InvItem.id != item_id)
+            ).first()
+            if clash:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, f"Mã hàng '{new_ma}' đã tồn tại (#{clash.id})"
+                )
+            it.ma_hang = new_ma
+            renamed = True
     if body.ten is not None:
         it.ten = body.ten.strip()
         it.ten_norm = normalize_name(it.ten)
@@ -303,7 +368,53 @@ def update_item(
         it.product_id = body.product_id or None
     db.commit()
     db.refresh(it)
+    if renamed:
+        _audit(db, user, "inv_item_rename", f"{old_ma} → {it.ma_hang}", it.ten[:80])
     return _item_out(it)
+
+
+@router.post("/items/import-misa")
+async def import_misa_catalog(
+    file: UploadFile = File(...),
+    dry_run: bool = True,
+    update_names: bool = False,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    """Import danh muc vat tu MISA (3 cot: Ma | Ten | Kho ngam dinh) vao inv_items."""
+    data = await read_upload_limited(file, max_bytes=25 * 1024 * 1024)
+    try:
+        rows = inv_import.parse_misa_catalog_xlsx(data)
+    except ValueError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Không đọc được file Excel MISA: {e}")
+
+    existing = {it.ma_hang: it for it in db.scalars(select(InvItem))}
+    to_create = [r for r in rows if r["ma_hang"] not in existing]
+    to_update = [
+        r for r in rows
+        if r["ma_hang"] in existing and update_names and r["ten"] and existing[r["ma_hang"]].ten != r["ten"]
+    ]
+    if dry_run:
+        return {
+            "dry_run": True,
+            "total_rows": len(rows),
+            "existing": len(rows) - len(to_create),
+            "to_create": len(to_create),
+            "to_update": len(to_update),
+            "preview_create": to_create[:50],
+        }
+
+    res = inv_import.apply_misa_catalog(db, rows, update_names=update_names)
+    _audit(
+        db,
+        user,
+        "inv_misa_import",
+        file.filename or "",
+        f"thêm {res['created']}, cập nhật {res['updated']}, bỏ qua {res['skipped']}",
+    )
+    return {"dry_run": False, **res}
 
 
 @router.post("/items/merge")
@@ -336,23 +447,40 @@ def merge_items(
         m.item_id = target_id
     for ln in db.scalars(select(InvPurchaseLine).where(InvPurchaseLine.item_id == source_id)):
         ln.item_id = target_id
+    for ln in db.scalars(select(InvSaleLine).where(InvSaleLine.item_id == source_id)):
+        ln.item_id = target_id
     for ln in db.scalars(select(InvIssueLine).where(InvIssueLine.item_id == source_id)):
         ln.item_id = target_id
     for ln in db.scalars(select(InvProductionLine).where(InvProductionLine.item_id == source_id)):
         ln.item_id = target_id
+    for ln in db.scalars(select(InvProductionLine).where(InvProductionLine.orig_item_id == source_id)):
+        ln.orig_item_id = target_id
     for ln in db.scalars(select(InvRecipeLine).where(InvRecipeLine.item_id == source_id)):
         ln.item_id = target_id
     for r in db.scalars(select(InvRecipe).where(InvRecipe.output_item_id == source_id)):
         r.output_item_id = target_id
+    for ln in db.scalars(select(InvCustomsLine).where(InvCustomsLine.item_id == source_id)):
+        ln.item_id = target_id
+    existing_aliases = {
+        (a.ten_norm, a.mst_ban)
+        for a in db.scalars(select(InvItemAlias).where(InvItemAlias.item_id == target_id))
+    }
+    for al in list(db.scalars(select(InvItemAlias).where(InvItemAlias.item_id == source_id))):
+        if (al.ten_norm, al.mst_ban) in existing_aliases:
+            db.delete(al)
+        else:
+            al.item_id = target_id
+            existing_aliases.add((al.ten_norm, al.mst_ban))
+    src_ma = src.ma_hang
     db.delete(src)
     db.flush()
     try:
-        inventory.validate_pairs(db, pairs)  # tinh lai gia binh quan + chan am kho
+        inventory.validate_pairs(db, pairs)  # tinh lai gia binh quan + chan am kho + sync phieu xuat
     except NegativeStockError as e:
         db.rollback()
         raise _neg(e)
     db.commit()
-    _audit(db, user, "inv_item_merge", f"{src.ma_hang} → {tgt.ma_hang}", tgt.ten[:80])
+    _audit(db, user, "inv_item_merge", f"{src_ma} → {tgt.ma_hang}", tgt.ten[:80])
     return _item_out(tgt)
 
 
