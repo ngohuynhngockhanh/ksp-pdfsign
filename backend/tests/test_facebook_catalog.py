@@ -24,7 +24,8 @@ def test_public_catalog_has_exactly_three_allowlisted_web_products(monkeypatch):
     assert len(entries) == 3
     assert {entry["url"] for entry in entries} == set(pages)
     assert entries[0]["price_text"] == "2.350.000đ"
-    assert entries[1]["price_text"] == "4.895.000đ"
+    # Datalogger consultation minimum is V1.1 (6.525.000đ), flooring legacy V1 (4.895.000đ)
+    assert entries[1]["price_text"] == "6.525.000đ"
     assert entries[2]["price_text"] == "Liên hệ báo giá theo quy mô"
 
 
@@ -178,7 +179,7 @@ def test_price_discovery_is_consultative_for_vague_price_question():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.895.000đ",
+        "price_text": "6.525.000đ",
         "source": "public-web",
     }]
 
@@ -209,7 +210,7 @@ def test_product_consultation_and_link_are_benefit_led_without_unrequested_price
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.895.000đ",
+        "price_text": "6.525.000đ",
         "source": "public-web",
     }
 
@@ -219,6 +220,7 @@ def test_product_consultation_and_link_are_benefit_led_without_unrequested_price
     assert "thu thập, lưu trữ và xử lý dữ liệu" in consultation
     assert entry["url"] in consultation
     assert "4.895.000" not in consultation
+    assert "6.525.000" not in consultation
     assert "phù hợp nếu bạn cần" not in consultation
     assert "Bạn xem thông tin tại" not in consultation
     assert entry["url"] in link
@@ -233,7 +235,7 @@ def test_consultation_echoes_the_customer_problem_instead_of_a_brochure():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.895.000đ",
+        "price_text": "6.525.000đ",
         "source": "public-web",
     }
 
@@ -256,7 +258,7 @@ def test_problem_hook_prefers_device_scale_over_an_earlier_count():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.895.000đ",
+        "price_text": "6.525.000đ",
         "source": "public-web",
     }
 
@@ -277,7 +279,7 @@ def test_problem_hook_understands_unaccented_messenger_vietnamese():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.895.000đ",
+        "price_text": "6.525.000đ",
         "source": "public-web",
     }
 
@@ -297,7 +299,7 @@ def test_purchase_consultation_echoes_the_customer_problem():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.895.000đ",
+        "price_text": "6.525.000đ",
         "source": "public-web",
     }
 
@@ -309,6 +311,7 @@ def test_purchase_consultation_echoes_the_customer_problem():
     assert "PLC Siemens" in reply
     assert "20 máy" in reply
     assert "4.895.000" not in reply
+    assert "6.525.000" not in reply
 
 
 def test_follow_up_helpers_detect_details_and_answered_discovery():
@@ -351,7 +354,7 @@ def test_solution_hints_suggest_a_public_product_without_infering_price():
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "datalogger"),
-        "price_text": "4.895.000đ",
+        "price_text": "6.525.000đ",
         "source": "public-web",
     }, {
         "key": "rs485",
@@ -428,7 +431,7 @@ def test_problem_hook_never_turns_rs485_ban_into_485_tables(question, expected_h
     assert hook == expected_hook
 
 
-def test_prompt_catalog_exposes_all_five_skus_and_verified_urls():
+def test_prompt_catalog_exposes_active_skus_v11_minimum_and_verified_urls():
     from app import facebook_catalog
 
     entries = [
@@ -445,7 +448,7 @@ def test_prompt_catalog_exposes_all_five_skus_and_verified_urls():
             "name": "iNut Datalogger / iNut PC",
             "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
             "aliases": ("datalogger",),
-            "price_text": "4.895.000đ",
+            "price_text": "6.525.000đ",
             "source": "public-web",
         },
         {
@@ -462,16 +465,17 @@ def test_prompt_catalog_exposes_all_five_skus_and_verified_urls():
     for token in (
         "INUT-SC-R4WF", "2.350.000đ",
         "INUT-SC-R4WF4G", "3.295.000đ",
-        "INUT-SC-DL10", "4.895.000đ",
         "INUT-SC-DL11", "6.525.000đ",
         "INUT-SC-DL20", "9.135.000đ",
         "VNMAP ONE AI", "PGC-ICT-T447-261030", "8.020.000đ", "7.290.909đ",
         "https://inut.vn/solutions/qcvn-industrial-datalogger",
+        "KHÔNG tư vấn dòng V1",
         "VAT 10%", "12 tháng", "10 bộ", "097 276 8491",
         "https://inut.vn/smartcity", "https://inut.vn/solutions/p/cua-cuon",
     ):
         assert token in prompt_catalog
     for stale in (
+        "4.895.000đ",
         "1.800.000đ", "2.250.000đ", "2.525.000đ", "3.156.250đ",
         "3.750.000đ", "4.687.500đ", "5.000.000đ", "6.250.000đ",
         "7.000.000đ", "8.750.000đ", "VAT 8%", "ưu đãi -20%", "3+ bộ",

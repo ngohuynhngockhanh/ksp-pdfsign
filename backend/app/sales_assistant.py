@@ -143,7 +143,7 @@ SALES_PLAYBOOK = (
     "Bám sát đúng bài toán, thiết bị, giao thức, số lượng khách nêu và đọc kỹ LỊCH SỬ HỘI THOẠI TRƯỚC ĐÓ + TRANG KHÁCH ĐANG XEM; "
     "tuyệt đối không lặp câu giới thiệu chung và không hỏi lại điều khách đã nói. "
     "Mỗi lượt giải đáp đúng trọng tâm, đề xuất đúng dòng sản phẩm/SKU và lợi ích thực tế; "
-    "khi báo giá/tư vấn iNut PC (Datalogger), luôn nhấn trọn gói quà tặng 0đ đi kèm (bản quyền FUXA PRO 3,3 triệu + phần mềm Windows iNut PLC Bridge 0đ nạp nhiều PLC từ xa + dựng SCADA mẫu miễn phí theo bản vẽ) "
+    "khi báo giá/tư vấn iNut PC (Datalogger), luôn lấy bản V1.1 (INUT-SC-DL11 · 2GB/16GB · 6.525.000đ gồm VAT 10%) làm cấu hình tối thiểu tiêu chuẩn — KHÔNG tư vấn bản V1 (1GB RAM / INUT-SC-DL10) nữa — đồng thời nhấn trọn gói quà tặng 0đ đi kèm (bản quyền FUXA PRO 3,3 triệu + phần mềm Windows iNut PLC Bridge 0đ nạp nhiều PLC từ xa + dựng SCADA mẫu miễn phí theo bản vẽ) "
     "và chủ động đan xen 1–2 link trải nghiệm phù hợp (https://inut.vn/tour, https://inut.vn/lab, https://inut.vn/video). "
     "Nếu khách vừa để lại SĐT/Zalo trong tin nhắn (hoặc WEB_SESSION_HAS_PHONE: true), xác nhận đã nhận thông tin thân thiện, tóm tắt nhanh cấu hình/SKU đang chốt để kỹ sư liên hệ ngay và tuyệt đối không hỏi lại SĐT; "
     "nếu chưa có SĐT, kết bằng tối đa 1 câu khám phá hoặc chốt bước tiếp theo (gửi bản vẽ dựng SCADA mẫu miễn phí, nhận báo giá PDF, hoặc hẹn kỹ sư gọi lại). "
@@ -525,7 +525,7 @@ def context(
 
 
 _PUBLIC_DOCUMENTED_PRICE_DIGITS = frozenset({
-    "2350000", "3295000", "3300000", "4895000",
+    "2350000", "3295000", "3300000",
     "6525000", "7290909", "8020000", "9135000",
 })
 _NON_PRICE_TECHNICAL_NUMBERS_RE = re.compile(

@@ -1261,7 +1261,7 @@ def _sales_test_catalog() -> list[dict[str, object]]:
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
         "aliases": ("inut datalogger", "data logger", "datalogger"),
-        "price_text": "4.895.000đ",
+        "price_text": "6.525.000đ",
         "source": "public-web",
     }, {
         "key": "billiard",
@@ -1761,7 +1761,8 @@ def test_facebook_vague_price_then_product_name_returns_price(client, monkeypatc
     )
     generator.close()
 
-    assert "4.895.000đ" in reply
+    assert "6.525.000đ" in reply
+    assert "4.895.000đ" not in reply
     assert "https://inut.vn/solutions/p/datalogger-cong-nghiep" in reply
 
 

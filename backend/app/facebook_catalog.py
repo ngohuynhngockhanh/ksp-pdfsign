@@ -53,15 +53,11 @@ PUBLIC_PRODUCT_SPECS: tuple[dict[str, Any], ...] = (
             "inut datalogger", "data logger", "datalogger", "datalogger cong nghiep",
             "inut pc", "edge server", "dl10", "dl11", "dl20",
         ),
+        "min_consult_price": "6.525.000đ",
         "skus": (
             {
-                "code": "INUT-SC-DL10",
-                "label": "V1 · 1GB/8GB (trạm nhỏ ≤10 thiết bị)",
-                "retail_price": "4.895.000đ",
-            },
-            {
                 "code": "INUT-SC-DL11",
-                "label": "V1.1 · 2GB/16GB (nhà máy vừa 10–50 PLC + FUXA)",
+                "label": "V1.1 · 2GB/16GB (cấu hình tối thiểu tiêu chuẩn iNut PC, phổ biến nhất — 1–50 PLC + FUXA)",
                 "retail_price": "6.525.000đ",
             },
             {
@@ -200,6 +196,11 @@ def _is_public_entry(entry: dict[str, Any]) -> bool:
     )
 
 
+def _price_digits(text: str) -> int:
+    digits = re.sub(r"\D", "", str(text or ""))
+    return int(digits) if digits else 0
+
+
 def _fetch_entry(spec: dict[str, Any], timeout: float) -> dict[str, Any]:
     try:
         response = httpx.get(
@@ -215,6 +216,13 @@ def _fetch_entry(spec: dict[str, Any], timeout: float) -> dict[str, Any]:
         if final_host not in {"inut.vn", "www.inut.vn"}:
             return _unavailable_entry(spec)
         price_text = _parse_price(response.text)
+        min_consult_price = str(spec.get("min_consult_price") or "").strip()
+        if (
+            min_consult_price
+            and not price_text.casefold().startswith(("chưa đọc", "liên hệ"))
+            and 0 < _price_digits(price_text) < _price_digits(min_consult_price)
+        ):
+            price_text = min_consult_price
         return {
             "key": spec["key"],
             "name": spec["name"],
@@ -567,6 +575,10 @@ def format_prompt_catalog(entries: list[dict[str, Any]] | None = None) -> str:
         sku_lines = _sku_lines_for_entry(dl)
         if sku_lines:
             lines.extend(sku_lines)
+            lines.append(
+                "  • Lưu ý cấu hình tối thiểu: KHÔNG tư vấn dòng V1 (1GB RAM / INUT-SC-DL10); "
+                "cấu hình tối thiểu tiêu chuẩn iNut PC là từ V1.1 (INUT-SC-DL11 · 2GB/16GB · 6.525.000đ) trở lên."
+            )
         else:
             lines.append(f"  • Giá công khai: {dl.get('price_text', 'Chưa đọc được giá công khai')}")
 

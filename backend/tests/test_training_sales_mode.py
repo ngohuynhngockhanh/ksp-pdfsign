@@ -457,7 +457,7 @@ def _full_public_catalog() -> list[dict[str, object]]:
             "name": "iNut Datalogger / iNut PC",
             "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
             "aliases": ("inut datalogger", "datalogger", "inut pc"),
-            "price_text": "4.895.000đ",
+            "price_text": "6.525.000đ",
             "source": "public-web",
         },
         {
@@ -484,7 +484,7 @@ def test_datalogger_fast_path_value_stacking_passes_sanitizers_as_single_paragra
     assert "\n-" not in reply
     assert not any(line.lstrip().startswith("- ") for line in reply.splitlines())
     for expected in (
-        "từ 4.895.000đ",
+        "từ 6.525.000đ",
         "VAT 10%",
         "10 bộ",
         "FUXA PRO 3,3 triệu",
@@ -494,6 +494,7 @@ def test_datalogger_fast_path_value_stacking_passes_sanitizers_as_single_paragra
         "https://inut.vn/solutions/p/datalogger-cong-nghiep",
     ):
         assert expected in reply
+    assert "4.895.000đ" not in reply
     assert "-20%" not in reply
     assert "VAT 8%" not in reply
 
@@ -664,7 +665,7 @@ def test_facebook_process_message_triggers_lead_alert_only_for_valid_phone_or_ha
         "VNMAP ONE AI (GCN PGC-ICT-T447-261030, đạt QCVN 86:2025/BKHCN và QCVN 117:2023/BTTTT, dùng SIMCom A7680C-LANV) giá niêm yết 8.020.000đ đã gồm VAT 10% (7.290.909đ chưa VAT, thuế GTGT 729.091đ).",
         "4 bộ iNut PC V1.1 (INUT-SC-DL11) giá niêm yết 6.525.000đ/bộ, tổng 26.100.000đ đã gồm VAT 10% (chiết khấu dự án/SI áp dụng từ 10 bộ trở lên).",
         "12 bộ INUT-SC-DL11 niêm yết 6.525.000đ/bộ (tổng niêm yết 78.300.000đ đã gồm VAT 10%), với đơn từ 10 bộ trở lên kỹ sư iNut sẽ gửi báo giá chiết khấu dự án riêng.",
-        "iNut RS485 bản WiFi (INUT-SC-R4WF) 2.350.000đ, bản WiFi+4G (INUT-SC-R4WF4G) 3.295.000đ; Data Logger V1 4.895.000đ, V1.1 6.525.000đ, V2 9.135.000đ (đã gồm VAT 10%, tặng FUXA PRO 3.300.000đ).",
+        "iNut RS485 bản WiFi (INUT-SC-R4WF) 2.350.000đ, bản WiFi+4G (INUT-SC-R4WF4G) 3.295.000đ; Data Logger tối thiểu từ V1.1 6.525.000đ, bản lớn V2 9.135.000đ (đã gồm VAT 10%, tặng FUXA PRO 3.300.000đ).",
     ],
 )
 def test_sales_firewall_allows_vat10_qcvn_and_listed_multiples(approved_reply, monkeypatch):
@@ -694,6 +695,7 @@ def test_sales_firewall_allows_vat10_qcvn_and_listed_multiples(approved_reply, m
         "Giá iNut RS485 WiFi là 2.250.000đ.",
         "Giá ưu đãi -20% cho INUT-SC-R4WF là 1.800.000đ.",
         "Data Logger V1.1 niêm yết 6.250.000đ, ưu đãi còn 5.000.000đ.",
+        "Data Logger V1 giá 4.895.000đ là gói thấp nhất.",
         "Data Logger V1 giá 4.687.500đ, V2 giá 8.750.000đ.",
         "4 bộ INUT-SC-DL11 (6.525.000đ/bộ) áp dụng giảm 5% còn 24.795.000đ.",
     ],
