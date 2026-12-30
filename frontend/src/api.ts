@@ -2951,6 +2951,96 @@ export const api = {
       { method: "DELETE" },
     );
   },
+  async accountingPaymentTiming(params?: {
+    from_date?: string;
+    to_date?: string;
+    threshold_vnd?: number;
+    include_under_threshold?: boolean;
+    q?: string;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.threshold_vnd !== undefined) q.set("threshold_vnd", String(params.threshold_vnd));
+    if (params?.include_under_threshold !== undefined) {
+      q.set("include_under_threshold", String(params.include_under_threshold));
+    }
+    if (params?.q) q.set("q", params.q);
+    const qs = q.toString();
+    return req<AccountingPaymentTimingResp>(
+      `/api/partner-debt/accounting-assist/payment-timing${qs ? `?${qs}` : ""}`,
+    );
+  },
+  accountingPaymentTimingExportUrl(params?: {
+    from_date?: string;
+    to_date?: string;
+    threshold_vnd?: number;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.threshold_vnd !== undefined) q.set("threshold_vnd", String(params.threshold_vnd));
+    const qs = q.toString();
+    return `/api/partner-debt/accounting-assist/payment-timing/export-excel${qs ? `?${qs}` : ""}`;
+  },
+  async accountingUpsertAgreement(
+    purchaseId: number,
+    body: {
+      agreement_status: "needed" | "has_contract" | "weekend_cutoff_ok" | "exempt";
+      contract_number?: string;
+      contract_date?: string;
+      agreed_term_days?: number;
+      agreed_due_date?: string;
+      doc_id?: string;
+      note?: string;
+    },
+  ) {
+    return req<PurchasePaymentAgreementItem>(
+      `/api/partner-debt/accounting-assist/agreements/${purchaseId}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  },
+  async accountingDeleteAgreement(purchaseId: number) {
+    return req<{ ok: boolean }>(
+      `/api/partner-debt/accounting-assist/agreements/${purchaseId}`,
+      { method: "DELETE" },
+    );
+  },
+  async accountingReconcileMisa(files: File[]) {
+    const fd = new FormData();
+    for (const f of files) fd.append("files", f);
+    return req<MisaReconcileResp>("/api/partner-debt/accounting-assist/reconcile-misa", {
+      method: "POST",
+      body: fd,
+    });
+  },
+  async accountingDownloadAnnotatedMisa(files: File[]): Promise<{ blob: Blob; filename: string }> {
+    const fd = new FormData();
+    for (const f of files) fd.append("files", f);
+    const resp = await fetch("/api/partner-debt/accounting-assist/annotate-misa", {
+      method: "POST",
+      credentials: "include",
+      body: fd,
+    });
+    if (!resp.ok) {
+      let msg = `HTTP ${resp.status}`;
+      try {
+        const j = await resp.json();
+        if (j?.detail) msg = String(j.detail);
+      } catch {
+        // ignore
+      }
+      throw new Error(msg);
+    }
+    const cd = resp.headers.get("content-disposition") || "";
+    const m = cd.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i);
+    const filename = m ? decodeURIComponent(m[1] || m[2] || "INUT_DOI_CHIEU_MISA.zip") : "INUT_DOI_CHIEU_MISA.zip";
+    return { blob: await resp.blob(), filename };
+  },
   async nasSyncAll() {
     return req<{ ok: boolean; synced: number; failed: number }>("/api/nas/sync-all", {
       method: "POST",
@@ -7230,6 +7320,160 @@ export interface PartnerDebtDetailResp {
   opening_balances: PartnerOpeningBalanceItem[];
   manual_entries: DebtManualEntryItem[];
   internal_sheet?: PartnerInternalSheetReport | null;
+}
+
+export interface PurchasePaymentAgreementItem {
+  purchase_id: number;
+  partner_mst_norm?: string;
+  agreement_status: "needed" | "has_contract" | "weekend_cutoff_ok" | "exempt";
+  contract_number: string;
+  contract_date: string;
+  agreed_term_days: number;
+  agreed_due_date: string;
+  doc_id: string;
+  note: string;
+  updated_by: string;
+}
+
+export interface PaymentTimingSettlement {
+  source: "bank_tx" | "manual_entry";
+  id: number;
+  txn_date: string;
+  requesting_at: string;
+  requesting_date: string;
+  effective_date: string;
+  amount: number;
+  ref_code: string;
+  kind: string;
+  description: string;
+  match_mode: string;
+}
+
+export interface PaymentTimingInvoiceItem {
+  purchase_id: number;
+  invoice_date: string;
+  invoice_date_vn: string;
+  invoice_number: string;
+  invoice_series: string;
+  ref_code: string;
+  partner_mst_norm: string;
+  partner_mst_display: string;
+  partner_name: string;
+  amount: number;
+  same_day_total: number;
+  same_day_count: number;
+  requires_noncash: boolean;
+  paid_amount: number;
+  unpaid_amount: number;
+  bank_amount: number;
+  cash_amount: number;
+  latest_txn_date: string;
+  latest_txn_date_vn: string;
+  latest_requesting_at: string;
+  days_late_txn: number;
+  days_late_effective: number;
+  compliance_status:
+    | "ok_same_day_or_prepaid"
+    | "weekend_cutoff_ok"
+    | "late_compliant"
+    | "late_needs_contract"
+    | "late_over_contract_term"
+    | "unpaid_ge5m"
+    | "unpaid_ge5m_with_contract"
+    | "cash_violation_ge5m"
+    | "cash_ok_under5m"
+    | "unpaid_under5m"
+    | "exempt";
+  severity: "success" | "info" | "warning" | "danger";
+  action_hint: string;
+  agreed_deadline: string;
+  agreement: PurchasePaymentAgreementItem | null;
+  settlements: PaymentTimingSettlement[];
+}
+
+export interface AccountingPaymentTimingResp {
+  from_date: string;
+  to_date: string;
+  threshold_vnd: number;
+  legal_basis: string[];
+  kpi: {
+    total_invoices: number;
+    ge5m_total_count: number;
+    ge5m_total_amount: number;
+    late_needs_contract_count: number;
+    late_needs_contract_amount: number;
+    late_compliant_count: number;
+    weekend_cutoff_count: number;
+    unpaid_ge5m_count: number;
+    unpaid_ge5m_amount: number;
+    cash_violation_count: number;
+    ok_ge5m_count: number;
+    cash_under5m_count: number;
+    cash_under5m_amount: number;
+    unpaid_under5m_count: number;
+  };
+  items: PaymentTimingInvoiceItem[];
+}
+
+export interface MisaReconcileFinding {
+  ledger_type: "ap_331" | "ar_131";
+  misa_code: string;
+  partner_name: string;
+  partner_mst: string;
+  open_debit: number;
+  open_credit: number;
+  period_debit: number;
+  period_credit: number;
+  end_debit: number;
+  end_credit: number;
+  category:
+    | "misa_misposted_partner"
+    | "misa_missed_bank_tx"
+    | "cash_settled"
+    | "settled_after_period"
+    | "foreign_fx_or_transit"
+    | "needs_confirmation"
+    | "rounding"
+    | "matched_zero";
+  category_label: string;
+  severity: "success" | "info" | "warning" | "danger";
+  note_for_accountant: string;
+  evidence_refs: string[];
+  cash_entries_count: number;
+  cash_entries_amount: number;
+  missed_bank_txs: { date: string; date_vn: string; amount: number; ref: string; desc: string }[];
+  after_period_txs: { date: string; date_vn: string; amount: number; ref: string; desc: string }[];
+}
+
+export interface MisaReconcileResp {
+  period_from: string;
+  period_to: string;
+  uploaded_files: {
+    filename: string;
+    ledger_type: "ap_331" | "ar_131";
+    report_kind: "tong_hop" | "chi_tiet";
+    period_from: string;
+    period_to: string;
+    partner_count: number;
+  }[];
+  kpi: {
+    total_partners: number;
+    cash_settled_count: number;
+    cash_settled_amount: number;
+    misa_error_count: number;
+    misa_missed_bank_count: number;
+    misa_misposted_count: number;
+    settled_after_period_count: number;
+    foreign_fx_count: number;
+    needs_confirmation_count: number;
+    matched_zero_count: number;
+    late_ge5m_period_count: number;
+    late_ge5m_full_year_count: number;
+  };
+  findings: MisaReconcileFinding[];
+  payment_timing_period: AccountingPaymentTimingResp;
+  payment_timing_full_year: AccountingPaymentTimingResp;
+  reply_message: string;
 }
 
 export interface BankStatementItem {

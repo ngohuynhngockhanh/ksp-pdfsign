@@ -16,6 +16,7 @@ test('catalog exposes the complete typed KSP surface without duplicate names', (
   assert.ok(toolNames.includes('partner_debt_individuals'))
   assert.ok(toolNames.includes('partner_debt_card_reconciliation'))
   assert.ok(toolNames.includes('partner_debt_customs_reconciliation'))
+  assert.ok(toolNames.includes('partner_debt_payment_timing'))
   assert.ok(toolNames.includes('hkd_contracts_read'))
   assert.ok(toolNames.includes('hkd_contracts'))
   assert.ok(toolNames.includes('spx'))

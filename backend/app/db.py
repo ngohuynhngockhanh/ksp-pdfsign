@@ -2332,6 +2332,29 @@ class PartnerInternalSheet(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
+class PurchasePaymentAgreement(Base):
+    """Theo doi Hop dong / Thoa thuan tra cham cho hoa don mua vao >= 5tr (ND 181/2025 & 320/2025)."""
+
+    __tablename__ = "purchase_payment_agreements"
+    __table_args__ = (
+        UniqueConstraint("purchase_id", name="uq_purchase_payment_agreement_purchase_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    purchase_id: Mapped[int] = mapped_column(Integer, index=True)
+    partner_mst_norm: Mapped[str] = mapped_column(String(30), index=True, default="")
+    # needed | has_contract | weekend_cutoff_ok | exempt
+    agreement_status: Mapped[str] = mapped_column(String(32), default="needed")
+    contract_number: Mapped[str] = mapped_column(String(120), default="")
+    contract_date: Mapped[str] = mapped_column(String(10), default="")
+    agreed_term_days: Mapped[int] = mapped_column(Integer, default=0)
+    agreed_due_date: Mapped[str] = mapped_column(String(10), default="")
+    doc_id: Mapped[str] = mapped_column(String(64), default="")
+    note: Mapped[str] = mapped_column(String(500), default="")
+    updated_by: Mapped[str] = mapped_column(String(100), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
 _engine = None
 _SessionLocal = None
 

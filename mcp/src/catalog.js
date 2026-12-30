@@ -134,6 +134,7 @@ const definitions = [
   ['partner_debt_individuals', 'Read reconciliation summary for individual piecework contracts (HDGK) and payroll labor payouts (TK 334).', 'read', 'read', 'finance'],
   ['partner_debt_card_reconciliation', 'Read corporate card POS/internet spend and matching card refund reconciliation (e.g. Shopee POS vs GD CREDIT/REV).', 'read', 'read', 'finance'],
   ['partner_debt_customs_reconciliation', 'Read import customs declarations reconciled against foreign USD wires, Alibaba card charges, and HQDT tax payments.', 'read', 'read', 'finance'],
+  ['partner_debt_payment_timing', 'Audit purchase invoice payment timing (>= 5M VND non-cash & deferred payment contract compliance under Decree 181/2025 & 320/2025).', 'read', 'read', 'finance'],
   ['hkd_contracts_read', 'Read Household Business (HKD) partners, business lines, eKYC contract dossiers, or signature verification status.', 'read', 'read', 'finance'],
   ['hkd_contracts', 'Prepare or execute HKD partner/contract create, update, eKYC reuse, WIN-CA signing (custom date), or accounting Drive sync.', 'high_risk', 'prepare_execute', 'finance'],
   ['payroll', 'Read or prepare/execute payroll employee, period, import, review, lock, payment, and Drive operations.', 'high_risk', 'prepare_execute', 'payroll'],

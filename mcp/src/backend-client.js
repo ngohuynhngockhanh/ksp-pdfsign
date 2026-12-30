@@ -142,6 +142,7 @@ const READ_ROUTES = {
   partner_debt_individuals: ({ args }) => ['/api/partner-debt/individuals', args.filters || {}],
   partner_debt_card_reconciliation: ({ args }) => ['/api/partner-debt/card-reconciliation', args.filters || {}],
   partner_debt_customs_reconciliation: ({ args }) => ['/api/partner-debt/customs-reconciliation', args.filters || {}],
+  partner_debt_payment_timing: ({ args }) => ['/api/partner-debt/accounting-assist/payment-timing', args.filters || {}],
   payroll: ({ args }) => [resolveAllowlisted(PAYROLL_READ_ROUTES, args.filters?.resource, 'employees', 'payroll'), args.filters || {}],
   email_sync: () => ['/api/inv/email-sync/runs'],
   telegram: () => ['/api/telegram/status'],

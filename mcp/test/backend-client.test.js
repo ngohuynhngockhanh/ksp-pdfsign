@@ -197,6 +197,11 @@ test('TQC MCP routes search, exact lookup, and bounded import', async () => {
   })
   assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/partner-debt/customs-reconciliation?from_date=2026-01-01&to_date=2026-12-31')
 
+  await client.dispatch('partner_debt_payment_timing', {
+    filters: { from_date: '2026-01-01', to_date: '2026-12-31', include_under_threshold: false },
+  })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/partner-debt/accounting-assist/payment-timing?from_date=2026-01-01&to_date=2026-12-31&include_under_threshold=false')
+
   await assert.rejects(() => client.dispatch('partner_debt_ledger', { id: '../secret' }), /invalid path identifier/)
 })
 

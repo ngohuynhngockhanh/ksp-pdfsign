@@ -13,13 +13,14 @@ import {
   PageShell,
   ResponsiveTabs,
 } from "../components/ui";
+import { AccountingAssistTab } from "./partner-debt/AccountingAssistTab";
 import { BankStatementsTab } from "./partner-debt/BankStatementsTab";
 import { DebtSummaryTab, type DebtSummaryFilterState } from "./partner-debt/DebtSummaryTab";
 import { IndividualsTab } from "./partner-debt/IndividualsTab";
 import { PartnerLedgerDrawer } from "./partner-debt/PartnerLedgerDrawer";
 import { fmtVnd } from "./partner-debt/helpers";
 
-export type PartnerDebtMainTab = "summary" | "individuals" | "bank";
+export type PartnerDebtMainTab = "summary" | "individuals" | "bank" | "accounting";
 
 export interface PartnerDebtProps {
   initialMst?: string | null;
@@ -59,6 +60,7 @@ export function PartnerDebt({
 
   const [summaryResp, setSummaryResp] = useState<PartnerDebtSummaryResp | null>(null);
   const [individualsBadgeCount, setIndividualsBadgeCount] = useState<number | undefined>(undefined);
+  const [accountingAlertCount, setAccountingAlertCount] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState<{ msg: string; tone: "success" | "danger" } | null>(null);
 
@@ -95,6 +97,29 @@ export function PartnerDebt({
   useEffect(() => {
     loadSummary();
   }, [loadSummary]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .accountingPaymentTiming({
+        from_date: filters.from_date,
+        to_date: filters.to_date,
+        include_under_threshold: false,
+      })
+      .then((res) => {
+        if (!cancelled) {
+          setAccountingAlertCount(
+            res.kpi.late_needs_contract_count + res.kpi.cash_violation_count,
+          );
+        }
+      })
+      .catch(() => {
+        // non-blocking badge prefetch
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filters.from_date, filters.to_date]);
 
   const openPartner = useCallback(
     async (mst: string, ledgerType: "ar_131" | "ap_331" = "ar_131") => {
@@ -262,6 +287,12 @@ export function PartnerDebt({
             icon: "banknote",
             badge: kpi?.unmapped_bank_tx_count || undefined,
           },
+          {
+            id: "accounting",
+            label: "Hỗ trợ Kế toán",
+            icon: "shield-check",
+            badge: accountingAlertCount || undefined,
+          },
         ]}
       />
 
@@ -302,13 +333,21 @@ export function PartnerDebt({
             )
           }
         />
-      ) : (
+      ) : activeTab === "bank" ? (
         <BankStatementsTab
           initialUnmappedOnly={bankUnmappedDefault}
           fromDate={filters.from_date}
           toDate={filters.to_date}
           onChanged={loadSummary}
           onNotify={notify}
+        />
+      ) : (
+        <AccountingAssistTab
+          fromDate={filters.from_date}
+          toDate={filters.to_date}
+          onOpenPartner={(mst, lt) => openPartner(mst, lt)}
+          onNotify={notify}
+          onBadgeCountChange={(cnt) => setAccountingAlertCount(cnt)}
         />
       )}
 

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import audit, bank_parser, partner_debt
+from . import accounting_assist, audit, bank_parser, partner_debt
 from .auth import CurrentUser, require_admin
 from .config import get_settings
 from .db import (
@@ -24,6 +24,7 @@ from .db import (
     PartnerInternalSheet,
     PartnerOpeningBalance,
     PartnerProfile,
+    PurchasePaymentAgreement,
     get_session,
 )
 from .security_utils import error_detail, safe_content_disposition
@@ -241,6 +242,16 @@ class InternalSheetSyncBody(BaseModel):
     from_date: str = ""
     to_date: str = ""
     history_from: str = ""
+
+
+class PurchasePaymentAgreementBody(BaseModel):
+    agreement_status: Literal["needed", "has_contract", "weekend_cutoff_ok", "exempt"] = "has_contract"
+    contract_number: str = Field(default="", max_length=120)
+    contract_date: str = Field(default="", max_length=10)
+    agreed_term_days: int = Field(default=0, ge=0, le=3650)
+    agreed_due_date: str = Field(default="", max_length=10)
+    doc_id: str = Field(default="", max_length=64)
+    note: str = Field(default="", max_length=500)
 
 
 @router.get("/summary")
@@ -1374,3 +1385,211 @@ def api_partner_internal_sheet_delete(
         f"{prof.mst_norm}:{ledger_type}",
     )
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Ho tro Ke toan: Kiem soat hoa don tra cham >= 5tr & Doi chieu Excel MISA
+# ---------------------------------------------------------------------------
+
+
+@router.get("/accounting-assist/payment-timing")
+def api_accounting_payment_timing(
+    from_date: str = Query(""),
+    to_date: str = Query(""),
+    threshold_vnd: int = Query(accounting_assist.DEFAULT_NONCASH_THRESHOLD_VND, ge=1_000_000, le=50_000_000),
+    include_under_threshold: bool = Query(True),
+    q: str = Query(""),
+    _user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    return accounting_assist.compute_payment_timing_audit(
+        db,
+        from_date=_validate_iso_date(from_date, "from_date"),
+        to_date=_validate_iso_date(to_date, "to_date"),
+        threshold_vnd=threshold_vnd,
+        include_under_threshold=include_under_threshold,
+        q=q,
+    )
+
+
+@router.put("/accounting-assist/agreements/{purchase_id}")
+def api_accounting_agreement_upsert(
+    purchase_id: int,
+    body: PurchasePaymentAgreementBody,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    pur = db.scalar(select(InvPurchase).where(InvPurchase.id == purchase_id))
+    if pur is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy hóa đơn mua vào")
+    contract_date = _validate_iso_date(body.contract_date, "contract_date") if body.contract_date else ""
+    agreed_due_date = _validate_iso_date(body.agreed_due_date, "agreed_due_date") if body.agreed_due_date else ""
+    mst_norm = partner_debt.normalize_mst(pur.mst_ban or "")
+
+    ag = db.scalar(
+        select(PurchasePaymentAgreement).where(PurchasePaymentAgreement.purchase_id == purchase_id)
+    )
+    if ag is None:
+        ag = PurchasePaymentAgreement(purchase_id=purchase_id, partner_mst_norm=mst_norm)
+        db.add(ag)
+    ag.partner_mst_norm = mst_norm
+    ag.agreement_status = body.agreement_status
+    ag.contract_number = body.contract_number.strip()
+    ag.contract_date = contract_date
+    ag.agreed_term_days = int(body.agreed_term_days or 0)
+    ag.agreed_due_date = agreed_due_date
+    ag.doc_id = body.doc_id.strip()
+    ag.note = body.note.strip()
+    ag.updated_by = user.username
+    db.commit()
+    db.refresh(ag)
+
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "accounting_agreement_upsert",
+        f"purchase:{purchase_id}",
+        f"status={ag.agreement_status} contract={ag.contract_number or '-'} days={ag.agreed_term_days}",
+    )
+    return {
+        "purchase_id": ag.purchase_id,
+        "partner_mst_norm": ag.partner_mst_norm,
+        "agreement_status": ag.agreement_status,
+        "contract_number": ag.contract_number,
+        "contract_date": ag.contract_date,
+        "agreed_term_days": ag.agreed_term_days,
+        "agreed_due_date": ag.agreed_due_date,
+        "doc_id": ag.doc_id,
+        "note": ag.note,
+        "updated_by": ag.updated_by,
+    }
+
+
+@router.delete("/accounting-assist/agreements/{purchase_id}")
+def api_accounting_agreement_delete(
+    purchase_id: int,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    ag = db.scalar(
+        select(PurchasePaymentAgreement).where(PurchasePaymentAgreement.purchase_id == purchase_id)
+    )
+    if ag is None:
+        raise HTTPException(status_code=404, detail="Chưa có thông tin thỏa thuận trả chậm cho hóa đơn này")
+    db.delete(ag)
+    db.commit()
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "accounting_agreement_delete",
+        f"purchase:{purchase_id}",
+    )
+    return {"ok": True}
+
+
+@router.get("/accounting-assist/payment-timing/export-excel")
+def api_accounting_payment_timing_export(
+    from_date: str = Query(""),
+    to_date: str = Query(""),
+    threshold_vnd: int = Query(accounting_assist.DEFAULT_NONCASH_THRESHOLD_VND, ge=1_000_000, le=50_000_000),
+    _user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    f_d = _validate_iso_date(from_date, "from_date")
+    t_d = _validate_iso_date(to_date, "to_date")
+    buf = accounting_assist.export_payment_timing_excel(
+        db,
+        from_date=f_d,
+        to_date=t_d,
+        threshold_vnd=threshold_vnd,
+    )
+    suffix = f"{f_d}_{t_d}" if (f_d and t_d) else "2026"
+    filename = f"kiem-soat-tra-cham-5tr-{suffix}.xlsx"
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": safe_content_disposition(filename)},
+    )
+
+
+async def _read_misa_uploads(files: list[UploadFile]) -> list[tuple[str, bytes]]:
+    if not files:
+        raise HTTPException(status_code=400, detail="Vui lòng chọn ít nhất 1 file Excel MISA (.xlsx)")
+    if len(files) > 8:
+        raise HTTPException(status_code=400, detail="Tối đa 8 file Excel MISA mỗi lần đối chiếu")
+    loaded: list[tuple[str, bytes]] = []
+    for f in files:
+        fn = (f.filename or "misa.xlsx").strip()
+        if not fn.lower().endswith(".xlsx"):
+            raise HTTPException(status_code=400, detail=f"File {fn} phải có định dạng .xlsx")
+        raw = await read_upload_limited(f, max_bytes=25 * 1024 * 1024)
+        if not raw:
+            raise HTTPException(status_code=400, detail=f"File {fn} rỗng")
+        loaded.append((fn, raw))
+    return loaded
+
+
+@router.post("/accounting-assist/reconcile-misa")
+async def api_accounting_reconcile_misa(
+    files: list[UploadFile] = File(...),
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    loaded = await _read_misa_uploads(files)
+    try:
+        res = accounting_assist.reconcile_misa_workbooks(db, loaded)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=error_detail("Không đọc được file Excel công nợ MISA", exc, "ksp.accounting_assist"),
+        ) from exc
+    res.pop("_finding_by_key", None)
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "accounting_misa_reconcile",
+        f"{res['period_from']}..{res['period_to']}",
+        f"files={len(loaded)} misa_errors={res['kpi']['misa_error_count']} cash={res['kpi']['cash_settled_count']}",
+    )
+    return res
+
+
+@router.post("/accounting-assist/annotate-misa")
+async def api_accounting_annotate_misa(
+    files: list[UploadFile] = File(...),
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    loaded = await _read_misa_uploads(files)
+    try:
+        payload, filename, media_type = accounting_assist.build_annotated_misa_package(db, loaded)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=error_detail("Lỗi tạo bộ Excel ghi chú gửi Kế toán", exc, "ksp.accounting_assist"),
+        ) from exc
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "accounting_misa_annotate",
+        filename,
+        f"files={len(loaded)} bytes={len(payload)}",
+    )
+    import io as _io
+    return StreamingResponse(
+        _io.BytesIO(payload),
+        media_type=media_type,
+        headers={"Content-Disposition": safe_content_disposition(filename)},
+    )
