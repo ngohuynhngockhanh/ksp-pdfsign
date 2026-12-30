@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from .db import ServiceApiKey
 
 KEY_PREFIX_TAG = "ksp_svc_"
-ALLOWED_SCOPES: tuple[str, ...] = ("mail:send", "telegram:send", "ci:publish")
+ALLOWED_SCOPES: tuple[str, ...] = ("mail:send", "telegram:send", "ci:publish", "drive:read")
 DEFAULT_SCOPES: tuple[str, ...] = ("mail:send", "telegram:send")
 _LAST_USED_TOUCH_INTERVAL_SEC = 60.0
 
@@ -48,12 +48,82 @@ def parse_scopes(raw: str | None) -> list[str]:
     return [s.strip().lower() for s in str(raw).split(",") if s.strip()]
 
 
+def normalize_allowed_folder_ids(
+    raw: Any,
+) -> list[int] | None:
+    """Validate optional positive integer root folder IDs for drive:read isolation.
+
+    Returns None when omitted/empty (unrestricted read-only Drive access), or a
+    sorted deduplicated list of positive integers. Raises ValueError on malformed input.
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            return None
+        tokens = [p.strip() for p in cleaned.split(",")]
+        if any(not tok or not tok.isdigit() for tok in tokens):
+            raise ValueError(
+                "allowed_folder_ids không hợp lệ (chỉ chấp nhận danh sách số nguyên dương)."
+            )
+        items: list[Any] = [int(tok) for tok in tokens]
+    elif isinstance(raw, (list, tuple)):
+        if len(raw) == 0:
+            return None
+        items = list(raw)
+    else:
+        raise ValueError(
+            "allowed_folder_ids phải là danh sách số nguyên dương (ví dụ [174])."
+        )
+
+    out: list[int] = []
+    seen: set[int] = set()
+    for val in items:
+        if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
+            raise ValueError(
+                "allowed_folder_ids không hợp lệ (chỉ chấp nhận số nguyên dương > 0)."
+            )
+        if val not in seen:
+            seen.add(val)
+            out.append(val)
+    if not out:
+        return None
+    out.sort()
+    return out
+
+
+def parse_allowed_folder_ids(raw: str | None) -> list[int] | None:
+    """Parse stored comma-separated folder IDs.
+
+    Returns None if unrestricted (NULL/empty). Fails closed to [] if stored string
+    is non-empty yet contains no valid positive integer IDs.
+    """
+    if raw is None:
+        return None
+    cleaned = str(raw).strip()
+    if not cleaned:
+        return None
+    out: list[int] = []
+    seen: set[int] = set()
+    for part in cleaned.split(","):
+        tok = part.strip()
+        if tok.isdigit():
+            fid = int(tok)
+            if fid > 0 and fid not in seen:
+                seen.add(fid)
+                out.append(fid)
+    out.sort()
+    return out
+
+
 def serialize_service_key(row: ServiceApiKey) -> dict[str, Any]:
     return {
         "id": row.id,
         "name": row.name,
         "key_prefix": row.key_prefix,
         "scopes": parse_scopes(row.scopes),
+        "allowed_folder_ids": parse_allowed_folder_ids(row.allowed_folder_ids),
         "is_active": bool(row.is_active and row.revoked_at is None),
         "created_by": row.created_by,
         "created_at": row.created_at.isoformat() if row.created_at else None,
@@ -67,11 +137,13 @@ def create_service_key(
     name: str,
     scopes: list[str] | None = None,
     created_by: str = "admin",
+    allowed_folder_ids: Any = None,
 ) -> tuple[ServiceApiKey, str]:
     clean_name = str(name or "").strip()[:120]
     if not clean_name:
         raise ValueError("Tên ứng dụng / dịch vụ không được để trống")
     norm_scopes = normalize_scopes(scopes)
+    norm_folders = normalize_allowed_folder_ids(allowed_folder_ids)
 
     raw_key = f"{KEY_PREFIX_TAG}{secrets.token_urlsafe(32)}"
     key_prefix = f"{raw_key[:16]}..."
@@ -82,6 +154,9 @@ def create_service_key(
         key_prefix=key_prefix,
         key_hash=key_hash,
         scopes=",".join(norm_scopes),
+        allowed_folder_ids=(
+            ",".join(str(fid) for fid in norm_folders) if norm_folders else None
+        ),
         is_active=True,
         created_by=str(created_by or "admin")[:64],
     )

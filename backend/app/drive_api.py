@@ -6,8 +6,11 @@
 """
 from __future__ import annotations
 
+import hmac
 import html
 import logging
+from collections import deque
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -37,11 +40,12 @@ from . import (
     drive,
     markdown_preview,
     security_utils,
+    service_keys,
     storage_drive,
     verify,
     xlsx_preview,
 )
-from .auth import CurrentUser, require_admin
+from .auth import CurrentUser, authenticate_loopback_bearer, require_admin, require_user
 from .config import Settings, get_settings
 from .db import (
     Customer,
@@ -50,6 +54,7 @@ from .db import (
     FolderAccessLog,
     FolderItem,
     FolderShare,
+    ServiceApiKey,
     get_session,
 )
 from .security import verify_password
@@ -193,10 +198,152 @@ def _inject_viewer_nonce(html_out: str, csp_nonce: str) -> str:
     return html_out[:idx] + f'<script nonce="{safe_nonce}">' + html_out[idx + len("<script>"):]
 
 
+@dataclass(frozen=True)
+class DriveReadPrincipal:
+    """Authenticated principal for read-only Drive endpoints.
+
+    `allowed_folder_ids` is None for admin / loopback / unrestricted `drive:read` keys,
+    or a frozenset of permitted root folder IDs (fail-closed subtree isolation).
+    """
+
+    user: CurrentUser
+    allowed_folder_ids: frozenset[int] | None = None
+    is_service_key: bool = False
+
+
+def require_drive_read_access(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_session),
+) -> DriveReadPrincipal:
+    """Allow scoped `drive:read` Service API Key, loopback admin token, or Admin user."""
+    ip = request.client.host if request.client else ""
+    svc = service_keys.authenticate_service_key(request, db, "drive:read")
+    if svc is not None:
+        parsed_allowed = service_keys.parse_allowed_folder_ids(svc.allowed_folder_ids)
+        allowed_set = frozenset(parsed_allowed) if parsed_allowed is not None else None
+        return DriveReadPrincipal(
+            user=CurrentUser(
+                id=0,
+                username=f"svc:{svc.name}#{svc.id}",
+                role="service",
+                customer_id=None,
+                training_access=False,
+                ip=ip,
+            ),
+            allowed_folder_ids=allowed_set,
+            is_service_key=True,
+        )
+
+    raw_svc = service_keys.extract_service_key(request)
+    if raw_svc:
+        digest = service_keys.hash_service_key(raw_svc)
+        existing_row = db.scalar(
+            select(ServiceApiKey).where(
+                ServiceApiKey.key_hash == digest,
+                ServiceApiKey.is_active.is_(True),
+                ServiceApiKey.revoked_at.is_(None),
+            )
+        )
+        if existing_row is not None and hmac.compare_digest(existing_row.key_hash, digest):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Service key không có quyền drive:read",
+            )
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED,
+            "Service key không hợp lệ hoặc đã bị thu hồi",
+        )
+
+    lb_user = authenticate_loopback_bearer(request, db)
+    if lb_user is not None:
+        return DriveReadPrincipal(user=lb_user, allowed_folder_ids=None, is_service_key=False)
+
+    user = require_user(request=request, settings=settings, db=db)
+    if not user.is_admin:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Chỉ admin mới có quyền truy cập thư mục KSP Drive",
+        )
+    return DriveReadPrincipal(user=user, allowed_folder_ids=None, is_service_key=False)
+
+
+def _compute_allowed_subtree_ids(db: Session, allowed_roots: frozenset[int]) -> set[int]:
+    """Compute allowed root folder IDs + all recursive descendants via parent_id."""
+    if not allowed_roots:
+        return set()
+    rows = db.execute(select(Folder.id, Folder.parent_id)).all()
+    existing_ids: set[int] = set()
+    children_map: dict[int, list[int]] = {}
+    for fid, pid in rows:
+        existing_ids.add(fid)
+        if pid is not None:
+            children_map.setdefault(pid, []).append(fid)
+
+    allowed: set[int] = set()
+    queue: deque[int] = deque()
+    for root_id in allowed_roots:
+        if root_id in existing_ids and root_id not in allowed:
+            allowed.add(root_id)
+            queue.append(root_id)
+
+    while queue:
+        cur = queue.popleft()
+        for child_id in children_map.get(cur, ()):
+            if child_id not in allowed:
+                allowed.add(child_id)
+                queue.append(child_id)
+    return allowed
+
+
+def _assert_folder_read_allowed(
+    db: Session,
+    folder_id: int,
+    principal: DriveReadPrincipal,
+) -> set[int] | None:
+    """Fail-closed subtree gate: returns None if unrestricted, or allowed_ids set.
+
+    Raises 403 BEFORE querying folder existence when folder_id is outside the key's
+    allowed subtree (preventing folder ID enumeration across private folders).
+    """
+    if principal.allowed_folder_ids is None:
+        return None
+    allowed_ids = _compute_allowed_subtree_ids(db, principal.allowed_folder_ids)
+    if folder_id not in allowed_ids:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Service key không có quyền truy cập thư mục này",
+        )
+    return allowed_ids
+
+
+def _find_breadcrumb_stop_id(
+    db: Session,
+    folder: Folder,
+    allowed_roots: frozenset[int] | None,
+) -> int | None:
+    """Find the highest allowed root ancestor for `folder` so breadcrumbs never leak parents outside scope."""
+    if allowed_roots is None:
+        return None
+    cur: Folder | None = folder
+    matched_root: int | None = None
+    seen: set[int] = set()
+    while cur is not None and cur.id not in seen:
+        seen.add(cur.id)
+        if cur.id in allowed_roots:
+            matched_root = cur.id
+        if cur.parent_id is None:
+            break
+        cur = db.get(Folder, cur.parent_id)
+    return matched_root if matched_root is not None else folder.id
+
+
 def _render_folder_detail(
     db: Session,
     folder: Folder,
     settings: Settings,
+    *,
+    breadcrumb_stop_id: int | None = None,
 ) -> dict[str, Any]:
     stats_map = drive.compute_stats_for_roots(db, {folder.root_id})
     thumbs_map = drive.compute_folder_preview_thumbs(
@@ -227,7 +374,9 @@ def _render_folder_detail(
         "folder": drive.serialize_folder_summary(
             folder, stats_map.get(folder.id), preview_thumbs=thumbs_map.get(folder.id)
         ),
-        "breadcrumbs": drive.build_breadcrumbs(db, folder),
+        "breadcrumbs": drive.build_breadcrumbs(
+            db, folder, stop_at_folder_id=breadcrumb_stop_id
+        ),
         "subfolders": [
             drive.serialize_folder_summary(
                 sf, stats_map.get(sf.id), preview_thumbs=thumbs_map.get(sf.id)
@@ -485,10 +634,45 @@ def admin_list_folders(
     search: str = Query(default=""),
     archived: bool = Query(default=False),
     all: bool = Query(default=False),
-    user: CurrentUser = Depends(require_admin),
+    principal: DriveReadPrincipal = Depends(require_drive_read_access),
     db: Session = Depends(get_session),
 ):
+    allowed_ids: set[int] | None = None
+    allowed_top_roots: set[int] | None = None
+    if principal.allowed_folder_ids is not None:
+        allowed_ids = _compute_allowed_subtree_ids(db, principal.allowed_folder_ids)
+        if parent_id is not None and parent_id not in allowed_ids:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Service key không có quyền truy cập thư mục này",
+            )
+        if not allowed_ids:
+            return {
+                "items": [],
+                "total": 0,
+                "kpi": {
+                    "total_folders": 0,
+                    "total_items": 0,
+                    "signed_pdfs": 0,
+                    "images": 0,
+                    "videos": 0,
+                    "total_bytes": 0,
+                    "active_shares": 0,
+                    "views_7d": 0,
+                },
+            }
+        allowed_root_rows = list(
+            db.scalars(
+                select(Folder).where(Folder.id.in_(principal.allowed_folder_ids & allowed_ids))
+            ).all()
+        )
+        allowed_top_roots = {
+            f.id for f in allowed_root_rows if f.parent_id is None or f.parent_id not in allowed_ids
+        }
+
     q = select(Folder).where(Folder.is_archived.is_(archived))
+    if allowed_ids is not None:
+        q = q.where(Folder.id.in_(allowed_ids))
     if customer_id is not None:
         q = q.where(Folder.customer_id == customer_id)
 
@@ -504,7 +688,10 @@ def admin_list_folders(
     elif parent_id is not None:
         q = q.where(Folder.parent_id == parent_id)
     elif not all:
-        q = q.where(Folder.parent_id.is_(None))
+        if allowed_top_roots is not None:
+            q = q.where(Folder.id.in_(allowed_top_roots))
+        else:
+            q = q.where(Folder.parent_id.is_(None))
 
     folders = list(
         db.scalars(
@@ -513,8 +700,13 @@ def admin_list_folders(
     )
 
     root_ids = {f.root_id for f in folders if f.root_id}
-    # Compute KPI across non-archived root folders (scoped to customer_id when filtered)
-    kpi_q = select(Folder).where(Folder.parent_id.is_(None), Folder.is_archived.is_(False))
+    # Compute KPI strictly within principal's permitted scope (0 cross-folder KPI leaks)
+    if allowed_top_roots is not None:
+        kpi_q = select(Folder).where(
+            Folder.id.in_(allowed_top_roots), Folder.is_archived.is_(False)
+        )
+    else:
+        kpi_q = select(Folder).where(Folder.parent_id.is_(None), Folder.is_archived.is_(False))
     if customer_id is not None:
         kpi_q = kpi_q.where(Folder.customer_id == customer_id)
     all_active_roots = list(db.scalars(kpi_q).all())
@@ -549,10 +741,29 @@ def admin_list_folders(
 def admin_full_tree(
     customer_id: int | None = Query(default=None),
     archived: bool = Query(default=False),
-    user: CurrentUser = Depends(require_admin),
+    principal: DriveReadPrincipal = Depends(require_drive_read_access),
     db: Session = Depends(get_session),
 ):
-    q = select(Folder).where(Folder.parent_id.is_(None), Folder.is_archived.is_(archived))
+    if principal.allowed_folder_ids is not None:
+        allowed_ids = _compute_allowed_subtree_ids(db, principal.allowed_folder_ids)
+        if not allowed_ids:
+            return {"items": []}
+        cand_roots = list(
+            db.scalars(
+                select(Folder).where(
+                    Folder.id.in_(principal.allowed_folder_ids & allowed_ids),
+                    Folder.is_archived.is_(archived),
+                )
+            ).all()
+        )
+        top_ids = {
+            f.id for f in cand_roots if f.parent_id is None or f.parent_id not in allowed_ids
+        }
+        if not top_ids:
+            return {"items": []}
+        q = select(Folder).where(Folder.id.in_(top_ids), Folder.is_archived.is_(archived))
+    else:
+        q = select(Folder).where(Folder.parent_id.is_(None), Folder.is_archived.is_(archived))
     if customer_id is not None:
         q = q.where(Folder.customer_id == customer_id)
     roots = list(
@@ -591,22 +802,25 @@ def admin_create_folder(
 @router.get("/api/drive/folders/{folder_id}")
 def admin_get_folder(
     folder_id: int,
-    user: CurrentUser = Depends(require_admin),
+    principal: DriveReadPrincipal = Depends(require_drive_read_access),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_session),
 ):
+    _assert_folder_read_allowed(db, folder_id, principal)
     folder = db.get(Folder, folder_id)
     if not folder:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy thư mục")
-    return _render_folder_detail(db, folder, settings)
+    stop_id = _find_breadcrumb_stop_id(db, folder, principal.allowed_folder_ids)
+    return _render_folder_detail(db, folder, settings, breadcrumb_stop_id=stop_id)
 
 
 @router.get("/api/drive/folders/{folder_id}/tree")
 def admin_get_folder_tree(
     folder_id: int,
-    user: CurrentUser = Depends(require_admin),
+    principal: DriveReadPrincipal = Depends(require_drive_read_access),
     db: Session = Depends(get_session),
 ):
+    _assert_folder_read_allowed(db, folder_id, principal)
     folder = db.get(Folder, folder_id)
     if not folder:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy thư mục")
@@ -1149,10 +1363,11 @@ def admin_download_folder_zip(
 @router.get("/api/drive/folders/{folder_id}/shares")
 def admin_list_shares(
     folder_id: int,
-    user: CurrentUser = Depends(require_admin),
+    principal: DriveReadPrincipal = Depends(require_drive_read_access),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_session),
 ):
+    _assert_folder_read_allowed(db, folder_id, principal)
     folder = db.get(Folder, folder_id)
     if not folder:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy thư mục")

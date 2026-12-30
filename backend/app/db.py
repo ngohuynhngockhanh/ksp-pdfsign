@@ -1989,6 +1989,7 @@ class ServiceApiKey(Base):
     key_prefix: Mapped[str] = mapped_column(String(32), index=True)
     key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     scopes: Mapped[str] = mapped_column(String(255), default="mail:send,telegram:send")
+    allowed_folder_ids: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(default=True, index=True)
     created_by: Mapped[str] = mapped_column(String(64), default="admin")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
@@ -3316,6 +3317,9 @@ def _migrate_add_columns() -> None:
         },
         "folders": {
             "auto_delete_at": "DATETIME",
+        },
+        "service_api_keys": {
+            "allowed_folder_ids": "TEXT",
         },
         "hkd_contracts": {
             "signing_mode": "VARCHAR(20) DEFAULT 'ekyc'",

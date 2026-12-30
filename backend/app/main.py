@@ -18,6 +18,7 @@ import zipfile
 logger = logging.getLogger("ksp_pdfsign")
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 from fastapi import (
@@ -1322,6 +1323,7 @@ async def mail_send_api(
 class ServiceKeyCreateIn(BaseModel):
     name: str
     scopes: list[str] = Field(default_factory=lambda: list(service_keys.DEFAULT_SCOPES))
+    allowed_folder_ids: Any = None
 
 
 @app.get("/api/service-keys")
@@ -1350,10 +1352,17 @@ def service_keys_create_api(
             name=payload.name,
             scopes=payload.scopes,
             created_by=user.username,
+            allowed_folder_ids=payload.allowed_folder_ids,
         )
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-    _audit(db, user, "service_key_create", f"key#{row.id}:{row.name}", f"scopes={row.scopes}")
+    _audit(
+        db,
+        user,
+        "service_key_create",
+        f"key#{row.id}:{row.name}",
+        f"scopes={row.scopes} allowed_folder_ids={row.allowed_folder_ids or '*'}",
+    )
     return {
         "ok": True,
         "key": service_keys.serialize_service_key(row),

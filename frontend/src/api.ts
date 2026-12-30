@@ -14,6 +14,7 @@ export interface ServiceApiKeyItem {
   name: string;
   key_prefix: string;
   scopes: string[];
+  allowed_folder_ids?: number[] | null;
   is_active: boolean;
   created_by: string;
   created_at: string | null;
@@ -2323,7 +2324,15 @@ export const api = {
       keys: ServiceApiKeyItem[];
     }>("/api/service-keys");
   },
-  async createServiceKey(name: string, scopes: string[]) {
+  async createServiceKey(
+    name: string,
+    scopes: string[],
+    allowedFolderIds?: number[] | null,
+  ) {
+    const payload: Record<string, unknown> = { name, scopes };
+    if (allowedFolderIds && allowedFolderIds.length > 0) {
+      payload.allowed_folder_ids = allowedFolderIds;
+    }
     return req<{
       ok: boolean;
       key: ServiceApiKeyItem;
@@ -2331,7 +2340,7 @@ export const api = {
     }>("/api/service-keys", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, scopes }),
+      body: JSON.stringify(payload),
     });
   },
   async revokeServiceKey(keyId: number) {

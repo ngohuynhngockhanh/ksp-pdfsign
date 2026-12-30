@@ -126,6 +126,8 @@ export function Settings({
   const [svcName, setSvcName] = useState("");
   const [svcScopeMail, setSvcScopeMail] = useState(true);
   const [svcScopeTg, setSvcScopeTg] = useState(true);
+  const [svcScopeDriveRead, setSvcScopeDriveRead] = useState(false);
+  const [svcAllowedFolders, setSvcAllowedFolders] = useState("");
   const [svcNewSecret, setSvcNewSecret] = useState("");
   const [svcMsg, setSvcMsg] = useState("");
   const [svcBusy, setSvcBusy] = useState(false);
@@ -571,19 +573,37 @@ export function Settings({
     const scopes: string[] = [];
     if (svcScopeMail) scopes.push("mail:send");
     if (svcScopeTg) scopes.push("telegram:send");
+    if (svcScopeDriveRead) scopes.push("drive:read");
     if (!scopes.length) {
-      const m = "Chọn ít nhất 1 quyền (Email hoặc Telegram).";
+      const m = "Chọn ít nhất 1 quyền (Email, Telegram hoặc Đọc KSP Drive).";
       setSvcMsg(m);
       toast.warning(m);
       return;
+    }
+    let allowedFolderIds: number[] | null = null;
+    const rawFolders = svcAllowedFolders.trim();
+    if (svcScopeDriveRead && rawFolders) {
+      const parts = rawFolders.split(",").map((p) => p.trim()).filter(Boolean);
+      const parsed: number[] = [];
+      for (const p of parts) {
+        if (!/^\d+$/.test(p) || Number(p) <= 0) {
+          const m = "Folder ID không hợp lệ. Chỉ nhập số nguyên dương, phân cách bằng dấu phẩy (VD: 174, 175).";
+          setSvcMsg(m);
+          toast.warning(m);
+          return;
+        }
+        parsed.push(Number(p));
+      }
+      allowedFolderIds = parsed;
     }
     setSvcBusy(true);
     setSvcMsg("");
     setSvcNewSecret("");
     try {
-      const res = await api.createServiceKey(clean, scopes);
+      const res = await api.createServiceKey(clean, scopes, allowedFolderIds);
       setSvcNewSecret(res.api_key);
       setSvcName("");
+      setSvcAllowedFolders("");
       const okMsg = `Đã tạo Service API Key cho "${res.key.name}". Hãy sao chép ngay vì hệ thống chỉ hiển thị 1 lần.`;
       setSvcMsg(okMsg);
       toast.success(`Đã tạo Service API Key "${res.key.name}".`);
@@ -2112,8 +2132,8 @@ export function Settings({
 
             <SectionCard
               eyebrow="HỆ SINH THÁI INUT · RELAY API"
-              title="Service API Keys (Email & Telegram Relay)"
-              subtitle="Cấp khóa có phân quyền cho hệ thống ngoài (như iNut Solar Hub) gửi Email và Telegram qua KSP"
+              title="Service API Keys (Email, Telegram & KSP Drive)"
+              subtitle="Cấp khóa có phân quyền cho hệ thống ngoài (như VNMAP3D AppHub, iNut Solar Hub) đọc thư mục KSP Drive hoặc gửi Email/Telegram"
               icon="key"
               actions={
                 <StatusBadge
@@ -2169,9 +2189,33 @@ export function Settings({
                         />
                         <span>telegram:send (Bot Telegram)</span>
                       </label>
+                      <label className="ui-check-label">
+                        <input
+                          type="checkbox"
+                          checked={svcScopeDriveRead}
+                          onChange={(e) => setSvcScopeDriveRead(e.target.checked)}
+                        />
+                        <span>drive:read (Đọc thư mục KSP Drive)</span>
+                      </label>
                     </div>
                   </FormField>
                 </FormGrid>
+
+                {svcScopeDriveRead && (
+                  <FormField
+                    label="Giới hạn thư mục gốc (Folder IDs, phân cách dấu phẩy)"
+                    htmlFor="set-svc-folders"
+                    hint="Để trống nếu cho phép đọc toàn bộ KSP Drive; nhập ID thư mục gốc (VD: 174) để khóa chỉ đọc đúng nhánh đó."
+                  >
+                    <input
+                      id="set-svc-folders"
+                      className="ui-input"
+                      value={svcAllowedFolders}
+                      onChange={(e) => setSvcAllowedFolders(e.target.value)}
+                      placeholder="VD: 174 hoặc 174, 175"
+                    />
+                  </FormField>
+                )}
 
                 {svcNewSecret && (
                   <InlineAlert
@@ -2226,7 +2270,16 @@ export function Settings({
                             <td>
                               <code className="ui-code">{k.key_prefix}</code>
                             </td>
-                            <td>{k.scopes.join(", ")}</td>
+                            <td>
+                              <div className="ui-stack--xs">
+                                <span>{k.scopes.join(", ")}</span>
+                                {k.allowed_folder_ids && k.allowed_folder_ids.length > 0 && (
+                                  <StatusBadge tone="info" icon="folder" size="sm">
+                                    Giới hạn thư mục #{k.allowed_folder_ids.join(", #")}
+                                  </StatusBadge>
+                                )}
+                              </div>
+                            </td>
                             <td>
                               {k.last_used_at
                                 ? k.last_used_at.slice(0, 16).replace("T", " ")
