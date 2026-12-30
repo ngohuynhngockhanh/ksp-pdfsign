@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DriveItem, DriveNeacVerifyResponse, SignatureReport } from "../../api";
 import { PdfView } from "../PdfView";
 import {
@@ -9,7 +9,13 @@ import {
   SectionCard,
   SkeletonBlock,
   StatusBadge,
+  useToast,
 } from "../ui";
+import {
+  canUseWebShare,
+  copyShareUrlToClipboard,
+  nativeShareUrl,
+} from "./driveShareLink";
 import {
   classifyDriveItem,
   formatBytes,
@@ -25,6 +31,7 @@ export interface DrivePreviewModalProps {
   viewUrl: string;
   downloadUrl: string;
   pdfFormatUrl?: string;
+  shareUrl?: string;
   canDownload?: boolean;
   allowNeacVerify?: boolean;
   onVerifyNeac?: (item: DriveItem) => Promise<DriveNeacVerifyResponse>;
@@ -37,11 +44,13 @@ export function DrivePreviewModal({
   viewUrl,
   downloadUrl,
   pdfFormatUrl,
+  shareUrl,
   canDownload = true,
   allowNeacVerify = false,
   onVerifyNeac,
   onVideoPlay,
 }: DrivePreviewModalProps) {
+  const toast = useToast();
   const [pdfMode, setPdfMode] = useState<"iframe" | "canvas">(() =>
     typeof window !== "undefined" && window.innerWidth <= 820 ? "canvas" : "iframe",
   );
@@ -49,13 +58,30 @@ export function DrivePreviewModal({
   const [neacBusy, setNeacBusy] = useState(false);
   const [neacErr, setNeacErr] = useState("");
   const [neacData, setNeacData] = useState<DriveNeacVerifyResponse | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setNeacOpen(false);
     setNeacBusy(false);
     setNeacErr("");
     setNeacData(null);
+    setCopied(false);
+    setSharing(false);
+    if (copyTimerRef.current != null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
   }, [item?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current != null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!item) return null;
 
@@ -63,6 +89,43 @@ export function DrivePreviewModal({
   const ext = getItemExt(item);
   const badge = getDriveItemBadge(item);
   const signedPdf = isItemSignedPdf(item);
+  const displayTitle = item.display_name || item.original_filename;
+  const webShareSupported = Boolean(shareUrl && canUseWebShare());
+  const hasSecondaryActions = Boolean(
+    shareUrl || category === "pdf" || category === "office",
+  );
+
+  async function handleCopyShareLink() {
+    if (!shareUrl) return;
+    const ok = await copyShareUrlToClipboard(shareUrl);
+    if (ok) {
+      setCopied(true);
+      toast.success("Đã sao chép link tệp.");
+      if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2200);
+    } else {
+      toast.error("Không thể sao chép liên kết. Vui lòng thử lại.");
+    }
+  }
+
+  async function handleNativeShare() {
+    if (!shareUrl || sharing) return;
+    setSharing(true);
+    try {
+      const outcome = await nativeShareUrl({
+        title: displayTitle,
+        url: shareUrl,
+      });
+      if (outcome === "failed" || outcome === "unsupported") {
+        await handleCopyShareLink();
+      }
+    } finally {
+      setSharing(false);
+    }
+  }
 
   async function runNeacVerify() {
     if (!item || !onVerifyNeac) return;
@@ -88,11 +151,18 @@ export function DrivePreviewModal({
         size="full"
         className="ui-modal-preview"
         title={
-          <span className="ui-inline ui-inline--md">
-            <StatusBadge tone={badge.tone} icon={badge.icon} size="sm">
+          <span className="drive-preview-title">
+            <StatusBadge
+              tone={badge.tone}
+              icon={badge.icon}
+              size="sm"
+              className="drive-preview-badge"
+            >
               {badge.label}
             </StatusBadge>
-            <span className="ui-truncate">{item.display_name || item.original_filename}</span>
+            <span className="drive-preview-name" title={displayTitle}>
+              {displayTitle}
+            </span>
           </span>
         }
         subtitle={
@@ -106,58 +176,91 @@ export function DrivePreviewModal({
         }
         footer={
           <div className="ui-modal-preview-footer">
-            {category === "pdf" && (
+            {hasSecondaryActions && (
+              <div className="drive-preview-act-sec">
+                {shareUrl && (
+                  <AppButton
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={copied ? "check" : "link"}
+                    className={copied ? "drive-share-copied" : undefined}
+                    onClick={() => void handleCopyShareLink()}
+                  >
+                    {copied ? "Đã sao chép" : "Sao chép link"}
+                  </AppButton>
+                )}
+                {webShareSupported && (
+                  <AppButton
+                    variant="secondary"
+                    size="sm"
+                    leftIcon="share"
+                    loading={sharing}
+                    onClick={() => void handleNativeShare()}
+                  >
+                    Chia sẻ
+                  </AppButton>
+                )}
+                {category === "pdf" && (
+                  <AppButton
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={pdfMode === "iframe" ? "file-search" : "file-text"}
+                    onClick={() => setPdfMode((m) => (m === "iframe" ? "canvas" : "iframe"))}
+                  >
+                    {pdfMode === "iframe" ? "Chế độ PDF.js" : "Chế độ trình duyệt"}
+                  </AppButton>
+                )}
+                {category === "pdf" && allowNeacVerify && onVerifyNeac && (
+                  <AppButton
+                    variant="secondary"
+                    size="sm"
+                    leftIcon="shield-check"
+                    loading={neacBusy}
+                    onClick={runNeacVerify}
+                  >
+                    Thẩm định chữ ký số NEAC
+                  </AppButton>
+                )}
+                {category === "office" && pdfFormatUrl && (
+                  <a
+                    className="ui-btn ui-btn--secondary ui-btn--sm"
+                    href={pdfFormatUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <AppIcon name="file-text" size={14} />
+                    <span>Bản in PDF</span>
+                  </a>
+                )}
+                {(category === "pdf" || category === "office") && (
+                  <a
+                    className="ui-btn ui-btn--secondary ui-btn--sm"
+                    href={viewUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <AppIcon name="external-link" size={14} />
+                    <span>Mở tab mới</span>
+                  </a>
+                )}
+              </div>
+            )}
+            <div className="drive-preview-act-main">
+              {canDownload && (
+                <a className="ui-btn ui-btn--primary ui-btn--sm" href={downloadUrl}>
+                  <AppIcon name="download" size={14} />
+                  <span>Tải xuống</span>
+                </a>
+              )}
               <AppButton
-                variant="secondary"
+                variant="ghost"
                 size="sm"
-                leftIcon={pdfMode === "iframe" ? "file-search" : "file-text"}
-                onClick={() => setPdfMode((m) => (m === "iframe" ? "canvas" : "iframe"))}
+                className="drive-preview-close-btn"
+                onClick={onClose}
               >
-                {pdfMode === "iframe" ? "Chế độ PDF.js" : "Chế độ trình duyệt"}
+                Đóng
               </AppButton>
-            )}
-            {category === "pdf" && allowNeacVerify && onVerifyNeac && (
-              <AppButton
-                variant="secondary"
-                size="sm"
-                leftIcon="shield-check"
-                loading={neacBusy}
-                onClick={runNeacVerify}
-              >
-                Thẩm định chữ ký số NEAC
-              </AppButton>
-            )}
-            {category === "office" && pdfFormatUrl && (
-              <a
-                className="ui-btn ui-btn--secondary ui-btn--sm"
-                href={pdfFormatUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <AppIcon name="file-text" size={14} />
-                <span>Bản in PDF</span>
-              </a>
-            )}
-            {(category === "pdf" || category === "office") && (
-              <a
-                className="ui-btn ui-btn--secondary ui-btn--sm"
-                href={viewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <AppIcon name="external-link" size={14} />
-                <span>Mở tab mới</span>
-              </a>
-            )}
-            {canDownload && (
-              <a className="ui-btn ui-btn--primary ui-btn--sm" href={downloadUrl}>
-                <AppIcon name="download" size={14} />
-                <span>Tải xuống</span>
-              </a>
-            )}
-            <AppButton variant="ghost" size="sm" onClick={onClose}>
-              Đóng
-            </AppButton>
+            </div>
           </div>
         }
       >
@@ -201,7 +304,7 @@ export function DrivePreviewModal({
         )}
 
         {category === "video" && (
-          <div className="ui-pad-3 ui-stack">
+          <div className="ui-pad-3 ui-stack--sm">
             <video
               className="drive-video"
               controls
@@ -210,17 +313,9 @@ export function DrivePreviewModal({
               src={viewUrl}
               onPlay={() => onVideoPlay?.(item)}
             />
-            <div className="ui-row-between">
-              <span className="ui-muted">
-                Video MP4 phát trực tuyến chuẩn HTTP Range · {formatBytes(item.file_size)}
-              </span>
-              {canDownload && (
-                <a className="ui-btn ui-btn--secondary ui-btn--sm" href={downloadUrl}>
-                  <AppIcon name="download" size={14} />
-                  <span>Tải video gốc</span>
-                </a>
-              )}
-            </div>
+            <p className="drive-video-meta ui-muted">
+              Video MP4 phát trực tuyến chuẩn HTTP Range · {formatBytes(item.file_size)}
+            </p>
           </div>
         )}
 

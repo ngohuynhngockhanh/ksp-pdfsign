@@ -30,6 +30,15 @@ import {
   shouldDefaultToAlbumMode,
 } from "../components/drive/driveUtils";
 import {
+  buildPublicDriveShareUrl,
+  canUseWebShare,
+  copyShareUrlToClipboard,
+  nativeShareUrl,
+  parseShareFileId,
+  resolveDeepLinkStep,
+  syncFileQueryParam,
+} from "../components/drive/driveShareLink";
+import {
   AppButton,
   AppIcon,
   DataView,
@@ -80,6 +89,7 @@ export function PublicDrive({ token }: { token: string }) {
   // Album mode state
   const [displayMode, setDisplayMode] = useState<DisplayMode>("files");
   const modeInitializedRef = useRef<string>("");
+  const [modeReadyToken, setModeReadyToken] = useState<string>("");
   const [albumData, setAlbumData] = useState<DrivePublicAlbumResponse | null>(null);
   const [albumLoading, setAlbumLoading] = useState(false);
   const [albumError, setAlbumError] = useState("");
@@ -106,6 +116,30 @@ export function PublicDrive({ token }: { token: string }) {
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [previewItem, setPreviewItem] = useState<DriveItem | null>(null);
   const [lightbox, setLightbox] = useState<LightboxSession | null>(null);
+
+  // Share / copy-link visual feedback + deep-link auto-open refs
+  const pendingFileIdRef = useRef<number | null>(
+    typeof window !== "undefined" ? parseShareFileId(window.location.search) : null,
+  );
+  const pendingSubIdRef = useRef<number | null>(
+    typeof window !== "undefined"
+      ? parseIntParam(new URLSearchParams(window.location.search).get("sub"))
+      : null,
+  );
+  const waitingSubIdRef = useRef<number | null>(null);
+  const [copiedFolder, setCopiedFolder] = useState(false);
+  const [sharingFolder, setSharingFolder] = useState(false);
+  const [copiedItemId, setCopiedItemId] = useState<number | null>(null);
+  const copyFolderTimerRef = useRef<number | null>(null);
+  const copyItemTimerRef = useRef<number | null>(null);
+  const webShareSupported = canUseWebShare();
+
+  useEffect(() => {
+    return () => {
+      if (copyFolderTimerRef.current != null) window.clearTimeout(copyFolderTimerRef.current);
+      if (copyItemTimerRef.current != null) window.clearTimeout(copyItemTimerRef.current);
+    };
+  }, []);
 
   const pushUrlParams = useCallback((mutate: (p: URLSearchParams) => void) => {
     const url = new URL(window.location.href);
@@ -156,6 +190,14 @@ export function PublicDrive({ token }: { token: string }) {
 
   useEffect(() => {
     modeInitializedRef.current = "";
+    setModeReadyToken("");
+    pendingFileIdRef.current =
+      typeof window !== "undefined" ? parseShareFileId(window.location.search) : null;
+    pendingSubIdRef.current =
+      typeof window !== "undefined"
+        ? parseIntParam(new URLSearchParams(window.location.search).get("sub"))
+        : null;
+    waitingSubIdRef.current = null;
     setAlbumData(null);
     void loadRoot();
   }, [loadRoot]);
@@ -179,7 +221,9 @@ export function PublicDrive({ token }: { token: string }) {
     const rootMeta = data.root_folder?.cover_meta ?? data.folder.cover_meta;
     const urlView = new URLSearchParams(window.location.search).get("view");
     let chosen: DisplayMode;
-    if (urlView === "album" || urlView === "files") {
+    if (pendingSubIdRef.current != null) {
+      chosen = "files";
+    } else if (urlView === "album" || urlView === "files") {
       chosen = urlView;
     } else {
       const saved = window.sessionStorage.getItem(`ksp_drive_view_${token}`);
@@ -191,6 +235,7 @@ export function PublicDrive({ token }: { token: string }) {
     }
     if ((rootStats?.images ?? 0) === 0) chosen = "files";
     setDisplayMode(chosen);
+    setModeReadyToken(token);
   }, [data, token]);
 
   // Fetch /album payload lazily when Album mode is active
@@ -234,6 +279,7 @@ export function PublicDrive({ token }: { token: string }) {
           p.set("view", "files");
           if (subId != null) p.set("sub", String(subId));
           else p.delete("sub");
+          p.delete("file");
           p.delete("tab");
           p.delete("m");
           p.delete("d");
@@ -262,6 +308,9 @@ export function PublicDrive({ token }: { token: string }) {
         }
         toast.error(err.message || "Không thể mở thư mục con.");
       } finally {
+        if (waitingSubIdRef.current === subId) {
+          waitingSubIdRef.current = null;
+        }
         setLoading(false);
       }
     },
@@ -385,6 +434,78 @@ export function PublicDrive({ token }: { token: string }) {
   const isAlbumContext = Boolean(canUseAlbumMode && (rootStats?.signed_pdfs ?? 0) === 0);
   const logoSrc = data?.branding?.logo_url || lockedData?.branding?.logo_url || "/api/logo";
   const rootFolderId = data?.breadcrumbs?.[0]?.id ?? rootFolder?.id ?? null;
+  const activeShareSubId =
+    currentSubId != null && currentSubId !== rootFolderId ? currentSubId : null;
+
+  const getFolderShareUrl = useCallback(
+    () =>
+      buildPublicDriveShareUrl({
+        origin: window.location.origin,
+        token,
+        subId: displayMode === "files" ? activeShareSubId : null,
+      }),
+    [token, displayMode, activeShareSubId],
+  );
+
+  const getFileShareUrl = useCallback(
+    (fileId: number) =>
+      buildPublicDriveShareUrl({
+        origin: window.location.origin,
+        token,
+        fileId,
+        subId: displayMode === "files" ? activeShareSubId : null,
+      }),
+    [token, displayMode, activeShareSubId],
+  );
+
+  const handleCopyFolderLink = useCallback(async () => {
+    const ok = await copyShareUrlToClipboard(getFolderShareUrl());
+    if (ok) {
+      setCopiedFolder(true);
+      toast.success("Đã sao chép link thư mục.");
+      if (copyFolderTimerRef.current != null) window.clearTimeout(copyFolderTimerRef.current);
+      copyFolderTimerRef.current = window.setTimeout(() => {
+        setCopiedFolder(false);
+        copyFolderTimerRef.current = null;
+      }, 2200);
+    } else {
+      toast.error("Không thể sao chép liên kết. Vui lòng thử lại.");
+    }
+  }, [getFolderShareUrl, toast]);
+
+  const handleShareFolder = useCallback(async () => {
+    if (sharingFolder) return;
+    setSharingFolder(true);
+    try {
+      const outcome = await nativeShareUrl({
+        title: data?.folder.name || rootFolder?.name || "Hồ sơ KSP Drive",
+        url: getFolderShareUrl(),
+      });
+      if (outcome === "failed" || outcome === "unsupported") {
+        await handleCopyFolderLink();
+      }
+    } finally {
+      setSharingFolder(false);
+    }
+  }, [data?.folder.name, getFolderShareUrl, handleCopyFolderLink, rootFolder?.name, sharingFolder]);
+
+  const handleCopyFileLink = useCallback(
+    async (item: DriveItem) => {
+      const ok = await copyShareUrlToClipboard(getFileShareUrl(item.id));
+      if (ok) {
+        setCopiedItemId(item.id);
+        toast.success("Đã sao chép link tệp.");
+        if (copyItemTimerRef.current != null) window.clearTimeout(copyItemTimerRef.current);
+        copyItemTimerRef.current = window.setTimeout(() => {
+          setCopiedItemId((cur) => (cur === item.id ? null : cur));
+          copyItemTimerRef.current = null;
+        }, 2200);
+      } else {
+        toast.error("Không thể sao chép liên kết. Vui lòng thử lại.");
+      }
+    },
+    [getFileShareUrl, toast],
+  );
 
   const filteredItems = useMemo(() => {
     const list = data?.items || [];
@@ -414,16 +535,108 @@ export function PublicDrive({ token }: { token: string }) {
     [data?.items],
   );
 
-  function openItem(item: DriveItem) {
-    if (classifyDriveItem(item) === "image") {
-      const idx = imageItems.findIndex((img) => img.id === item.id);
-      if (idx >= 0) {
-        setLightbox({ items: imageItems, index: idx });
-        return;
+  const openItem = useCallback(
+    (item: DriveItem, allImgs?: DriveItem[]) => {
+      if (classifyDriveItem(item) === "image") {
+        const scope = allImgs ?? imageItems;
+        const idx = scope.findIndex((img) => img.id === item.id);
+        if (idx >= 0) {
+          // MediaLightbox owns Entry #0 clean + Entry #1 pushState(?file=) via syncFileQuery
+          setLightbox({ items: scope, index: idx });
+          return;
+        }
       }
+      syncFileQueryParam(item.id);
+      setPreviewItem(item);
+    },
+    [imageItems],
+  );
+
+  const closePreview = useCallback(() => {
+    setPreviewItem(null);
+    syncFileQueryParam(null);
+  }, []);
+
+  const closeLightbox = useCallback(() => {
+    setLightbox(null);
+    if (!window.history.state?.kspLightbox) {
+      syncFileQueryParam(null);
     }
-    setPreviewItem(item);
-  }
+  }, []);
+
+  // Unified deterministic deep-link resolver for `?sub=<id>` and `?file=<id>`.
+  // Waits until mode initialization (`modeReadyToken === token`), subfolder fetch,
+  // and Album payload fetch have settled before opening or clearing `?file=`.
+  useEffect(() => {
+    const action = resolveDeepLinkStep({
+      hasData: Boolean(data),
+      loading,
+      modeReady: modeReadyToken === token,
+      displayMode,
+      currentSubId,
+      rootFolderId,
+      pendingSubId: pendingSubIdRef.current,
+      waitingSubId: waitingSubIdRef.current,
+      pendingFileId: pendingFileIdRef.current,
+      currentItemIds: (data?.items || []).map((it) => it.id),
+      albumReady: Boolean(albumData && !albumLoading),
+      albumError: Boolean(albumError),
+      albumItemIds: (albumData?.media || []).map((it) => it.id),
+    });
+
+    if (action.type === "wait") return;
+
+    if (
+      pendingSubIdRef.current != null &&
+      (pendingSubIdRef.current === currentSubId || pendingSubIdRef.current === rootFolderId)
+    ) {
+      pendingSubIdRef.current = null;
+    }
+
+    if (action.type === "open_sub") {
+      pendingSubIdRef.current = null;
+      waitingSubIdRef.current = action.subId;
+      setDisplayMode("files");
+      void openSubfolder(action.subId, false);
+      return;
+    }
+
+    if (action.type === "open_file") {
+      pendingFileIdRef.current = null;
+      if (action.source === "current" && data) {
+        const hit = data.items.find((it) => it.id === action.fileId);
+        if (hit) {
+          const allRootImages = data.items.filter((it) => classifyDriveItem(it) === "image");
+          openItem(hit, allRootImages);
+        }
+      } else if (action.source === "album" && albumData) {
+        const hit = albumData.media.find((it) => it.id === action.fileId);
+        if (hit) {
+          const albumImgs = albumData.media.filter((it) => classifyDriveItem(it) === "image");
+          openItem(hit, albumImgs);
+        }
+      }
+      return;
+    }
+
+    if (action.type === "clear_invalid_file") {
+      pendingFileIdRef.current = null;
+      syncFileQueryParam(null);
+    }
+  }, [
+    data,
+    loading,
+    modeReadyToken,
+    token,
+    displayMode,
+    currentSubId,
+    rootFolderId,
+    albumData,
+    albumLoading,
+    albumError,
+    openSubfolder,
+    openItem,
+  ]);
 
   function renderBrandLogo() {
     if (logoBroken) {
@@ -689,6 +902,29 @@ export function PublicDrive({ token }: { token: string }) {
                       </StatusBadge>
                     )}
                   </div>
+                  <div className="alb-hero-share-row">
+                    <AppButton
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={copiedFolder ? "check" : "link"}
+                      className={`alb-hero-share-btn${copiedFolder ? " drive-share-copied" : ""}`}
+                      onClick={() => void handleCopyFolderLink()}
+                    >
+                      {copiedFolder ? "Đã sao chép" : "Sao chép link"}
+                    </AppButton>
+                    {webShareSupported && (
+                      <AppButton
+                        variant="secondary"
+                        size="sm"
+                        leftIcon="share"
+                        loading={sharingFolder}
+                        className="alb-hero-share-btn"
+                        onClick={() => void handleShareFolder()}
+                      >
+                        Chia sẻ
+                      </AppButton>
+                    )}
+                  </div>
                 </div>
               </section>
 
@@ -723,8 +959,13 @@ export function PublicDrive({ token }: { token: string }) {
                   selectedDayId={selectedDayId}
                   onSelectMonth={handleSelectMonth}
                   onSelectDay={handleSelectDay}
-                  onOpenLightbox={(items, idx) => setLightbox({ items, index: idx })}
-                  onOpenVideo={(item) => setPreviewItem(item)}
+                  onOpenLightbox={(items, idx) => {
+                    setLightbox({ items, index: idx });
+                  }}
+                  onOpenVideo={(item) => {
+                    syncFileQueryParam(item.id);
+                    setPreviewItem(item);
+                  }}
                 />
               )}
             </div>
@@ -780,7 +1021,7 @@ export function PublicDrive({ token }: { token: string }) {
                 </>
               }
               actions={
-                <div className="ui-row ui-row--xs">
+                <div className="drive-pub-head-acts">
                   {reportItem && currentSubId == null && (
                     <a
                       className="ui-btn ui-btn--secondary ui-btn--sm"
@@ -789,6 +1030,26 @@ export function PublicDrive({ token }: { token: string }) {
                       <AppIcon name="file-text" size={15} />
                       <span>Xem báo cáo tổng hợp</span>
                     </a>
+                  )}
+                  <AppButton
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={copiedFolder ? "check" : "link"}
+                    className={copiedFolder ? "drive-share-copied" : undefined}
+                    onClick={() => void handleCopyFolderLink()}
+                  >
+                    {copiedFolder ? "Đã sao chép" : "Sao chép link"}
+                  </AppButton>
+                  {webShareSupported && (
+                    <AppButton
+                      variant="secondary"
+                      size="sm"
+                      leftIcon="share"
+                      loading={sharingFolder}
+                      onClick={() => void handleShareFolder()}
+                    >
+                      Chia sẻ
+                    </AppButton>
                   )}
                   {!canDownload && (
                     <StatusBadge tone="neutral" icon="eye" size="sm">
@@ -1000,16 +1261,28 @@ export function PublicDrive({ token }: { token: string }) {
                             >
                               Xem trực tiếp
                             </AppButton>
-                            {canDownload && (
-                              <a
-                                className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon-only"
-                                href={dlUrl}
-                                title="Tải tệp gốc"
-                                aria-label={`Tải ${item.display_name || item.original_filename}`}
-                              >
-                                <AppIcon name="download" size={15} />
-                              </a>
-                            )}
+                            <div className="drive-cfoot-acts">
+                              <AppButton
+                                variant="ghost"
+                                size="sm"
+                                iconOnly
+                                leftIcon={copiedItemId === item.id ? "check" : "link"}
+                                className={copiedItemId === item.id ? "drive-share-copied" : undefined}
+                                title={copiedItemId === item.id ? "Đã sao chép link" : "Sao chép link tệp"}
+                                aria-label={`Sao chép link ${item.display_name || item.original_filename}`}
+                                onClick={() => void handleCopyFileLink(item)}
+                              />
+                              {canDownload && (
+                                <a
+                                  className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon-only"
+                                  href={dlUrl}
+                                  title="Tải tệp gốc"
+                                  aria-label={`Tải ${item.display_name || item.original_filename}`}
+                                >
+                                  <AppIcon name="download" size={15} />
+                                </a>
+                              )}
+                            </div>
                           </div>
                         </article>
                       );
@@ -1078,6 +1351,16 @@ export function PublicDrive({ token }: { token: string }) {
                                     >
                                       Xem
                                     </AppButton>
+                                    <AppButton
+                                      variant="ghost"
+                                      size="sm"
+                                      iconOnly
+                                      leftIcon={copiedItemId === item.id ? "check" : "link"}
+                                      className={copiedItemId === item.id ? "drive-share-copied" : undefined}
+                                      title={copiedItemId === item.id ? "Đã sao chép link" : "Sao chép link tệp"}
+                                      aria-label={`Sao chép link ${item.display_name || item.original_filename}`}
+                                      onClick={() => void handleCopyFileLink(item)}
+                                    />
                                     {canDownload && (
                                       <a className="ui-btn ui-btn--primary ui-btn--sm" href={dlUrl}>
                                         <AppIcon name="download" size={14} />
@@ -1154,6 +1437,16 @@ export function PublicDrive({ token }: { token: string }) {
                               >
                                 Xem trực tiếp
                               </AppButton>
+                              <AppButton
+                                variant="secondary"
+                                size="sm"
+                                iconOnly
+                                leftIcon={copiedItemId === item.id ? "check" : "link"}
+                                className={`drive-mc-copy-btn${copiedItemId === item.id ? " drive-share-copied" : ""}`}
+                                title={copiedItemId === item.id ? "Đã sao chép link" : "Sao chép link tệp"}
+                                aria-label={`Sao chép link ${item.display_name || item.original_filename}`}
+                                onClick={() => void handleCopyFileLink(item)}
+                              />
                               {canDownload && (
                                 <a className="ui-btn ui-btn--primary ui-btn--sm" href={dlUrl}>
                                   <AppIcon name="download" size={14} />
@@ -1175,7 +1468,7 @@ export function PublicDrive({ token }: { token: string }) {
       {/* Integrated Viewers */}
       <DrivePreviewModal
         item={previewItem}
-        onClose={() => setPreviewItem(null)}
+        onClose={closePreview}
         viewUrl={
           previewItem
             ? previewItem.view_url || api.publicDriveItemViewUrl(token, previewItem.id)
@@ -1189,6 +1482,7 @@ export function PublicDrive({ token }: { token: string }) {
         pdfFormatUrl={
           previewItem ? api.publicDriveItemViewUrl(token, previewItem.id, "pdf") : undefined
         }
+        shareUrl={previewItem ? getFileShareUrl(previewItem.id) : undefined}
         canDownload={canDownload}
         allowNeacVerify={Boolean(data?.share.allow_neac_verify)}
         onVerifyNeac={async (it) => api.publicDriveVerifyNeac(token, it.id)}
@@ -1210,9 +1504,14 @@ export function PublicDrive({ token }: { token: string }) {
         images={lightbox?.items || []}
         index={lightbox ? lightbox.index : -1}
         onChangeIndex={(nextIdx) =>
-          setLightbox((prev) => (prev ? { ...prev, index: nextIdx } : prev))
+          setLightbox((prev) => {
+            if (!prev) return prev;
+            const nextImg = prev.items[nextIdx];
+            if (nextImg) syncFileQueryParam(nextImg.id);
+            return { ...prev, index: nextIdx };
+          })
         }
-        onClose={() => setLightbox(null)}
+        onClose={closeLightbox}
         getViewUrl={(img) => img.view_url || api.publicDriveItemViewUrl(token, img.id)}
         getPreviewUrl={(img) =>
           img.preview_url || api.publicDriveItemThumbUrl(token, img.id, "md")
@@ -1221,6 +1520,8 @@ export function PublicDrive({ token }: { token: string }) {
         getDownloadUrl={(img) =>
           img.download_url || api.publicDriveItemDownloadUrl(token, img.id)
         }
+        getShareUrl={(img) => getFileShareUrl(img.id)}
+        syncFileQuery
         getCaptionMeta={getLightboxCaptionMeta}
         canDownload={canDownload}
         albumTitle={rootFolder?.name || data?.folder.name}

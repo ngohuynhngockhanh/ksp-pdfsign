@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DriveItem } from "../../api";
 import { AppButton, AppIcon, AppModal, StatusBadge, useToast } from "../ui";
 import { formatBytes } from "./driveUtils";
+import {
+  buildUrlWithFileParam,
+  copyShareUrlToClipboard,
+  syncFileQueryParam,
+} from "./driveShareLink";
 
 export interface MediaLightboxCaptionMeta {
   dateLabel?: string;
@@ -20,6 +25,8 @@ export interface MediaLightboxProps {
   getThumbUrl?: (item: DriveItem) => string | null;
   getPreviewUrl?: (item: DriveItem) => string | null;
   getCaptionMeta?: (item: DriveItem) => MediaLightboxCaptionMeta | null;
+  getShareUrl?: (item: DriveItem) => string;
+  syncFileQuery?: boolean;
   canDownload?: boolean;
   albumTitle?: string;
 }
@@ -58,6 +65,8 @@ export function MediaLightbox({
   getThumbUrl,
   getPreviewUrl,
   getCaptionMeta,
+  getShareUrl,
+  syncFileQuery = false,
   canDownload = true,
   albumTitle,
 }: MediaLightboxProps) {
@@ -66,7 +75,9 @@ export function MediaLightbox({
   const [chromeVisible, setChromeVisible] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [hiResReadyIdx, setHiResReadyIdx] = useState<number>(-1);
+  const copyTimerRef = useRef<number | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -98,9 +109,11 @@ export function MediaLightbox({
 
   const pushedHistoryRef = useRef(false);
   const closedByPopRef = useRef(false);
+  const currentIdRef = useRef<number | null>(null);
 
   const open = index >= 0 && index < images.length;
   const current = open ? images[index] : null;
+  currentIdRef.current = current?.id ?? null;
   const hasPrev = index > 0;
   const hasNext = index < images.length - 1;
 
@@ -179,8 +192,15 @@ export function MediaLightbox({
     panRef.current = { x: 0, y: 0 };
     setZoomScale(1);
     setHiResReadyIdx(-1);
+    setCopiedLink(false);
     applyTransform(0, 0, 1, false, "");
   }, [index, applyTransform]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Center active thumbnail in filmstrip
   useEffect(() => {
@@ -192,14 +212,26 @@ export function MediaLightbox({
     });
   }, [open, index, chromeVisible]);
 
-  // Browser Back button closes Lightbox cleanly on smartphones
+  // Browser Back button closes Lightbox cleanly on smartphones.
+  // When syncFileQuery is enabled, Entry #0 is guaranteed free of `?file=` before
+  // Entry #1 (`kspLightbox: true`) is pushed with `?file=<currentId>`, so closing
+  // via `×` (history.back) or Browser Back always restores a clean URL.
   useEffect(() => {
     if (!open) return;
     closedByPopRef.current = false;
     const prevState = window.history.state;
     if (!prevState?.kspLightbox) {
-      window.history.pushState({ ...(prevState || {}), kspLightbox: true }, "");
+      if (syncFileQuery) {
+        syncFileQueryParam(null);
+      }
+      const nextUrl =
+        syncFileQuery && currentIdRef.current != null
+          ? buildUrlWithFileParam(window.location.href, currentIdRef.current)
+          : "";
+      window.history.pushState({ ...(prevState || {}), kspLightbox: true }, "", nextUrl);
       pushedHistoryRef.current = true;
+    } else if (syncFileQuery && currentIdRef.current != null) {
+      syncFileQueryParam(currentIdRef.current);
     }
     const onPopState = () => {
       if (pushedHistoryRef.current) {
@@ -216,7 +248,7 @@ export function MediaLightbox({
         window.history.back();
       }
     };
-  }, [open, onClose]);
+  }, [open, onClose, syncFileQuery]);
 
   // Dynamic theme-color while immersive viewer is open
   useEffect(() => {
@@ -319,31 +351,51 @@ export function MediaLightbox({
   const thumbSrc = getThumbUrl?.(current) ?? current.thumb_url ?? null;
   const downloadHref = getDownloadUrl(current);
 
+  async function handleCopyLink() {
+    if (!current) return;
+    const targetUrl = getShareUrl?.(current) || window.location.href;
+    const ok = await copyShareUrlToClipboard(targetUrl);
+    if (ok) {
+      setCopiedLink(true);
+      toast.success("Đã sao chép link ảnh.");
+      if (copyTimerRef.current != null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedLink(false);
+        copyTimerRef.current = null;
+      }, 2200);
+    } else {
+      toast.error("Không thể sao chép liên kết. Vui lòng thử lại.");
+    }
+  }
+
   async function handleShare() {
     if (!current || sharing) return;
     const fileTitle = current.display_name || current.original_filename || "Ảnh kỷ niệm";
-    if (canDownload && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    const shareTargetUrl = getShareUrl?.(current) || window.location.href;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       setSharing(true);
       try {
-        const res = await fetch(getViewUrl(current), { credentials: "include" });
-        if (res.ok) {
-          const blob = await res.blob();
-          const mime = blob.type || current.mime_type || "image/jpeg";
-          const fname = current.original_filename || `${fileTitle}.jpg`;
-          const file = new File([blob], fname, { type: mime });
-          if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              files: [file],
-              title: albumTitle || fileTitle,
-              text: noteText || contextLine,
-            });
-            return;
+        if (canDownload) {
+          const res = await fetch(getViewUrl(current), { credentials: "include" });
+          if (res.ok) {
+            const blob = await res.blob();
+            const mime = blob.type || current.mime_type || "image/jpeg";
+            const fname = current.original_filename || `${fileTitle}.jpg`;
+            const file = new File([blob], fname, { type: mime });
+            if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                files: [file],
+                title: albumTitle || fileTitle,
+                text: noteText || contextLine,
+              });
+              return;
+            }
           }
         }
         await navigator.share({
           title: albumTitle || fileTitle,
           text: noteText || contextLine,
-          url: window.location.href,
+          url: shareTargetUrl,
         });
         return;
       } catch (err) {
@@ -353,12 +405,7 @@ export function MediaLightbox({
       }
     }
 
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      toast.success("Đã sao chép đường dẫn album để gửi người thân.");
-    } catch {
-      toast.info("Nhấn 'Lưu ảnh' để tải ảnh gốc về thiết bị.");
-    }
+    await handleCopyLink();
   }
 
   function handleTouchStart(ev: React.TouchEvent<HTMLDivElement>) {
@@ -550,15 +597,29 @@ export function MediaLightbox({
               )}
             </div>
           </div>
-          <AppButton
-            variant="secondary"
-            size="sm"
-            iconOnly
-            leftIcon="x"
-            className="alb-lb-close"
-            aria-label="Đóng hộp thoại"
-            onClick={onClose}
-          />
+          <div className="alb-lb-top-acts">
+            {getShareUrl && (
+              <AppButton
+                variant="secondary"
+                size="sm"
+                iconOnly
+                leftIcon={copiedLink ? "check" : "link"}
+                className="alb-lb-close"
+                aria-label={copiedLink ? "Đã sao chép link ảnh" : "Sao chép link ảnh"}
+                title={copiedLink ? "Đã sao chép" : "Sao chép link ảnh"}
+                onClick={() => void handleCopyLink()}
+              />
+            )}
+            <AppButton
+              variant="secondary"
+              size="sm"
+              iconOnly
+              leftIcon="x"
+              className="alb-lb-close"
+              aria-label="Đóng hộp thoại"
+              onClick={onClose}
+            />
+          </div>
         </header>
 
         {/* Full-bleed Gesture Stage */}
