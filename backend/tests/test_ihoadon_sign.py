@@ -569,3 +569,37 @@ def test_build_edit_payload_preserves_adjustment_giam_metadata():
     assert out["amount_after_vatx"] == -5000000
     assert out["total_payment"] == -5000000
 
+
+def test_check_pdf_completeness_accepts_thousands_dotted_quantity():
+    detail = ihoadon.populate_vat_summary({
+        "customer_name": "CÔNG TY TÂN THANH PHƯƠNG",
+        "buyer_tax_code": "2800817718",
+        "buyer_address": "Số 28 Cao Thắng, Thanh Hóa",
+        "total_payment_in_word": "Chín triệu một trăm tám mươi nghìn đồng chẵn",
+        "invoice_products": [
+            {
+                "product_name": "Dây điện thoại inside 2x2x0.5-saicom",
+                "unit_name": "Mét",
+                "quantity": 2000,
+                "price": 4250,
+                "vat": "8",
+                "amount": 8500000,
+                "amount_vat": 680000,
+                "amount_after_vat": 9180000,
+            },
+        ],
+    })
+    pdf = HTML(string="""
+    <html><body>
+      <p>CÔNG TY TÂN THANH PHƯƠNG</p>
+      <p>2800817718</p>
+      <p>Số 28 Cao Thắng, Thanh Hóa</p>
+      <p>1 Dây điện thoại inside 2x2x0.5-saicom Mét 2.000 4.250 8.500.000 8 680.000 9.180.000</p>
+      <p>Tổng cộng tiền thanh toán 9.180.000</p>
+      <p>Chín triệu một trăm tám mươi nghìn đồng chẵn</p>
+    </body></html>
+    """).write_pdf()
+    ok, errors, _info = ihoadon_sign._check_pdf_completeness(detail, pdf)
+    assert ok, errors
+
+

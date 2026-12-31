@@ -342,7 +342,17 @@ def _check_pdf_completeness(detail: dict[str, Any], pdf_bytes: bytes) -> tuple[b
         name = str(prod.get("product_name") or "").strip()
         # Lấy 3 từ đầu của tên hàng để kiểm tra xuất hiện (tránh gãy dòng giữa tên dài)
         name_probe = " ".join(name.split()[:3])
-        qty_s = _fmt_qty(prod.get("quantity") or 0)
+        qty_val = prod.get("quantity") or 0
+        qty_s = _fmt_qty(qty_val)
+        qty_candidates = {qty_s}
+        try:
+            qf = float(qty_val)
+            if abs(qf - round(qf)) < 1e-6:
+                qty_candidates.add(_fmt_vnd_dots(qf))
+            else:
+                qty_candidates.add(qty_s.replace(".", ","))
+        except (TypeError, ValueError):
+            pass
         price_s = _fmt_vnd_dots(prod.get("price") or 0)
         amt_s = _fmt_vnd_dots(prod.get("amount") or 0)
         after_s = _fmt_vnd_dots(prod.get("amount_after_vat") or 0)
@@ -352,7 +362,7 @@ def _check_pdf_completeness(detail: dict[str, Any], pdf_bytes: bytes) -> tuple[b
         missing_parts = []
         if name_probe and _norm_text(name_probe) not in norm:
             missing_parts.append(f"tên '{name_probe}'")
-        if qty_s not in norm:
+        if not any(c in norm for c in qty_candidates):
             missing_parts.append(f"SL {qty_s}")
         if price_s not in norm:
             missing_parts.append(f"đơn giá {price_s}")
