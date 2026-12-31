@@ -64,6 +64,15 @@ ALLOWED_KEYS: dict[str, str] = {
     "scanner_timeout": "float",
     "vneid_otp_webhook_key": "str",
     "vneid_otp_default_ttl_seconds": "int",
+    "zalo_enabled": "bool",
+    "zalo_mac_host": "str",
+    "zalo_mac_user": "str",
+    "zalo_ssh_timeout": "int",
+    "zalo_allowed_hosts": "str",
+    "zalo_allowed_thread_ids": "str",
+    "zalo_min_send_interval_seconds": "float",
+    "zalo_max_sends_per_minute": "int",
+    "zalo_max_file_bytes": "int",
 }
 
 # Key bi mat — che khi tra ra web (GET /settings)

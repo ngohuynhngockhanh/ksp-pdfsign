@@ -49,6 +49,12 @@ const SCANNER_READ_ROUTES = Object.freeze({
   config: '/api/scanner/config',
 })
 
+const ZALO_READ_ROUTES = Object.freeze({
+  status: '/api/zalo/status',
+  threads: '/api/zalo/threads',
+  logs: '/api/zalo/logs',
+})
+
 const PYMID_READ_ROUTES = Object.freeze({
   catalog: '/api/pymid/catalog',
   staff: '/api/pymid/staff',
@@ -154,6 +160,7 @@ const READ_ROUTES = {
   clabel_ble_print: ({ args }) => [resolveAllowlisted(CLABEL_READ_ROUTES, args.filters?.resource, 'status', 'clabel_ble_print'), args.filters || {}],
   scanner_status: ({ args }) => scannerReadRoute(args),
   scanner: ({ args }) => scannerReadRoute(args),
+  zalo_read: ({ args }) => zaloReadRoute(args),
   pymid: ({ args }) => [resolveAllowlisted(PYMID_READ_ROUTES, args.filters?.resource, 'catalog', 'pymid'), args.filters || {}],
   training: ({ args }) => [resolveAllowlisted(TRAINING_READ_ROUTES, args.filters?.resource, 'search', 'training'), { q: args.query, ...(args.filters || {}) }],
   ai: () => ['/api/ai/status'],
@@ -227,6 +234,11 @@ const MUTATION_ROUTES = {
   },
   email_sync: { update_settings: ['POST', '/api/inv/email-sync/settings'], test: ['POST', '/api/inv/email-sync/test'], run: ['POST', '/api/inv/email-sync/run'] },
   telegram: { connect: ['POST', '/api/telegram/connect'], disconnect: ['DELETE', '/api/telegram/connection'], send: ['POST', '/api/telegram/send'], notify: ['POST', '/api/telegram/send'] },
+  zalo_send: {
+    send_text: ['POST', '/api/zalo/send-text'],
+    send_document: ['POST', '/api/zalo/send-document/{id}'],
+    clear_composer: ['POST', '/api/zalo/composer/clear'],
+  },
   customs_drive: { sync: ['POST', '/api/inv/customs-drive/sync/{id}'], assign: ['POST', '/api/inv/customs-drive/folders/{id}/assign'], review: ['POST', '/api/inv/customs-drive/folders/{id}/review'] },
   nas: { test: ['POST', '/api/nas/test'], sync_all: ['POST', '/api/nas/sync-all'] },
   spx: { settings: ['POST', '/api/spx/settings'], test: ['POST', '/api/spx/test-connection'], sync: ['POST', '/api/spx/sync-orders'], quick_print: ['POST', '/api/spx/quick-print'], print_by_label: ['POST', '/api/spx/quick-print'], print: ['POST', '/api/spx/orders/{id}/print-remote'], cancel: ['POST', '/api/spx/orders/{id}/cancel'] },
@@ -298,6 +310,29 @@ function scannerReadRoute(args) {
     return [`/api/scanner/sessions/${segment(args.id || args.query || args.filters?.session_id)}`]
   }
   return [resolveAllowlisted(SCANNER_READ_ROUTES, resource, 'status', 'scanner_status')]
+}
+
+function zaloReadRoute(args) {
+  const filters = args?.filters || {}
+  const resource = String(filters.resource || 'status').trim()
+  if (resource === 'search') {
+    return ['/api/zalo/search', { q: args.query || filters.q || '' }]
+  }
+  if (resource === 'messages') {
+    const tid = args.id ?? filters.thread_id ?? args.query
+    return [`/api/zalo/threads/${segment(tid)}/messages`, {
+      limit: filters.limit,
+      scroll_up_steps: filters.scroll_up_steps,
+      expected_name: filters.expected_name,
+    }]
+  }
+  if (resource === 'threads') {
+    return ['/api/zalo/threads', { limit: filters.limit, unread_only: filters.unread_only, cached: filters.cached }]
+  }
+  if (resource === 'logs') {
+    return ['/api/zalo/logs', { thread_id: filters.thread_id || args.id, limit: filters.limit }]
+  }
+  return [resolveAllowlisted(ZALO_READ_ROUTES, resource, 'status', 'zalo_read')]
 }
 
 function buildMutationRequest(toolName, args) {

@@ -285,6 +285,18 @@ class Settings(BaseSettings):
     vneid_otp_webhook_key: str = ""
     vneid_otp_default_ttl_seconds: int = 180
 
+    # Zalo Web Bridge qua Chrome tren MacBook Pro (SSH + osascript, khong trich xuat cookie/token)
+    zalo_enabled: bool = True
+    zalo_mac_host: str = "192.168.30.77"
+    zalo_mac_user: str = "macbookpro"
+    zalo_ssh_key_path: str = "/home/ksp/.ssh/id_rsa_inut"
+    zalo_ssh_timeout: int = 30
+    zalo_allowed_hosts: str = "192.168.30.77,macbookpro,macbook"
+    zalo_allowed_thread_ids: str = ""
+    zalo_min_send_interval_seconds: float = 2.0
+    zalo_max_sends_per_minute: int = 12
+    zalo_max_file_bytes: int = 15 * 1024 * 1024
+
     # Luu tru
     data_dir: str = "./backend/data"
 

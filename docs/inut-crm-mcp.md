@@ -50,3 +50,10 @@ Không expose qua MCP các webhook inbound, public share page, raw SQL, shell ho
 - `hkd_contracts_read` (read): Tra cứu danh bạ Hộ Kinh Doanh (`filters.resource="partners"`), danh sách hợp đồng (`contracts`), chi tiết (`detail` + `id`), hoặc thẩm định chữ ký số (`verify` + `id`).
 - `hkd_contracts` (high_risk `prepare_execute`): Tạo/cập nhật HKD (`create_partner`, `update_partner`), tạo/cập nhật hợp đồng (`create_contract`, `update_contract`), tái sử dụng chữ ký eKYC (`reuse_ekyc`), mở khóa ký lại (`unlock_owner`), ký số WIN-CA chọn ngày (`sign_inut`), và đồng bộ Drive Kế toán (`sync_drive`).
 - Cổng ký tay di động công khai `/hkd/{token}` (không mở qua MCP) dành riêng cho Chủ Hộ Kinh Doanh ký tay + chụp ảnh chân dung eKYC trực tuyến.
+
+## Zalo Web Bridge (Chrome MacBook Pro)
+
+- `zalo_read` (read): Đọc trạng thái cầu nối Zalo Web (`filters.resource="status"`), danh sách hội thoại đang hiển thị hoặc cache (`threads`, `filters.unread_only`, `filters.cached`), tìm nhóm/liên hệ (`search` + `query`), đọc tin nhắn theo `thread_id` (`messages` + `id` + tùy chọn `filters.scroll_up_steps`, `filters.expected_name`), và nhật ký gửi (`logs`).
+- `zalo_send` (high_risk `prepare_execute`): Gửi tin nhắn văn bản (`operation="send_text"`), gửi hồ sơ/PDF/ảnh từ KSP Vault (`operation="send_document"`, `payload.id=<doc_pk>`, ưu tiên bản ký số `prefer_signed=true`), hoặc dọn bản nháp ô nhập (`operation="clear_composer"`).
+- Mọi thao tác gửi đi qua cầu nối SSH + macOS `osascript` tới tab `https://chat.zalo.me` đang đăng nhập sẵn trên MacBook Pro (không trích xuất cookie/token, không vượt QR/CAPTCHA), bắt buộc khớp `thread_id` và tiêu đề `#header`, hỗ trợ `dry_run`, `idempotency_key`, giới hạn tốc độ và allowlist `zalo_allowed_thread_ids`.
+- Endpoint `POST /api/zalo/send-file` (multipart upload trực tiếp) chỉ mở trên REST quản trị/loopback, không mở qua MCP.

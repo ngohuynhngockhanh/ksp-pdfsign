@@ -313,3 +313,53 @@ test('inventory_items MCP routes suggest_code prefix, rename update, and merge q
   assert.equal(calls.at(-1).options.method, 'POST')
   assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/inv/items/merge?source_id=66&target_id=52')
 })
+
+test('zalo_read and zalo_send MCP routes enforce allowlist and map exact endpoints', async () => {
+  const calls = []
+  const client = new BackendClient({
+    username: 'admin',
+    password: 'fixture',
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options })
+      if (String(url).endsWith('/api/login')) return response(200, {}, { 'set-cookie': 'ksp_session=fixture' })
+      return response(200, { ok: true })
+    },
+  })
+
+  await client.dispatch('zalo_read', { filters: { resource: 'status' } })
+  assert.equal(calls.at(-1).options.method, 'GET')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/status')
+
+  await client.dispatch('zalo_read', { filters: { resource: 'search' }, query: 'pymid' })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/search?q=pymid')
+
+  await client.dispatch('zalo_read', { filters: { resource: 'messages', limit: 10 }, id: 'g4964393890029411107' })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/threads/g4964393890029411107/messages?limit=10')
+
+  await client.dispatch('zalo_read', { filters: { resource: 'threads', unread_only: true } })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/threads?unread_only=true')
+
+  await client.dispatch('zalo_read', { filters: { resource: 'logs', limit: 5 } })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/logs?limit=5')
+
+  await assert.rejects(
+    () => client.dispatch('zalo_read', { filters: { resource: '../settings' } }),
+    /unsupported_resource/,
+  )
+  await assert.rejects(
+    () => client.dispatch('zalo_read', { filters: { resource: 'messages' }, id: '../secret' }),
+    /invalid path identifier/,
+  )
+
+  await client.dispatch('zalo_send', { operation: 'send_text', payload: { thread_id: 'self', text: 'hi', dry_run: true } })
+  assert.equal(calls.at(-1).options.method, 'POST')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/send-text')
+
+  await client.dispatch('zalo_send', { operation: 'send_document', payload: { id: 492, thread_id: 'self', dry_run: true } })
+  assert.equal(calls.at(-1).options.method, 'POST')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/send-document/492')
+
+  await client.dispatch('zalo_send', { operation: 'clear_composer', payload: {} })
+  assert.equal(calls.at(-1).options.method, 'POST')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/composer/clear')
+})

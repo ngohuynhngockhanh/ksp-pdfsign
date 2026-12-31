@@ -2355,6 +2355,42 @@ class PurchasePaymentAgreement(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
+class ZaloThread(Base):
+    """Cache mapping thread_id -> dom_id / name / kind de chong gui nham nhom trung ten."""
+
+    __tablename__ = "zalo_threads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    dom_id: Mapped[str] = mapped_column(String(100), default="")
+    kind: Mapped[str] = mapped_column(String(20), default="group")  # group | friend | self
+    name: Mapped[str] = mapped_column(String(255), default="")
+    member_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
+class ZaloSendLog(Base):
+    """Audit log va idempotency cho moi lenh gui tin nhan / tep qua Zalo MacBook Chrome bridge."""
+
+    __tablename__ = "zalo_send_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True, index=True)
+    thread_id: Mapped[str] = mapped_column(String(64), index=True)
+    thread_name: Mapped[str] = mapped_column(String(255), default="")
+    kind: Mapped[str] = mapped_column(String(20), default="text")  # text | file | document
+    message_preview: Mapped[str] = mapped_column(String(500), default="")
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    file_doc_pk: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_sha256: Mapped[str] = mapped_column(String(64), default="")
+    zalo_msg_id: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(32), default="sent")  # dry_run | sent | received | uploading | failed
+    error: Mapped[str] = mapped_column(String(500), default="")
+    created_by: Mapped[str] = mapped_column(String(100), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+
+
 _engine = None
 _SessionLocal = None
 
