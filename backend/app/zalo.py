@@ -915,7 +915,11 @@ res = run_js(r'''(() => {
   let clearedText = false;
   if (ri && (ri.innerText || "").trim().length > 0) {
     ri.focus();
-    document.execCommand("selectAll", false, null);
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(ri);
+    sel.removeAllRanges();
+    sel.addRange(range);
     document.execCommand("delete", false, null);
     ri.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
     clearedText = true;
@@ -998,22 +1002,59 @@ typed = run_js(f'''(() => {{
   const hdr = (document.querySelector("#header")?.innerText || "").replace(/\\s+/g, " ").trim();
   const ri = document.querySelector("#richInput");
   if (!ri) throw new Error("no richInput");
-  ri.focus();
-  document.execCommand("selectAll", false, null);
-  document.execCommand("insertText", false, {text_json});
-  ri.dispatchEvent(new InputEvent("input", {{ bubbles: true, inputType: "insertText", data: {text_json} }}));
-  return JSON.stringify({{ ok: true, hdr, len: (ri.innerText || "").length }});
+  const selectRichInput = () => {{
+    ri.focus();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(ri);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }};
+  selectRichInput();
+  if ((ri.innerText || "").trim().length > 0) {{
+    document.execCommand("delete", false, null);
+    selectRichInput();
+  }}
+  const dt = new DataTransfer();
+  dt.setData("text/plain", {text_json});
+  const pasteEv = new ClipboardEvent("paste", {{ bubbles: true, cancelable: true, clipboardData: dt }});
+  ri.dispatchEvent(pasteEv);
+  return JSON.stringify({{ ok: true, hdr, pastePrevented: pasteEv.defaultPrevented, len: (ri.innerText || "").trim().length }});
 }})()''')
 if not isinstance(typed, dict) or not header_matches(typed.get("hdr", ""), PAYLOAD["expected_name"], PAYLOAD["kind"]):
     raise RuntimeError(f"Header mismatch after typing: {typed}")
 
-time.sleep(0.35)
-sent = run_js(r'''(() => {
-  const btn = document.querySelector(".send-msg-btn, [title=\"Gửi\"]");
-  if (!btn) return JSON.stringify({ ok: false, error: "no_send_btn" });
-  btn.click();
-  return JSON.stringify({ ok: true });
-})()''')
+time.sleep(0.25)
+fallback_chk = run_js(f'''(() => {{
+  const ri = document.querySelector("#richInput");
+  if (!ri) return JSON.stringify({{ ok: false, len: 0 }});
+  if ((ri.innerText || "").trim().length > 0) {{
+    return JSON.stringify({{ ok: true, via: "paste", len: (ri.innerText || "").trim().length }});
+  }}
+  ri.focus();
+  const sel = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(ri);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  document.execCommand("insertText", false, {text_json});
+  ri.dispatchEvent(new InputEvent("input", {{ bubbles: true, inputType: "insertText", data: {text_json} }}));
+  return JSON.stringify({{ ok: true, via: "insertText", len: (ri.innerText || "").trim().length }});
+}})()''')
+if not isinstance(fallback_chk, dict) or not fallback_chk.get("len"):
+    raise RuntimeError(f"Không nhập được nội dung vào ô chat Zalo: {fallback_chk}")
+
+sent = None
+for _ in range(10):
+    sent = run_js(r'''(() => {
+      const btn = document.querySelector(".send-msg-btn, [title=\"Gửi\"], [title=\"Send\"]");
+      if (!btn) return JSON.stringify({ ok: false, error: "no_send_btn" });
+      btn.click();
+      return JSON.stringify({ ok: true });
+    })()''')
+    if isinstance(sent, dict) and sent.get("ok"):
+        break
+    time.sleep(0.15)
 if not isinstance(sent, dict) or not sent.get("ok"):
     raise RuntimeError(f"Không bấm được nút Gửi: {sent}")
 
@@ -1260,19 +1301,41 @@ try:
         cap_json = json.dumps(caption, ensure_ascii=False)
         run_js(f'''(() => {{
           const ri = document.querySelector("#richInput");
+          if (!ri) return "no_ri";
           ri.focus();
-          document.execCommand("insertText", false, {cap_json});
-          ri.dispatchEvent(new InputEvent("input", {{ bubbles: true, inputType: "insertText", data: {cap_json} }}));
+          const sel = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(ri);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          const dt = new DataTransfer();
+          dt.setData("text/plain", {cap_json});
+          const pasteEv = new ClipboardEvent("paste", {{ bubbles: true, cancelable: true, clipboardData: dt }});
+          ri.dispatchEvent(pasteEv);
           return "ok";
         }})()''')
         time.sleep(0.25)
+        run_js(f'''(() => {{
+          const ri = document.querySelector("#richInput");
+          if (!ri || (ri.innerText || "").trim().length > 0) return "ok";
+          ri.focus();
+          const sel = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(ri);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          document.execCommand("insertText", false, {cap_json});
+          ri.dispatchEvent(new InputEvent("input", {{ bubbles: true, inputType: "insertText", data: {cap_json} }}));
+          return "fallback";
+        }})()''')
+        time.sleep(0.15)
 
     hdr_check = get_header()
     if not header_matches(hdr_check, PAYLOAD["expected_name"], PAYLOAD["kind"]):
         raise RuntimeError(f"Header mismatch before clicking Send: {hdr_check}")
 
     clicked = run_js(r'''(() => {
-      const btn = document.querySelector(".send-msg-btn, [title=\"Gửi\"]");
+      const btn = document.querySelector(".send-msg-btn, [title=\"Gửi\"], [title=\"Send\"]");
       if (!btn) return JSON.stringify({ ok: false });
       btn.click();
       return JSON.stringify({ ok: true });
