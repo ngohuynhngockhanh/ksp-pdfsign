@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session
 
 from . import storage
 from .config import Settings, get_settings
-from .db import Document, ZaloSendLog, ZaloThread
+from .db import Customer, Document, ZaloSendLog, ZaloThread
 from .security_utils import validate_allowed_host, validate_safe_token_str
 
 logger = logging.getLogger("ksp_pdfsign.zalo")
@@ -1527,17 +1527,192 @@ def list_send_logs(
     return [serialize_send_log(row) for row in db.scalars(stmt).all()]
 
 
-def list_cached_threads(db: Session, *, limit: int = 100) -> list[dict[str, Any]]:
+import unicodedata
+
+
+def _fold_text(text: str) -> str:
+    """Lowercase + strip Vietnamese diacritics for fast accent-insensitive search."""
+    decomposed = unicodedata.normalize("NFD", str(text or "").replace("đ", "d").replace("Đ", "D"))
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return _normalize_ws(stripped).lower()
+
+
+def normalize_tag(raw: str) -> str:
+    """Normalize a single CRM Zalo tag into a clean lowercase slug (e.g. 'iNut PC' -> 'inut-pc')."""
+    folded = _fold_text(raw)
+    slug = re.sub(r"[^a-z0-9]+", "-", folded).strip("-")
+    return slug[:48]
+
+
+def normalize_tags(raw: str | list[str] | tuple[str, ...] | None) -> list[str]:
+    if raw is None:
+        return []
+    parts: list[str]
+    if isinstance(raw, str):
+        parts = [p for p in re.split(r"[,;\n]+", raw) if p.strip()]
+    else:
+        parts = [str(p) for p in raw if str(p or "").strip()]
+    out: list[str] = []
+    seen: set[str] = set()
+    for p in parts:
+        slug = normalize_tag(p)
+        if slug and slug not in seen:
+            seen.add(slug)
+            out.append(slug)
+    out.sort()
+    return out
+
+
+def parse_stored_tags(raw: str | None) -> list[str]:
+    return normalize_tags(raw or "")
+
+
+def format_stored_tags(tags: list[str]) -> str:
+    return ",".join(tags)
+
+
+def validate_follow_up_date(raw: str | None) -> str:
+    val = str(raw or "").strip()
+    if not val:
+        return ""
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", val):
+        raise ValueError("follow_up_at phải có định dạng YYYY-MM-DD (hoặc chuỗi rỗng để xóa).")
+    datetime.strptime(val, "%Y-%m-%d")
+    return val
+
+
+def serialize_zalo_thread(row: ZaloThread, customer: Customer | None = None) -> dict[str, Any]:
+    return {
+        "thread_id": row.thread_id,
+        "dom_id": row.dom_id,
+        "kind": row.kind,
+        "name": row.name,
+        "member_count": row.member_count,
+        "customer_id": row.customer_id,
+        "customer": (
+            {
+                "id": customer.id,
+                "name": customer.name,
+                "tax_code": customer.tax_code,
+                "contact": customer.contact,
+            }
+            if customer is not None
+            else None
+        ),
+        "tags": parse_stored_tags(row.tags),
+        "note": row.note or "",
+        "follow_up_at": row.follow_up_at or "",
+        "last_seen_at": row.last_seen_at.isoformat() if row.last_seen_at else None,
+    }
+
+
+def update_thread_meta(
+    db: Session,
+    thread_id: str,
+    *,
+    expected_name: str | None = None,
+    customer_id: int | None = None,
+    clear_customer: bool = False,
+    tags: list[str] | str | None = None,
+    add_tags: list[str] | str | None = None,
+    remove_tags: list[str] | str | None = None,
+    note: str | None = None,
+    follow_up_at: str | None = None,
+) -> dict[str, Any]:
+    norm = normalize_thread_id(thread_id)
+    row = db.scalar(select(ZaloThread).where(ZaloThread.thread_id == norm["thread_id"]))
+    if row is None:
+        if norm["kind"] != "self" and not _normalize_ws(expected_name or ""):
+            raise ValueError(
+                f"thread_id '{norm['thread_id']}' chưa có trong cache zalo_threads — "
+                "hãy gọi /api/zalo/search trước hoặc truyền expected_name."
+            )
+        row = ZaloThread(
+            thread_id=norm["thread_id"],
+            dom_id=norm["dom_id"],
+            kind=norm["kind"],
+            name="My Documents" if norm["kind"] == "self" else _normalize_ws(expected_name or "")[:255],
+            last_seen_at=_now_naive(),
+        )
+        db.add(row)
+    elif expected_name and _normalize_ws(expected_name):
+        row.name = _normalize_ws(expected_name)[:255]
+
+    if clear_customer:
+        row.customer_id = None
+    elif customer_id is not None:
+        cust = db.get(Customer, int(customer_id))
+        if cust is None:
+            raise FileNotFoundError(f"Không tìm thấy khách hàng id={customer_id}")
+        row.customer_id = cust.id
+
+    current_tags = set(parse_stored_tags(row.tags))
+    if tags is not None:
+        current_tags = set(normalize_tags(tags))
+    if add_tags is not None:
+        current_tags.update(normalize_tags(add_tags))
+    if remove_tags is not None:
+        current_tags.difference_update(normalize_tags(remove_tags))
+    row.tags = format_stored_tags(sorted(current_tags))
+
+    if note is not None:
+        row.note = _CONTROL_RE.sub("", str(note)).strip()[:1000]
+    if follow_up_at is not None:
+        row.follow_up_at = validate_follow_up_date(follow_up_at)
+
+    row.last_seen_at = _now_naive()
+    db.commit()
+    db.refresh(row)
+    cust_obj = db.get(Customer, row.customer_id) if row.customer_id else None
+    return serialize_zalo_thread(row, cust_obj)
+
+
+def list_cached_threads(
+    db: Session,
+    *,
+    q: str | None = None,
+    tag: str | None = None,
+    customer_id: int | None = None,
+    due_only: bool = False,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
     safe_limit = max(1, min(int(limit or 100), 500))
-    rows = db.scalars(select(ZaloThread).order_by(ZaloThread.last_seen_at.desc()).limit(safe_limit)).all()
-    return [
-        {
-            "thread_id": r.thread_id,
-            "dom_id": r.dom_id,
-            "kind": r.kind,
-            "name": r.name,
-            "member_count": r.member_count,
-            "last_seen_at": r.last_seen_at.isoformat() if r.last_seen_at else None,
-        }
-        for r in rows
-    ]
+    rows = db.scalars(select(ZaloThread).order_by(ZaloThread.last_seen_at.desc())).all()
+    cust_ids = {r.customer_id for r in rows if r.customer_id}
+    customers_map: dict[int, Customer] = {}
+    if cust_ids:
+        for c in db.scalars(select(Customer).where(Customer.id.in_(cust_ids))).all():
+            customers_map[c.id] = c
+
+    want_tag = normalize_tag(tag) if tag and str(tag).strip() else ""
+    want_q = _fold_text(q) if q and str(q).strip() else ""
+    today_iso = _now_naive().strftime("%Y-%m-%d")
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        if customer_id is not None and r.customer_id != int(customer_id):
+            continue
+        r_tags = parse_stored_tags(r.tags)
+        if want_tag and want_tag not in r_tags:
+            continue
+        if due_only and (not r.follow_up_at or r.follow_up_at > today_iso):
+            continue
+        cust = customers_map.get(r.customer_id) if r.customer_id else None
+        if want_q:
+            haystack = _fold_text(" ".join([
+                r.thread_id,
+                r.name,
+                " ".join(r_tags),
+                " ".join(t.replace("-", " ") for t in r_tags),
+                r.tags or "",
+                r.note or "",
+                cust.name if cust else "",
+                cust.tax_code if cust else "",
+                cust.contact if cust else "",
+            ]))
+            if want_q not in haystack:
+                continue
+        out.append(serialize_zalo_thread(r, cust))
+        if len(out) >= safe_limit:
+            break
+    return out

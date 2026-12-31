@@ -234,6 +234,9 @@ const MUTATION_ROUTES = {
   },
   email_sync: { update_settings: ['POST', '/api/inv/email-sync/settings'], test: ['POST', '/api/inv/email-sync/test'], run: ['POST', '/api/inv/email-sync/run'] },
   telegram: { connect: ['POST', '/api/telegram/connect'], disconnect: ['DELETE', '/api/telegram/connection'], send: ['POST', '/api/telegram/send'], notify: ['POST', '/api/telegram/send'] },
+  zalo_thread_update: {
+    update: ['PATCH', '/api/zalo/threads/{id}'],
+  },
   zalo_send: {
     send_text: ['POST', '/api/zalo/send-text'],
     send_document: ['POST', '/api/zalo/send-document/{id}'],
@@ -327,7 +330,15 @@ function zaloReadRoute(args) {
     }]
   }
   if (resource === 'threads') {
-    return ['/api/zalo/threads', { limit: filters.limit, unread_only: filters.unread_only, cached: filters.cached }]
+    return ['/api/zalo/threads', {
+      limit: filters.limit,
+      unread_only: filters.unread_only,
+      cached: filters.cached,
+      q: args.query ?? filters.q,
+      tag: filters.tag,
+      customer_id: filters.customer_id,
+      due_only: filters.due_only,
+    }]
   }
   if (resource === 'logs') {
     return ['/api/zalo/logs', { thread_id: filters.thread_id || args.id, limit: filters.limit }]

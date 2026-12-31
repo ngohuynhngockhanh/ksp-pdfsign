@@ -2356,7 +2356,7 @@ class PurchasePaymentAgreement(Base):
 
 
 class ZaloThread(Base):
-    """Cache mapping thread_id -> dom_id / name / kind de chong gui nham nhom trung ten."""
+    """Cache mapping thread_id -> dom_id / name / kind + CRM tags, link, follow-up."""
 
     __tablename__ = "zalo_threads"
 
@@ -2366,6 +2366,10 @@ class ZaloThread(Base):
     kind: Mapped[str] = mapped_column(String(20), default="group")  # group | friend | self
     name: Mapped[str] = mapped_column(String(255), default="")
     member_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    tags: Mapped[str] = mapped_column(String(500), default="", index=True)  # normalized comma-separated slugs
+    note: Mapped[str] = mapped_column(String(1000), default="")
+    follow_up_at: Mapped[str] = mapped_column(String(10), default="", index=True)  # YYYY-MM-DD
     last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
@@ -3383,6 +3387,12 @@ def _migrate_add_columns() -> None:
         "hkd_contracts": {
             "signing_mode": "VARCHAR(20) DEFAULT 'ekyc'",
             "work_start_date": "VARCHAR(10) DEFAULT ''",
+        },
+        "zalo_threads": {
+            "customer_id": "INTEGER DEFAULT NULL",
+            "tags": "VARCHAR(500) DEFAULT ''",
+            "note": "VARCHAR(1000) DEFAULT ''",
+            "follow_up_at": "VARCHAR(10) DEFAULT ''",
         },
     }
     with _engine.begin() as conn:

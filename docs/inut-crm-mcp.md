@@ -53,7 +53,8 @@ Không expose qua MCP các webhook inbound, public share page, raw SQL, shell ho
 
 ## Zalo Web Bridge (Chrome MacBook Pro)
 
-- `zalo_read` (read): Đọc trạng thái cầu nối Zalo Web (`filters.resource="status"`), danh sách hội thoại đang hiển thị hoặc cache (`threads`, `filters.unread_only`, `filters.cached`), tìm nhóm/liên hệ (`search` + `query`), đọc tin nhắn theo `thread_id` (`messages` + `id` + tùy chọn `filters.scroll_up_steps`, `filters.expected_name`), và nhật ký gửi (`logs`).
+- `zalo_read` (read): Đọc trạng thái cầu nối Zalo Web (`filters.resource="status"`), danh sách hội thoại đang hiển thị hoặc lọc nhanh cache CRM (`threads`, hỗ trợ `query`/`q`, `tag`, `customer_id`, `due_only`, `unread_only`, `cached`), tìm nhóm/liên hệ (`search` + `query`), đọc tin nhắn theo `thread_id` (`messages` + `id` + tùy chọn `filters.scroll_up_steps`, `filters.expected_name`), và nhật ký gửi (`logs`).
+- `zalo_thread_update` (write `prepare_execute`): Gắn tag CRM chuẩn hóa slug (vd. `iNut PC` → `inut-pc`), liên kết `customer_id`, ghi chú và lịch hẹn `follow_up_at` (`YYYY-MM-DD`) qua `PATCH /api/zalo/threads/{thread_id}`.
 - `zalo_send` (high_risk `prepare_execute`): Gửi tin nhắn văn bản (`operation="send_text"`), gửi hồ sơ/PDF/ảnh từ KSP Vault (`operation="send_document"`, `payload.id=<doc_pk>`, ưu tiên bản ký số `prefer_signed=true`), hoặc dọn bản nháp ô nhập (`operation="clear_composer"`).
 - Mọi thao tác gửi đi qua cầu nối SSH + macOS `osascript` tới tab `https://chat.zalo.me` đang đăng nhập sẵn trên MacBook Pro (không trích xuất cookie/token, không vượt QR/CAPTCHA), bắt buộc khớp `thread_id` và tiêu đề `#header`, hỗ trợ `dry_run`, `idempotency_key`, giới hạn tốc độ và allowlist `zalo_allowed_thread_ids`.
 - Endpoint `POST /api/zalo/send-file` (multipart upload trực tiếp) chỉ mở trên REST quản trị/loopback, không mở qua MCP.

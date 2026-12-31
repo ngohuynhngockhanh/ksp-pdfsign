@@ -339,6 +339,13 @@ test('zalo_read and zalo_send MCP routes enforce allowlist and map exact endpoin
   await client.dispatch('zalo_read', { filters: { resource: 'threads', unread_only: true } })
   assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/threads?unread_only=true')
 
+  await client.dispatch('zalo_read', { filters: { resource: 'threads', tag: 'iNut PC', due_only: true }, query: 'duy' })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/threads?q=duy&tag=iNut+PC&due_only=true')
+
+  await client.dispatch('zalo_thread_update', { operation: 'update', payload: { id: '3292352860996020086', add_tags: ['iNut PC'], customer_id: 27 } })
+  assert.equal(calls.at(-1).options.method, 'PATCH')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/threads/3292352860996020086')
+
   await client.dispatch('zalo_read', { filters: { resource: 'logs', limit: 5 } })
   assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/zalo/logs?limit=5')
 

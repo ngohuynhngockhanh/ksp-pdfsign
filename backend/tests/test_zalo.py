@@ -299,3 +299,68 @@ def test_api_routes_authz_and_send_document_and_file(client: TestClient):
     logs = client.get("/api/zalo/logs")
     assert logs.status_code == 200
     assert logs.json()["count"] == 2
+
+
+def test_thread_tags_customer_link_and_scalable_cache_filters(client: TestClient):
+    from app.db import Customer
+
+    login = client.post("/api/login", json={"username": "admin", "password": "NhapHang123@"})
+    assert login.status_code == 200
+
+    # Pure tag normalization checks
+    assert zalo.normalize_tags(["iNut PC", "Quan Trắc", "inut-pc", "VIP"]) == ["inut-pc", "quan-trac", "vip"]
+    assert zalo.normalize_tags("iNut PC, Báo giá; inut pc") == ["bao-gia", "inut-pc"]
+
+    gen = dbmod.get_session()
+    db = next(gen)
+    try:
+        cust = Customer(name="CÔNG TY TNHH NỀN TẢNG LOW POWER", tax_code="0319100249", contact="Anh Duy Lê")
+        db.add(cust)
+        db.commit()
+        cid = cust.id
+    finally:
+        gen.close()
+
+    # Patch thread metadata creates/links cached thread cleanly
+    r1 = client.patch(
+        "/api/zalo/threads/3292352860996020086",
+        json={
+            "expected_name": "Duy Le iNut PC",
+            "customer_id": cid,
+            "add_tags": ["iNut PC", "Quan Trắc"],
+            "note": "Hẹn cafe Lab SG, đã gửi báo giá 25/12",
+            "follow_up_at": "2026-12-30",
+        },
+    )
+    assert r1.status_code == 200, r1.text
+    t1 = r1.json()["thread"]
+    assert t1["tags"] == ["inut-pc", "quan-trac"]
+    assert t1["customer"]["tax_code"] == "0319100249"
+
+    r2 = client.patch(
+        "/api/zalo/threads/1555684119121410384",
+        json={"expected_name": "Too Min - Tuấn Tô inut pc", "tags": ["iNut PC"], "follow_up_at": "2099-01-01"},
+    )
+    assert r2.status_code == 200
+
+    # Filter by tag (accent/case/space normalized)
+    by_tag = client.get("/api/zalo/threads?tag=iNut%20PC").json()
+    assert by_tag["source"] == "cache"
+    assert by_tag["count"] == 2
+
+    # Accent-insensitive substring search matches company name + notes + alias suffix
+    assert client.get("/api/zalo/threads?q=low%20power").json()["count"] == 1
+    assert client.get("/api/zalo/threads?q=quan%20trac").json()["count"] == 1
+    assert client.get("/api/zalo/threads?q=0319100249").json()["count"] == 1
+
+    # Filter by customer_id & due_only
+    assert client.get(f"/api/zalo/threads?customer_id={cid}").json()["count"] == 1
+    due = client.get("/api/zalo/threads?due_only=true").json()
+    assert [t["thread_id"] for t in due["threads"]] == ["3292352860996020086"]
+
+    # remove_tags & validation errors
+    r3 = client.patch("/api/zalo/threads/3292352860996020086", json={"remove_tags": ["quan-trac"]})
+    assert r3.status_code == 200
+    assert r3.json()["thread"]["tags"] == ["inut-pc"]
+    assert client.patch("/api/zalo/threads/3292352860996020086", json={"follow_up_at": "31/12/2026"}).status_code == 400
+    assert client.patch("/api/zalo/threads/3292352860996020086", json={"customer_id": 999999}).status_code == 404

@@ -30,7 +30,8 @@ Xác thực: **Admin JWT** hoặc **loopback Bearer token**.
 | Method & Path | Chức năng |
 |---|---|
 | `GET /api/zalo/status` | Kiểm tra SSH, Chrome, tab Zalo, `#header`, số badge chưa đọc, trạng thái ô nhập/nháp đính kèm, cấu hình allowlist/rate-limit |
-| `GET /api/zalo/threads?limit=20&unread_only=false&cached=false` | Đọc hội thoại hiển thị ở cột trái (hoặc cache `zalo_threads` trong SQLite khi `cached=true`) |
+| `GET /api/zalo/threads?limit=20&unread_only=false&cached=false&q=&tag=&customer_id=&due_only=false` | Đọc hội thoại cột trái; khi truyền `cached=true`, `q`, `tag`, `customer_id` hoặc `due_only` sẽ lọc tức thì `<5ms` trên cache CRM `zalo_threads` (không dấu, chuẩn hóa slug tag vd. `iNut PC` ↔ `inut-pc`) |
+| `PATCH /api/zalo/threads/{thread_id}` | Gắn tag CRM (`tags`/`add_tags`/`remove_tags`), liên kết `customer_id` (`clear_customer`), `note`, và ngày hẹn `follow_up_at` (`YYYY-MM-DD`) |
 | `GET /api/zalo/search?q=<keyword>` | Tìm nhóm/liên hệ, trả về `thread_id`, `dom_id`, `kind`, `name` và lưu cache vào `zalo_threads` |
 | `GET /api/zalo/threads/{thread_id}/messages?limit=30&scroll_up_steps=0` | Mở đúng `dom_id`, kiểm tra `#header`, tùy chọn cuộn lên tải lịch sử cũ (`0..5`), đọc tin nhắn kèm `iso_time`, `sender`, `kind`, `status` |
 | `GET /api/zalo/logs?thread_id=...&limit=50` | Xem nhật ký gửi và `idempotency_key` (`zalo_send_logs`) |
@@ -49,6 +50,9 @@ Xác thực: **Admin JWT** hoặc **loopback Bearer token**.
   - Tìm nhóm: `{"filters": {"resource": "search"}, "query": "pymid"}`
   - Đọc tin nhắn nhóm: `{"filters": {"resource": "messages", "limit": 20, "scroll_up_steps": 0}, "id": "g4964393890029411107"}`
   - Xem log gửi: `{"filters": {"resource": "logs", "limit": 20}}`
+  - Lọc khách theo tag CRM (`<5ms`, không gọi SSH): `{"filters": {"resource": "threads", "tag": "iNut PC"}}` (hỗ trợ `q`, `customer_id`, `due_only`)
+- **`zalo_thread_update`** (`write`, 2 bước `prepare` → `execute`):
+  - `operation: "update"`, `payload: {"id": "3292352860996020086", "customer_id": 27, "add_tags": ["iNut PC"], "note": "...", "follow_up_at": "2027-01-01"}`
 - **`zalo_send`** (`high_risk`, bắt buộc 2 bước `mode="prepare"` → `mode="execute"`, `confirm=true`):
   - `operation: "send_text"`, `payload: {"thread_id": "g...", "text": "...", "dry_run": false, "idempotency_key": "..."}`
   - `operation: "send_document"`, `payload: {"id": <doc_pk>, "thread_id": "g...", "prefer_signed": true, "caption": "...", "dry_run": false, "idempotency_key": "..."}`

@@ -141,7 +141,8 @@ const definitions = [
   ['email_sync', 'Read email-sync settings/runs or prepare/execute test and sync operations.', 'write', 'prepare_execute', 'integrations'],
 
   ['telegram', 'Read Telegram status or prepare/execute connect, disconnect, and notification operations.', 'high_risk', 'prepare_execute', 'integrations'],
-  ['zalo_read', 'Read Zalo Web Chrome bridge status, visible/cached threads, search groups/friends, messages by explicit thread_id, or send audit logs.', 'read', 'read', 'integrations'],
+  ['zalo_read', 'Read Zalo Web Chrome bridge status, live or CRM-cached/tagged threads (q, tag, customer_id, due_only), search groups/friends, messages by explicit thread_id, or send audit logs.', 'read', 'read', 'integrations'],
+  ['zalo_thread_update', 'Prepare or execute CRM metadata updates on a cached Zalo thread (tags, add_tags, remove_tags, customer_id, note, follow_up_at).', 'write', 'prepare_execute', 'integrations'],
   ['zalo_send', 'Prepare or execute Zalo Web send_text, send_document (from KSP Vault), or clear_composer via MacBook Pro Chrome bridge with header guard and idempotency.', 'high_risk', 'prepare_execute', 'integrations'],
   ['facebook_conversations', 'Read Facebook conversation metadata and bounded message history.', 'read', 'read', 'integrations'],
   ['customs_drive', 'Read or prepare/execute Customs Drive source, folder, review, and sync operations.', 'high_risk', 'prepare_execute', 'integrations'],

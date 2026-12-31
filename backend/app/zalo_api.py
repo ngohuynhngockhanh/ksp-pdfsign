@@ -67,24 +67,74 @@ def zalo_status(
         raise HTTPException(status_code=502, detail=error_detail("Lỗi kết nối Zalo Web trên MacBook Pro", e, "ksp.zalo"))
 
 
+class UpdateThreadMetaRequest(BaseModel):
+    expected_name: str | None = Field(default=None, max_length=255)
+    customer_id: int | None = Field(default=None, ge=1)
+    clear_customer: bool = Field(default=False)
+    tags: list[str] | str | None = None
+    add_tags: list[str] | str | None = None
+    remove_tags: list[str] | str | None = None
+    note: str | None = Field(default=None, max_length=1000)
+    follow_up_at: str | None = Field(default=None, max_length=10)
+
+
 @router.get("/threads")
 def zalo_list_threads(
-    limit: int = Query(default=20, ge=1, le=50),
+    limit: int = Query(default=20, ge=1, le=500),
     unread_only: bool = Query(default=False),
     cached: bool = Query(default=False),
+    q: str | None = Query(default=None, max_length=120),
+    tag: str | None = Query(default=None, max_length=60),
+    customer_id: int | None = Query(default=None, ge=1),
+    due_only: bool = Query(default=False),
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_session),
     user: CurrentUser = Depends(require_zalo_access),
 ):
     try:
-        if cached:
-            rows = zalo.list_cached_threads(db, limit=limit)
+        if cached or q or tag or customer_id is not None or due_only:
+            rows = zalo.list_cached_threads(
+                db,
+                q=q,
+                tag=tag,
+                customer_id=customer_id,
+                due_only=due_only,
+                limit=limit,
+            )
             return {"ok": True, "count": len(rows), "threads": rows, "source": "cache"}
         return zalo.list_threads(limit=limit, unread_only=unread_only, settings=settings)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except zalo.ZaloError as e:
         raise HTTPException(status_code=502, detail=error_detail("Lỗi đọc danh sách hội thoại Zalo", e, "ksp.zalo"))
+
+
+@router.patch("/threads/{thread_id}")
+def zalo_update_thread_meta(
+    thread_id: str,
+    payload: UpdateThreadMetaRequest,
+    db: Session = Depends(get_session),
+    user: CurrentUser = Depends(require_zalo_access),
+):
+    """Gắn tag CRM, liên kết customer_id, ghi chú và ngày hẹn follow-up cho 1 hội thoại Zalo."""
+    try:
+        thread = zalo.update_thread_meta(
+            db,
+            thread_id,
+            expected_name=payload.expected_name,
+            customer_id=payload.customer_id,
+            clear_customer=payload.clear_customer,
+            tags=payload.tags,
+            add_tags=payload.add_tags,
+            remove_tags=payload.remove_tags,
+            note=payload.note,
+            follow_up_at=payload.follow_up_at,
+        )
+        return {"ok": True, "thread": thread}
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/search")
