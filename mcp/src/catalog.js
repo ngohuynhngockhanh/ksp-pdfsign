@@ -135,6 +135,8 @@ const definitions = [
   ['partner_debt_card_reconciliation', 'Read corporate card POS/internet spend and matching card refund reconciliation (e.g. Shopee POS vs GD CREDIT/REV).', 'read', 'read', 'finance'],
   ['partner_debt_customs_reconciliation', 'Read import customs declarations reconciled against foreign USD wires, Alibaba card charges, and HQDT tax payments.', 'read', 'read', 'finance'],
   ['partner_debt_payment_timing', 'Audit purchase invoice payment timing (>= 5M VND non-cash & deferred payment contract compliance under Decree 181/2025 & 320/2025).', 'read', 'read', 'finance'],
+  ['partner_debt_financial_revenue', 'Calculate Financial Revenue (TK 515) from bank statements (demand interest + cross-year paired term deposit interest + active TK 1281 deposits + manual notes) and reconcile with TK 511 sales revenue.', 'read', 'read', 'finance'],
+  ['partner_debt_financial_revenue_notes', 'Create, update, or delete Financial Revenue (TK 515) notes and manual adjustments linked to bank transactions or term deposit accounts.', 'write', 'prepare_execute', 'finance'],
   ['hkd_contracts_read', 'Read Household Business (HKD) partners, business lines, eKYC contract dossiers, or signature verification status.', 'read', 'read', 'finance'],
   ['hkd_contracts', 'Prepare or execute HKD partner/contract create, update, eKYC reuse, WIN-CA signing (custom date), or accounting Drive sync.', 'high_risk', 'prepare_execute', 'finance'],
   ['payroll', 'Read or prepare/execute payroll employee, period, import, review, lock, payment, and Drive operations.', 'high_risk', 'prepare_execute', 'payroll'],

@@ -202,6 +202,35 @@ test('TQC MCP routes search, exact lookup, and bounded import', async () => {
   })
   assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/partner-debt/accounting-assist/payment-timing?from_date=2026-01-01&to_date=2026-12-31&include_under_threshold=false')
 
+  await client.dispatch('partner_debt_financial_revenue', {
+    filters: { from_date: '2026-01-01', to_date: '2026-12-31', bank_code: 'TCB' },
+  })
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/partner-debt/financial-revenue?from_date=2026-01-01&to_date=2026-12-31&bank_code=TCB')
+
+  await client.dispatch('partner_debt_financial_revenue_notes', {
+    operation: 'create',
+    payload: { entry_date: '2026-12-31', kind: 'demand_interest', amount: 4500, include_in_total: true, title: 'Lai T12' },
+  })
+  assert.equal(calls.at(-1).options.method, 'POST')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/partner-debt/financial-revenue/notes')
+
+  await client.dispatch('partner_debt_financial_revenue_notes', {
+    operation: 'update',
+    id: '7',
+    payload: { amount: 5000 },
+  })
+  assert.equal(calls.at(-1).options.method, 'PATCH')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/partner-debt/financial-revenue/notes/7')
+
+  await client.dispatch('partner_debt_financial_revenue_notes', {
+    operation: 'delete',
+    id: '7',
+  })
+  assert.equal(calls.at(-1).options.method, 'DELETE')
+  assert.equal(calls.at(-1).url, 'http://127.0.0.1:2032/api/partner-debt/financial-revenue/notes/7')
+
+  await assert.rejects(() => client.dispatch('partner_debt_financial_revenue_notes', { operation: 'delete', id: '../7' }), /invalid path identifier/)
+
   await assert.rejects(() => client.dispatch('partner_debt_ledger', { id: '../secret' }), /invalid path identifier/)
 })
 

@@ -2355,6 +2355,28 @@ class PurchasePaymentAgreement(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
 
 
+class FinancialRevenueNote(Base):
+    """Ghi chu & khoan dieu chinh Doanh thu hoat dong tai chinh (TK 515) tu sao ke / so tiet kiem."""
+
+    __tablename__ = "financial_revenue_notes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    entry_date: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD
+    # demand_interest | term_deposit_interest | fx_gain | other_financial | tx_note
+    kind: Mapped[str] = mapped_column(String(32), default="other_financial", index=True)
+    bank_code: Mapped[str] = mapped_column(String(20), default="", index=True)
+    account_number: Mapped[str] = mapped_column(String(80), default="")
+    deposit_account: Mapped[str] = mapped_column(String(80), default="", index=True)
+    bank_tx_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    amount: Mapped[int] = mapped_column(BigInteger, default=0)
+    include_in_total: Mapped[bool] = mapped_column(Boolean, default=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(100), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
 class ZaloThread(Base):
     """Cache mapping thread_id -> dom_id / name / kind + CRM tags, link, follow-up."""
 

@@ -28,6 +28,7 @@ import {
   txCategoryShortLabel,
   txCategoryTone,
 } from "./helpers";
+import { FinancialRevenueSection } from "./FinancialRevenueSection";
 
 interface BankStatementsTabProps {
   initialUnmappedOnly?: boolean;
@@ -1098,6 +1099,13 @@ export function BankStatementsTab({
           </SectionCard>
         );
       })()}
+
+      <FinancialRevenueSection
+        fromDate={fromDate}
+        toDate={toDate}
+        refreshKey={stmts.length + totalTxs}
+        onNotify={onNotify}
+      />
 
       <SectionCard
         title={

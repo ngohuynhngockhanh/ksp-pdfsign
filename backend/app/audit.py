@@ -86,6 +86,9 @@ ACTION_LABELS = {
     "lio_sign": "Gửi LIO ký số từ xa",
     "lio_signed": "LIO đã ký số hoàn tất",
     "lio_countersigned": "Gửi bản ký hai bên về LIO",
+    "financial_revenue_note_create": "Thêm ghi chú doanh thu tài chính (TK 515)",
+    "financial_revenue_note_update": "Cập nhật ghi chú doanh thu tài chính (TK 515)",
+    "financial_revenue_note_delete": "Xóa ghi chú doanh thu tài chính (TK 515)",
 }
 
 

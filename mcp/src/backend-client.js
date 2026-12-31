@@ -149,6 +149,8 @@ const READ_ROUTES = {
   partner_debt_card_reconciliation: ({ args }) => ['/api/partner-debt/card-reconciliation', args.filters || {}],
   partner_debt_customs_reconciliation: ({ args }) => ['/api/partner-debt/customs-reconciliation', args.filters || {}],
   partner_debt_payment_timing: ({ args }) => ['/api/partner-debt/accounting-assist/payment-timing', args.filters || {}],
+  partner_debt_financial_revenue: ({ args }) => ['/api/partner-debt/financial-revenue', args.filters || {}],
+  partner_debt_financial_revenue_notes: ({ args }) => ['/api/partner-debt/financial-revenue', args.filters || {}],
   payroll: ({ args }) => [resolveAllowlisted(PAYROLL_READ_ROUTES, args.filters?.resource, 'employees', 'payroll'), args.filters || {}],
   email_sync: () => ['/api/inv/email-sync/runs'],
   telegram: () => ['/api/telegram/status'],
@@ -221,6 +223,11 @@ const MUTATION_ROUTES = {
   tax_review: { upload: ['POST', '/api/tax/review/upload'], delete: ['DELETE', '/api/tax/review/{id}'] },
   tax_reports: { generate: ['POST', '/api/tax/reports/{id}/generate'], lock: ['POST', '/api/tax/reports/{id}/lock'] },
   ihoadon: { sync: ['POST', '/api/ihoadon/customer-sync'], draft_sync: ['POST', '/api/inv/ihoadon/drafts/{id}/sync-to-crm'], deliver: ['POST', '/api/inv/ihoadon/drafts/deliver'] },
+  partner_debt_financial_revenue_notes: {
+    create: ['POST', '/api/partner-debt/financial-revenue/notes'],
+    update: ['PATCH', '/api/partner-debt/financial-revenue/notes/{id}'],
+    delete: ['DELETE', '/api/partner-debt/financial-revenue/notes/{id}'],
+  },
   payroll: { create_employee: ['POST', '/api/payroll/employees'], create_period: ['POST', '/api/payroll/periods'], review: ['POST', '/api/payroll/periods/{id}/review'], lock: ['POST', '/api/payroll/periods/{id}/lock'], payment: ['POST', '/api/payroll/payments'], sync_drive: ['POST', '/api/payroll/sync-drive'] },
   hkd_contracts: {
     create_partner: ['POST', '/api/hkd/partners'],

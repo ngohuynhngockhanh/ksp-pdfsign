@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -18,6 +19,7 @@ from .db import (
     BankTransaction,
     DebtAllocation,
     DebtManualEntry,
+    FinancialRevenueNote,
     IhoadonInvoice,
     InvPurchase,
     PartnerBankAlias,
@@ -64,6 +66,10 @@ def _validate_iso_date(value: str, field_name: str = "date") -> str:
         return ""
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", clean):
         raise HTTPException(status_code=400, detail=f"{field_name} phải có định dạng YYYY-MM-DD")
+    try:
+        date.fromisoformat(clean)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"{field_name} không phải ngày hợp lệ") from exc
     return clean
 
 
@@ -1593,3 +1599,181 @@ async def api_accounting_annotate_misa(
         media_type=media_type,
         headers={"Content-Disposition": safe_content_disposition(filename)},
     )
+
+
+class FinancialRevenueNoteCreateBody(BaseModel):
+    entry_date: str = Field(..., min_length=10, max_length=10)
+    kind: Literal[
+        "demand_interest",
+        "term_deposit_interest",
+        "fx_gain",
+        "other_financial",
+        "tx_note",
+    ] = "other_financial"
+    bank_code: str = Field(default="", max_length=20)
+    account_number: str = Field(default="", max_length=80)
+    deposit_account: str = Field(default="", max_length=80)
+    bank_tx_id: int | None = None
+    amount: int = 0
+    include_in_total: bool = True
+    title: str = Field(default="", max_length=200)
+    note: str = Field(default="", max_length=2000)
+
+
+class FinancialRevenueNoteUpdateBody(BaseModel):
+    entry_date: str | None = Field(default=None, min_length=10, max_length=10)
+    kind: Literal[
+        "demand_interest",
+        "term_deposit_interest",
+        "fx_gain",
+        "other_financial",
+        "tx_note",
+    ] | None = None
+    bank_code: str | None = Field(default=None, max_length=20)
+    account_number: str | None = Field(default=None, max_length=80)
+    deposit_account: str | None = Field(default=None, max_length=80)
+    bank_tx_id: int | None = None
+    amount: int | None = None
+    include_in_total: bool | None = None
+    title: str | None = Field(default=None, max_length=200)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+@router.get("/financial-revenue")
+def api_partner_debt_financial_revenue(
+    from_date: str = Query(""),
+    to_date: str = Query(""),
+    bank_code: str = Query(""),
+    q: str = Query(""),
+    _user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    f_d = _validate_iso_date(from_date, "from_date")
+    t_d = _validate_iso_date(to_date, "to_date")
+    return partner_debt.compute_financial_revenue(
+        db,
+        from_date=f_d,
+        to_date=t_d,
+        bank_code=bank_code,
+        q=q,
+    )
+
+
+@router.post("/financial-revenue/notes")
+def api_financial_revenue_note_create(
+    body: FinancialRevenueNoteCreateBody,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    e_date = _validate_iso_date(body.entry_date, "entry_date")
+    if not e_date:
+        raise HTTPException(status_code=400, detail="Ngày ghi nhận không hợp lệ (YYYY-MM-DD)")
+    if body.bank_tx_id is not None:
+        if db.get(BankTransaction, body.bank_tx_id) is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy giao dịch ngân hàng liên kết")
+    title = body.title.strip()
+    note_txt = body.note.strip()
+    if not title and not note_txt:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập tiêu đề hoặc nội dung ghi chú")
+    row = FinancialRevenueNote(
+        entry_date=e_date,
+        kind=body.kind,
+        bank_code=body.bank_code.strip().upper(),
+        account_number=body.account_number.strip(),
+        deposit_account=body.deposit_account.strip(),
+        bank_tx_id=body.bank_tx_id,
+        amount=int(body.amount or 0),
+        include_in_total=bool(body.include_in_total),
+        title=title,
+        note=note_txt,
+        created_by=user.username,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "financial_revenue_note_create",
+        f"fin_note:{row.id}",
+        f"{row.entry_date} {row.kind} amount={row.amount} include={row.include_in_total} {row.title[:80]}",
+    )
+    return partner_debt._serialize_financial_note(row)
+
+
+@router.patch("/financial-revenue/notes/{note_id}")
+def api_financial_revenue_note_update(
+    note_id: int,
+    body: FinancialRevenueNoteUpdateBody,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    row = db.get(FinancialRevenueNote, note_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy ghi chú doanh thu tài chính")
+    if body.entry_date is not None:
+        e_date = _validate_iso_date(body.entry_date, "entry_date")
+        if not e_date:
+            raise HTTPException(status_code=400, detail="Ngày ghi nhận không hợp lệ (YYYY-MM-DD)")
+        row.entry_date = e_date
+    if body.kind is not None:
+        row.kind = body.kind
+    if body.bank_code is not None:
+        row.bank_code = body.bank_code.strip().upper()
+    if body.account_number is not None:
+        row.account_number = body.account_number.strip()
+    if body.deposit_account is not None:
+        row.deposit_account = body.deposit_account.strip()
+    if body.bank_tx_id is not None:
+        if body.bank_tx_id > 0 and db.get(BankTransaction, body.bank_tx_id) is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy giao dịch ngân hàng liên kết")
+        row.bank_tx_id = body.bank_tx_id if body.bank_tx_id > 0 else None
+    if body.amount is not None:
+        row.amount = int(body.amount)
+    if body.include_in_total is not None:
+        row.include_in_total = bool(body.include_in_total)
+    if body.title is not None:
+        row.title = body.title.strip()
+    if body.note is not None:
+        row.note = body.note.strip()
+    if not row.title and not row.note:
+        raise HTTPException(status_code=400, detail="Tiêu đề và nội dung ghi chú không được cùng rỗng")
+    db.commit()
+    db.refresh(row)
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "financial_revenue_note_update",
+        f"fin_note:{row.id}",
+        f"{row.entry_date} {row.kind} amount={row.amount} include={row.include_in_total}",
+    )
+    return partner_debt._serialize_financial_note(row)
+
+
+@router.delete("/financial-revenue/notes/{note_id}")
+def api_financial_revenue_note_delete(
+    note_id: int,
+    user: CurrentUser = Depends(require_admin),
+    db: Session = Depends(get_session),
+):
+    row = db.get(FinancialRevenueNote, note_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy ghi chú doanh thu tài chính")
+    summary = f"{row.entry_date} {row.kind} amount={row.amount} {row.title[:80]}"
+    db.delete(row)
+    db.commit()
+    audit.record(
+        db,
+        user.username,
+        user.role,
+        user.ip,
+        "financial_revenue_note_delete",
+        f"fin_note:{note_id}",
+        summary,
+    )
+    return {"ok": True}
+

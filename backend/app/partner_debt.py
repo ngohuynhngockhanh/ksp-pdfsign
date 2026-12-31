@@ -32,11 +32,13 @@ from .db import (
     DebtAllocation,
     DebtManualEntry,
     Document,
+    FinancialRevenueNote,
     IhoadonInvoice,
     InvCustomsDecl,
     InvCustomsDriveDocument,
     InvCustomsDriveFolder,
     InvPurchase,
+    InvSale,
     PartnerBankAlias,
     PartnerInternalSheet,
     PartnerOpeningBalance,
@@ -632,6 +634,9 @@ def _classify_non_partner(
                 "tra luong",
                 "thanh toan luong",
                 "chi luong",
+                "thuong kqkd",
+                "thuong tet",
+                "chi thuong",
             )
         )
         and "chuyen khoan nham" not in combined
@@ -4572,3 +4577,417 @@ def get_partner_internal_sheet(
         data["open_by_mst_ledger"].get((mst_norm, ledger_type), []),
     )
     return _assemble_internal_sheet_report(link, tax_state)
+
+
+VALID_FINANCIAL_REVENUE_NOTE_KINDS = {
+    "demand_interest",
+    "term_deposit_interest",
+    "fx_gain",
+    "other_financial",
+    "tx_note",
+}
+
+_DEPOSIT_ACCT_REF_RE = re.compile(r"(?:^|[^0-9])AZ[-_]?(\d{10,20})(?:$|[^0-9])", re.IGNORECASE)
+_DEPOSIT_ACCT_DESC_RE = re.compile(
+    r"(?:STK\s*[:#]?\s*|SO\s+|TIEN\s+GUI\s+(?:SO\s+)?)(\d{10,20})",
+    re.IGNORECASE,
+)
+_DEPOSIT_ACCT_TAIL_RE = re.compile(r"\b(\d{12,18})\b")
+
+
+def _extract_deposit_account(tx: BankTransaction) -> str:
+    """Trich so so tiet kiem (STK tien gui co ky han, vd 14901125943004) tu ref/description."""
+    ref = str(tx.reference_number or "").strip()
+    m = _DEPOSIT_ACCT_REF_RE.search(ref)
+    if m:
+        return m.group(1)
+    desc = str(tx.description or "").strip()
+    m = _DEPOSIT_ACCT_DESC_RE.search(desc)
+    if m:
+        return m.group(1)
+    matches = _DEPOSIT_ACCT_TAIL_RE.findall(desc)
+    if matches:
+        return matches[-1]
+    return ""
+
+
+def _parse_iso_date_safe(value: str) -> date | None:
+    try:
+        return date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def _quarter_of(iso_date: str) -> str:
+    if len(iso_date) < 7:
+        return ""
+    try:
+        y = int(iso_date[:4])
+        m = int(iso_date[5:7])
+        q = (m - 1) // 3 + 1
+        return f"{y}-Q{q}"
+    except ValueError:
+        return ""
+
+
+def _serialize_financial_note(n: FinancialRevenueNote) -> dict[str, Any]:
+    return {
+        "id": n.id,
+        "entry_date": n.entry_date,
+        "kind": n.kind,
+        "bank_code": n.bank_code,
+        "account_number": n.account_number,
+        "deposit_account": n.deposit_account,
+        "bank_tx_id": n.bank_tx_id,
+        "amount": int(n.amount or 0),
+        "include_in_total": bool(n.include_in_total),
+        "title": n.title,
+        "note": n.note,
+        "created_by": n.created_by,
+        "created_at": n.created_at.isoformat() if n.created_at else "",
+        "updated_at": n.updated_at.isoformat() if n.updated_at else "",
+    }
+
+
+def compute_financial_revenue(
+    db: Session,
+    *,
+    from_date: str = "",
+    to_date: str = "",
+    bank_code: str = "",
+    q: str = "",
+) -> dict[str, Any]:
+    """Tong hop Doanh thu hoat dong tai chinh (TK 515) tu sao ke ngan hang + ghi chu dieu chinh.
+
+    - Lai tien gui khong ky han (category='bank_interest')
+    - Lai tien gui co ky han (ghep cap mo/tat toan category='term_deposit' theo so so STK,
+      ho tro so mo nam truoc tat toan nam nay)
+    - So tiet kiem dang gui chua tat toan tai cuoi ky (TK 1281)
+    - Ghi chu & khoan bo sung thu cong (financial_revenue_notes)
+    - Doi chieu tong doanh thu ky/nam: TK 511 (inv_sale_invoices) + TK 515
+    """
+    bank_filter = (bank_code or "").strip().upper()
+    q_norm = normalize_text(q)
+
+    # 1. Load all notes (attach inline to bank_tx_id / deposit_account, and filter by period for list/totals)
+    all_notes = list(
+        db.scalars(
+            select(FinancialRevenueNote).order_by(
+                FinancialRevenueNote.entry_date.desc(), FinancialRevenueNote.id.desc()
+            )
+        )
+    )
+    notes_by_tx: dict[int, list[dict[str, Any]]] = {}
+    notes_by_deposit: dict[str, list[dict[str, Any]]] = {}
+    period_notes: list[dict[str, Any]] = []
+    for n in all_notes:
+        ser = _serialize_financial_note(n)
+        if n.bank_tx_id is not None:
+            notes_by_tx.setdefault(n.bank_tx_id, []).append(ser)
+        if n.deposit_account:
+            notes_by_deposit.setdefault(n.deposit_account, []).append(ser)
+        if from_date and n.entry_date and n.entry_date < from_date:
+            continue
+        if to_date and n.entry_date and n.entry_date > to_date:
+            continue
+        if bank_filter and (n.bank_code or "").upper() != bank_filter:
+            continue
+        if q_norm:
+            hay = normalize_text(
+                f"{n.title} {n.note} {n.deposit_account} {n.account_number} {n.bank_code} {n.kind}"
+            )
+            if q_norm not in hay:
+                continue
+        period_notes.append(ser)
+
+    # 2. Demand deposit interest (category='bank_interest')
+    interest_stmt = select(BankTransaction).where(
+        BankTransaction.category == "bank_interest",
+        BankTransaction.credit_amount > 0,
+    )
+    if from_date:
+        interest_stmt = interest_stmt.where(BankTransaction.txn_date >= from_date)
+    if to_date:
+        interest_stmt = interest_stmt.where(BankTransaction.txn_date <= to_date)
+    if bank_filter:
+        interest_stmt = interest_stmt.where(BankTransaction.bank_code == bank_filter)
+    interest_txs = list(
+        db.scalars(interest_stmt.order_by(BankTransaction.txn_date.asc(), BankTransaction.id.asc()))
+    )
+
+    demand_items: list[dict[str, Any]] = []
+    for tx in interest_txs:
+        if q_norm:
+            hay = normalize_text(
+                f"{tx.description} {tx.reference_number} {tx.bank_code} {tx.account_number} {tx.note}"
+            )
+            if q_norm not in hay:
+                continue
+        attached = notes_by_tx.get(tx.id, [])
+        demand_items.append({
+            "tx_id": tx.id,
+            "txn_date": tx.txn_date,
+            "bank_code": tx.bank_code,
+            "account_number": tx.account_number,
+            "reference_number": tx.reference_number,
+            "description": tx.description,
+            "amount": int(tx.credit_amount or 0),
+            "tx_note": tx.note or "",
+            "notes": attached,
+        })
+
+    # 3. Term deposit pairing across ALL history (so 2025-12-30 open -> 2026-06-30 settle pairs accurately)
+    td_stmt = select(BankTransaction).where(BankTransaction.category == "term_deposit")
+    if bank_filter:
+        td_stmt = td_stmt.where(BankTransaction.bank_code == bank_filter)
+    td_txs = list(
+        db.scalars(td_stmt.order_by(BankTransaction.txn_date.asc(), BankTransaction.id.asc()))
+    )
+
+    grouped_td: dict[str, dict[str, list[BankTransaction]]] = {}
+    unkeyed_td: list[BankTransaction] = []
+    for tx in td_txs:
+        stk = _extract_deposit_account(tx)
+        if not stk:
+            unkeyed_td.append(tx)
+            continue
+        bucket = grouped_td.setdefault(stk, {"opens": [], "settles": []})
+        if (tx.debit_amount or 0) > 0:
+            bucket["opens"].append(tx)
+        elif (tx.credit_amount or 0) > 0:
+            bucket["settles"].append(tx)
+
+    as_of_date = _parse_iso_date_safe(to_date) or date.today()
+    settled_deposits: list[dict[str, Any]] = []
+    active_deposits: list[dict[str, Any]] = []
+    unmatched_settlements: list[dict[str, Any]] = []
+
+    for stk, bucket in sorted(grouped_td.items(), key=lambda kv: (kv[1]["opens"][0].txn_date if kv[1]["opens"] else (kv[1]["settles"][0].txn_date if kv[1]["settles"] else ""), kv[0])):
+        opens = list(bucket["opens"])
+        settles = list(bucket["settles"])
+        # Match settlements against openings (usually 1-to-1 per deposit STK)
+        if opens and settles:
+            open_tx = opens[0]
+            principal = sum(int(x.debit_amount or 0) for x in opens)
+            settle_tx = settles[-1]
+            settled_total = sum(int(x.credit_amount or 0) for x in settles)
+            interest_amt = settled_total - principal
+            d_open = _parse_iso_date_safe(open_tx.txn_date)
+            d_settle = _parse_iso_date_safe(settle_tx.txn_date)
+            days_held = max(0, (d_settle - d_open).days) if (d_open and d_settle) else 0
+            annual_rate = (
+                round((interest_amt / principal) * (365.0 / days_held) * 100.0, 2)
+                if principal > 0 and days_held > 0 and interest_amt >= 0
+                else 0.0
+            )
+            # Filter settled deposits into the requested period by settlement date
+            in_period = True
+            if from_date and settle_tx.txn_date < from_date:
+                in_period = False
+            if to_date and settle_tx.txn_date > to_date:
+                in_period = False
+            # If opened on/before to_date and settled AFTER to_date, it was still ACTIVE as of to_date!
+            if to_date and open_tx.txn_date <= to_date and settle_tx.txn_date > to_date:
+                days_open = max(0, (as_of_date - d_open).days) if d_open else 0
+                active_attached = []
+                seen_active_nid: set[int] = set()
+                for nitem in notes_by_deposit.get(stk, []) + notes_by_tx.get(open_tx.id, []):
+                    if nitem["id"] not in seen_active_nid:
+                        seen_active_nid.add(nitem["id"])
+                        active_attached.append(nitem)
+                active_row = {
+                    "deposit_account": stk,
+                    "bank_code": open_tx.bank_code,
+                    "account_number": open_tx.account_number,
+                    "open_tx_id": open_tx.id,
+                    "open_date": open_tx.txn_date,
+                    "open_ref": open_tx.reference_number,
+                    "description": open_tx.description,
+                    "principal": principal,
+                    "days_elapsed": days_open,
+                    "notes": active_attached,
+                }
+                if not q_norm or q_norm in normalize_text(f"{stk} {open_tx.description} {open_tx.bank_code}"):
+                    active_deposits.append(active_row)
+            if in_period:
+                attached = []
+                seen_nid: set[int] = set()
+                for nitem in (
+                    notes_by_deposit.get(stk, [])
+                    + notes_by_tx.get(settle_tx.id, [])
+                    + notes_by_tx.get(open_tx.id, [])
+                ):
+                    if nitem["id"] not in seen_nid:
+                        seen_nid.add(nitem["id"])
+                        attached.append(nitem)
+                row_obj = {
+                    "deposit_account": stk,
+                    "bank_code": settle_tx.bank_code,
+                    "account_number": settle_tx.account_number,
+                    "open_tx_id": open_tx.id,
+                    "open_date": open_tx.txn_date,
+                    "open_description": open_tx.description,
+                    "settle_tx_id": settle_tx.id,
+                    "settle_date": settle_tx.txn_date,
+                    "settle_ref": settle_tx.reference_number,
+                    "settle_description": settle_tx.description,
+                    "principal": principal,
+                    "settled_amount": settled_total,
+                    "interest_amount": interest_amt,
+                    "days_held": days_held,
+                    "annual_rate_pct": annual_rate,
+                    "notes": attached,
+                }
+                if not q_norm or q_norm in normalize_text(
+                    f"{stk} {open_tx.description} {settle_tx.description} {settle_tx.reference_number}"
+                ):
+                    settled_deposits.append(row_obj)
+        elif opens and not settles:
+            open_tx = opens[0]
+            if to_date and open_tx.txn_date > to_date:
+                continue
+            principal = sum(int(x.debit_amount or 0) for x in opens)
+            d_open = _parse_iso_date_safe(open_tx.txn_date)
+            days_open = max(0, (as_of_date - d_open).days) if d_open else 0
+            attached = []
+            seen_nid = set()
+            for nitem in notes_by_deposit.get(stk, []) + notes_by_tx.get(open_tx.id, []):
+                if nitem["id"] not in seen_nid:
+                    seen_nid.add(nitem["id"])
+                    attached.append(nitem)
+            row_obj = {
+                "deposit_account": stk,
+                "bank_code": open_tx.bank_code,
+                "account_number": open_tx.account_number,
+                "open_tx_id": open_tx.id,
+                "open_date": open_tx.txn_date,
+                "open_ref": open_tx.reference_number,
+                "description": open_tx.description,
+                "principal": principal,
+                "days_elapsed": days_open,
+                "notes": attached,
+            }
+            if not q_norm or q_norm in normalize_text(f"{stk} {open_tx.description} {open_tx.bank_code}"):
+                active_deposits.append(row_obj)
+        elif settles and not opens:
+            for stx in settles:
+                if from_date and stx.txn_date < from_date:
+                    continue
+                if to_date and stx.txn_date > to_date:
+                    continue
+                unmatched_settlements.append({
+                    "deposit_account": stk,
+                    "tx_id": stx.id,
+                    "txn_date": stx.txn_date,
+                    "bank_code": stx.bank_code,
+                    "account_number": stx.account_number,
+                    "reference_number": stx.reference_number,
+                    "description": stx.description,
+                    "settled_amount": int(stx.credit_amount or 0),
+                })
+
+    settled_deposits.sort(key=lambda r: (r["settle_date"], r["deposit_account"]))
+    active_deposits.sort(key=lambda r: (r["open_date"], r["deposit_account"]))
+
+    # 4. Aggregate monthly & quarterly TK 515 rollups
+    by_month_map: dict[str, dict[str, Any]] = {}
+    by_quarter_map: dict[str, dict[str, Any]] = {}
+
+    def _add_bucket(iso_d: str, field: str, amt: int) -> None:
+        if len(iso_d) < 7:
+            return
+        ym = iso_d[:7]
+        m_row = by_month_map.setdefault(
+            ym,
+            {"month": ym, "demand_interest": 0, "term_deposit_interest": 0, "manual_adjustment": 0, "total": 0},
+        )
+        m_row[field] += amt
+        m_row["total"] += amt
+        qt = _quarter_of(iso_d)
+        if qt:
+            q_row = by_quarter_map.setdefault(
+                qt,
+                {"quarter": qt, "demand_interest": 0, "term_deposit_interest": 0, "manual_adjustment": 0, "total": 0},
+            )
+            q_row[field] += amt
+            q_row["total"] += amt
+
+    for item in demand_items:
+        _add_bucket(item["txn_date"], "demand_interest", item["amount"])
+    for dep in settled_deposits:
+        _add_bucket(dep["settle_date"], "term_deposit_interest", dep["interest_amount"])
+    for nitem in period_notes:
+        if nitem["include_in_total"] and nitem["amount"] != 0:
+            _add_bucket(nitem["entry_date"], "manual_adjustment", nitem["amount"])
+
+    demand_total = sum(x["amount"] for x in demand_items)
+    td_interest_total = sum(x["interest_amount"] for x in settled_deposits)
+    td_principal_settled = sum(x["principal"] for x in settled_deposits)
+    active_td_principal = sum(x["principal"] for x in active_deposits)
+    bank_fin_total = demand_total + td_interest_total
+    manual_included_total = sum(x["amount"] for x in period_notes if x["include_in_total"])
+    manual_memo_total = sum(x["amount"] for x in period_notes if not x["include_in_total"])
+    total_fin_rev = bank_fin_total + manual_included_total
+
+    # 5. Sales revenue (TK 511) for the same period so user sees full revenue picture (511 + 515)
+    sale_q = select(InvSale).where(InvSale.status != "void")
+    if from_date:
+        sale_q = sale_q.where(InvSale.ngay >= from_date)
+    if to_date:
+        sale_q = sale_q.where(InvSale.ngay <= to_date)
+    sale_rows = list(db.scalars(sale_q))
+    sales_count = len(sale_rows)
+    sales_pre_vat = int(round(sum(float(s.tong_truoc_thue or 0) for s in sale_rows)))
+    sales_vat = int(round(sum(float(s.tong_thue or 0) for s in sale_rows)))
+    sales_total = int(round(sum(float(s.tong_tien or 0) for s in sale_rows)))
+
+    # Bank fee / finance expense reference (for context)
+    fee_q = select(BankTransaction)
+    if from_date:
+        fee_q = fee_q.where(BankTransaction.txn_date >= from_date)
+    if to_date:
+        fee_q = fee_q.where(BankTransaction.txn_date <= to_date)
+    if bank_filter:
+        fee_q = fee_q.where(BankTransaction.bank_code == bank_filter)
+    fee_txs = list(db.scalars(fee_q))
+    bank_fee_total = sum(int(t.fee_amount or 0) for t in fee_txs) + sum(
+        int(t.debit_amount or 0) for t in fee_txs if t.category == "bank_fee"
+    )
+    bank_fee_vat_total = sum(int(t.vat_amount or 0) for t in fee_txs)
+
+    return {
+        "from_date": from_date,
+        "to_date": to_date,
+        "bank_code": bank_filter,
+        "summary": {
+            "demand_interest_count": len(demand_items),
+            "demand_interest_total": demand_total,
+            "term_deposit_settled_count": len(settled_deposits),
+            "term_deposit_settled_principal": td_principal_settled,
+            "term_deposit_interest_total": td_interest_total,
+            "bank_financial_revenue_total": bank_fin_total,
+            "manual_notes_count": len(period_notes),
+            "manual_included_total": manual_included_total,
+            "manual_memo_total": manual_memo_total,
+            "total_financial_revenue": total_fin_rev,
+            "active_term_deposit_count": len(active_deposits),
+            "active_term_deposit_principal": active_td_principal,
+            "unmatched_settlement_count": len(unmatched_settlements),
+            "bank_fee_total": bank_fee_total,
+            "bank_fee_vat_total": bank_fee_vat_total,
+            "sales_invoice_count": sales_count,
+            "sales_revenue_pre_vat": sales_pre_vat,
+            "sales_revenue_vat": sales_vat,
+            "sales_revenue_total": sales_total,
+            "grand_total_revenue_pre_vat": sales_pre_vat + total_fin_rev,
+            "grand_total_revenue_with_vat": sales_total + total_fin_rev,
+        },
+        "by_month": [by_month_map[k] for k in sorted(by_month_map)],
+        "by_quarter": [by_quarter_map[k] for k in sorted(by_quarter_map)],
+        "demand_interest_items": demand_items,
+        "settled_term_deposits": settled_deposits,
+        "active_term_deposits": active_deposits,
+        "unmatched_settlements": unmatched_settlements,
+        "notes": period_notes,
+    }
+

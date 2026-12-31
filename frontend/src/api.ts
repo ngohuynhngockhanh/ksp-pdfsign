@@ -2632,6 +2632,39 @@ export const api = {
     const qs = q.toString();
     return req<PartnerDebtCustomsReconResp>(`/api/partner-debt/customs-reconciliation${qs ? `?${qs}` : ""}`);
   },
+  async partnerDebtFinancialRevenue(params?: {
+    from_date?: string;
+    to_date?: string;
+    bank_code?: string;
+    q?: string;
+  }) {
+    const q = new URLSearchParams();
+    if (params?.from_date) q.set("from_date", params.from_date);
+    if (params?.to_date) q.set("to_date", params.to_date);
+    if (params?.bank_code) q.set("bank_code", params.bank_code);
+    if (params?.q) q.set("q", params.q);
+    const qs = q.toString();
+    return req<FinancialRevenueResp>(`/api/partner-debt/financial-revenue${qs ? `?${qs}` : ""}`);
+  },
+  async partnerDebtCreateFinancialRevenueNote(body: FinancialRevenueNoteCreateIn) {
+    return req<FinancialRevenueNoteItem>("/api/partner-debt/financial-revenue/notes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  },
+  async partnerDebtUpdateFinancialRevenueNote(noteId: number, body: FinancialRevenueNoteUpdateIn) {
+    return req<FinancialRevenueNoteItem>(`/api/partner-debt/financial-revenue/notes/${noteId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  },
+  async partnerDebtDeleteFinancialRevenueNote(noteId: number) {
+    return req<{ ok: boolean }>(`/api/partner-debt/financial-revenue/notes/${noteId}`, {
+      method: "DELETE",
+    });
+  },
   async partnerDebtPartners(q = "", refresh = false) {
     const p = new URLSearchParams();
     if (q) p.set("q", q);
@@ -7827,6 +7860,163 @@ export interface PartnerDebtCustomsReconResp {
   };
   declarations: CustomsReconDeclItem[];
   in_transit_payments: CustomsReconInTransitItem[];
+}
+
+export type FinancialRevenueNoteKind =
+  | "demand_interest"
+  | "term_deposit_interest"
+  | "fx_gain"
+  | "other_financial"
+  | "tx_note";
+
+export interface FinancialRevenueNoteItem {
+  id: number;
+  entry_date: string;
+  kind: FinancialRevenueNoteKind;
+  bank_code: string;
+  account_number: string;
+  deposit_account: string;
+  bank_tx_id: number | null;
+  amount: number;
+  include_in_total: boolean;
+  title: string;
+  note: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinancialRevenueNoteCreateIn {
+  entry_date: string;
+  kind: FinancialRevenueNoteKind;
+  bank_code?: string;
+  account_number?: string;
+  deposit_account?: string;
+  bank_tx_id?: number | null;
+  amount?: number;
+  include_in_total?: boolean;
+  title?: string;
+  note?: string;
+}
+
+export interface FinancialRevenueNoteUpdateIn {
+  entry_date?: string;
+  kind?: FinancialRevenueNoteKind;
+  bank_code?: string;
+  account_number?: string;
+  deposit_account?: string;
+  bank_tx_id?: number | null;
+  amount?: number;
+  include_in_total?: boolean;
+  title?: string;
+  note?: string;
+}
+
+export interface FinancialRevenueDemandItem {
+  tx_id: number;
+  txn_date: string;
+  bank_code: string;
+  account_number: string;
+  reference_number: string;
+  description: string;
+  amount: number;
+  tx_note: string;
+  notes: FinancialRevenueNoteItem[];
+}
+
+export interface FinancialRevenueSettledDeposit {
+  deposit_account: string;
+  bank_code: string;
+  account_number: string;
+  open_tx_id: number;
+  open_date: string;
+  open_description: string;
+  settle_tx_id: number;
+  settle_date: string;
+  settle_ref: string;
+  settle_description: string;
+  principal: number;
+  settled_amount: number;
+  interest_amount: number;
+  days_held: number;
+  annual_rate_pct: number;
+  notes: FinancialRevenueNoteItem[];
+}
+
+export interface FinancialRevenueActiveDeposit {
+  deposit_account: string;
+  bank_code: string;
+  account_number: string;
+  open_tx_id: number;
+  open_date: string;
+  open_ref: string;
+  description: string;
+  principal: number;
+  days_elapsed: number;
+  notes: FinancialRevenueNoteItem[];
+}
+
+export interface FinancialRevenueUnmatchedSettlement {
+  deposit_account: string;
+  tx_id: number;
+  txn_date: string;
+  bank_code: string;
+  account_number: string;
+  reference_number: string;
+  description: string;
+  settled_amount: number;
+}
+
+export interface FinancialRevenueMonthRow {
+  month: string;
+  demand_interest: number;
+  term_deposit_interest: number;
+  manual_adjustment: number;
+  total: number;
+}
+
+export interface FinancialRevenueQuarterRow {
+  quarter: string;
+  demand_interest: number;
+  term_deposit_interest: number;
+  manual_adjustment: number;
+  total: number;
+}
+
+export interface FinancialRevenueResp {
+  from_date: string;
+  to_date: string;
+  bank_code: string;
+  summary: {
+    demand_interest_count: number;
+    demand_interest_total: number;
+    term_deposit_settled_count: number;
+    term_deposit_settled_principal: number;
+    term_deposit_interest_total: number;
+    bank_financial_revenue_total: number;
+    manual_notes_count: number;
+    manual_included_total: number;
+    manual_memo_total: number;
+    total_financial_revenue: number;
+    active_term_deposit_count: number;
+    active_term_deposit_principal: number;
+    unmatched_settlement_count: number;
+    bank_fee_total: number;
+    bank_fee_vat_total: number;
+    sales_invoice_count: number;
+    sales_revenue_pre_vat: number;
+    sales_revenue_vat: number;
+    sales_revenue_total: number;
+    grand_total_revenue_pre_vat: number;
+    grand_total_revenue_with_vat: number;
+  };
+  by_month: FinancialRevenueMonthRow[];
+  by_quarter: FinancialRevenueQuarterRow[];
+  demand_interest_items: FinancialRevenueDemandItem[];
+  settled_term_deposits: FinancialRevenueSettledDeposit[];
+  active_term_deposits: FinancialRevenueActiveDeposit[];
+  unmatched_settlements: FinancialRevenueUnmatchedSettlement[];
+  notes: FinancialRevenueNoteItem[];
 }
 
 // --- Remote Scanner (AArch64 Fujitsu fi-6230) ---
