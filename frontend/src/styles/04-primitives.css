@@ -1751,7 +1751,9 @@ button.ui-step-item:hover { background: var(--surface-2); transform: none; }
 }
 
 /* 28. Drive */
-.drive-tbtn.ui-btn{width:100%;justify-content:space-between;text-align:left;padding:6px var(--space-2);min-height:36px}
+.drive-tbtn.ui-btn{flex:1 1 0;min-width:0;max-width:100%;justify-content:space-between;text-align:left;padding:6px var(--space-2);min-height:36px;overflow:hidden}
+.drive-tbtn .ui-btn-label{flex:1 1 0;min-width:0;justify-content:space-between;overflow:hidden}
+.drive-tbtn .ui-truncate{flex:1 1 0;min-width:0}
 .drive-tbtn.is-active{background:var(--primary-soft);border-color:var(--primary-border-soft);color:var(--primary-dark);font-weight:700}
 .drive-card{border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-1);overflow:hidden}
 .drive-card:hover{border-color:var(--primary)}
@@ -1935,6 +1937,7 @@ button.ui-step-item:hover { background: var(--surface-2); transform: none; }
   /* SplitWorkspace mobile 2-tab switcher */
   .ui-split-mobile-switcher,
   .ui-split--mobile-tabbed .ui-split-mobile-tabs {
+    grid-column: 1 / -1;
     display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface-1);
     box-shadow: var(--shadow-xs);
   }

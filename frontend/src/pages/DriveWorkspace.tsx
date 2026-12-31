@@ -535,6 +535,7 @@ export function DriveWorkspace() {
             <AppButton
               variant="ghost"
               size="sm"
+              title={node.name}
               className={`drive-tbtn ui-flex-1${active ? " is-active" : ""}`}
               onClick={() => {
                 setSelectedFolderId(node.id);
