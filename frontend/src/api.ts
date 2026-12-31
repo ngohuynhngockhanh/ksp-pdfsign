@@ -7432,6 +7432,7 @@ export interface MisaReconcileFinding {
     | "cash_settled"
     | "settled_after_period"
     | "foreign_fx_or_transit"
+    | "confirmed_open_debt"
     | "needs_confirmation"
     | "rounding"
     | "matched_zero";

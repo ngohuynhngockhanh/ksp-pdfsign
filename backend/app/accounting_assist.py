@@ -1293,11 +1293,18 @@ def reconcile_misa_workbooks(
                 severity = "info"
 
             if not notes:
+                prof_obj = prof_by_mst.get(mst) if mst else None
+                prof_note = (prof_obj.note or "").strip() if prof_obj else ""
                 if abs(open_bal) <= 10:
                     category = "rounding"
                     category_label = "Chênh lệch làm tròn"
                     severity = "info"
                     notes.append(f"Chênh lệch làm tròn {abs(open_bal)} đ — đề nghị kế toán bút toán xử lý làm tròn.")
+                elif prof_note:
+                    category = "confirmed_open_debt"
+                    category_label = "Đã xác nhận công nợ thực tế"
+                    severity = "info"
+                    notes.append(prof_note)
                 elif rec["open_debit"] > 0 and rec["period_debit"] == 0 and rec["period_credit"] == 0:
                     notes.append(f"Số dư đầu kỳ từ năm trước ({_fmt_vnd(rec['open_debit'])} đ), chưa có phát sinh mới — GĐ xác nhận đã thu tiền mặt hay còn công nợ.")
                 else:
@@ -1347,11 +1354,12 @@ def reconcile_misa_workbooks(
         "misa_misposted_partner": 0,
         "misa_missed_bank_tx": 1,
         "needs_confirmation": 2,
-        "cash_settled": 3,
-        "settled_after_period": 4,
-        "foreign_fx_or_transit": 5,
-        "rounding": 6,
-        "matched_zero": 7,
+        "confirmed_open_debt": 3,
+        "cash_settled": 4,
+        "settled_after_period": 5,
+        "foreign_fx_or_transit": 6,
+        "rounding": 7,
+        "matched_zero": 8,
     }
     findings.sort(key=lambda x: (_cat_pri.get(x["category"], 99), x["ledger_type"], x["partner_name"]))
 
@@ -1415,6 +1423,14 @@ def reconcile_misa_workbooks(
         reply_lines.append("5. CÁC KHOẢN TREO CUỐI KỲ NHƯNG ĐÃ THU/CHI CHUYỂN KHOẢN SANG Q4:")
         for f in after_items:
             reply_lines.append(f"• {f['partner_name']}: {f['note_for_accountant']}")
+        reply_lines.append("")
+
+    confirmed_open = by_cat["confirmed_open_debt"]
+    if confirmed_open:
+        reply_lines.append("5b. CÔNG NỢ THỰC TẾ CÒN TREO ĐÃ XÁC NHẬN:")
+        for f in confirmed_open:
+            tk_lbl = "331" if f["ledger_type"] == "ap_331" else "131"
+            reply_lines.append(f"• [{tk_lbl}] {f['partner_name']}: {f['note_for_accountant']}")
         reply_lines.append("")
 
     confirm_items = by_cat["needs_confirmation"]
