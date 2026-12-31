@@ -421,31 +421,48 @@ def open_thread(dom_id, expected_name, kind):
     # Better to always open by exact dom_id via search so duplicate names never collide!
     if not expected_name:
         raise RuntimeError("Thiếu expected_name để tìm chính xác dom_id trên Zalo Web")
-    q_json = json.dumps(expected_name)
+    # Build progressive search queries: full name first, then shorter prefix tokens
+    # (Zalo Web search sometimes returns 0 results for long alias names like "Duy Le iNut PC"
+    # while matching "Duy Le" cleanly). Matching ALWAYS checks exact `dom_id` + full `#header`.
+    words = norm_ws(expected_name).split()
+    search_candidates = []
+    for cand in (
+        norm_ws(expected_name),
+        " ".join(words[:3]) if len(words) > 3 else "",
+        " ".join(words[:2]) if len(words) > 2 else "",
+        words[0] if len(words) > 1 else "",
+    ):
+        if cand and cand not in search_candidates:
+            search_candidates.append(cand)
+
     dom_json = json.dumps(dom_id)
-    run_js(f'''(() => {{
-      const inp = document.querySelector("#contact-search-input, [data-id=\\"txt_Main_Search\\"]");
-      if (!inp) throw new Error("no search input");
-      inp.focus();
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(inp, {q_json});
-      inp.dispatchEvent(new Event("input", {{ bubbles: true }}));
-      inp.dispatchEvent(new Event("change", {{ bubbles: true }}));
-      return "ok";
-    }})()''')
     clicked = None
-    for _ in range(12):
-        time.sleep(0.3)
-        res = run_js(f'''(() => {{
-          const el = document.getElementById({dom_json});
-          if (!el) return JSON.stringify({{found: false}});
-          const nm = (el.innerText || "").replace(/\\s+/g, " ").trim();
-          el.dispatchEvent(new MouseEvent("mousedown", {{ bubbles: true, cancelable: true }}));
-          el.dispatchEvent(new MouseEvent("mouseup", {{ bubbles: true, cancelable: true }}));
-          el.click();
-          return JSON.stringify({{found: true, text: nm}});
+    for q_text in search_candidates:
+        q_json = json.dumps(q_text)
+        run_js(f'''(() => {{
+          const inp = document.querySelector("#contact-search-input, [data-id=\\"txt_Main_Search\\"]");
+          if (!inp) throw new Error("no search input");
+          inp.focus();
+          Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(inp, {q_json});
+          inp.dispatchEvent(new Event("input", {{ bubbles: true }}));
+          inp.dispatchEvent(new Event("change", {{ bubbles: true }}));
+          return "ok";
         }})()''')
-        if isinstance(res, dict) and res.get("found"):
-            clicked = res
+        for _ in range(8):
+            time.sleep(0.3)
+            res = run_js(f'''(() => {{
+              const el = document.getElementById({dom_json});
+              if (!el) return JSON.stringify({{found: false}});
+              const nm = (el.innerText || "").replace(/\\s+/g, " ").trim();
+              el.dispatchEvent(new MouseEvent("mousedown", {{ bubbles: true, cancelable: true }}));
+              el.dispatchEvent(new MouseEvent("mouseup", {{ bubbles: true, cancelable: true }}));
+              el.click();
+              return JSON.stringify({{found: true, text: nm}});
+            }})()''')
+            if isinstance(res, dict) and res.get("found"):
+                clicked = res
+                break
+        if clicked:
             break
     if not clicked:
         clear_search()
@@ -463,11 +480,10 @@ def open_thread(dom_id, expected_name, kind):
 
 
 def _build_remote_script(payload: dict[str, Any], body: str) -> str:
+    payload_b64 = base64.b64encode(json.dumps(payload, ensure_ascii=False).encode("utf-8")).decode("ascii")
     return (
         _REMOTE_JS_HELPER
-        + "\nPAYLOAD = json.loads("
-        + json.dumps(json.dumps(payload, ensure_ascii=False))
-        + ")\n"
+        + f'\nPAYLOAD = json.loads(base64.b64decode("{payload_b64}").decode("utf-8"))\n'
         + body
     )
 
@@ -997,7 +1013,7 @@ before = run_js(r'''(() => {
 })()''')
 last_before = before.get("last_id", "") if isinstance(before, dict) else ""
 
-text_json = json.dumps(PAYLOAD["text"], ensure_ascii=False)
+text_json = json.dumps(PAYLOAD["text"], ensure_ascii=True)
 typed = run_js(f'''(() => {{
   const hdr = (document.querySelector("#header")?.innerText || "").replace(/\\s+/g, " ").trim();
   const ri = document.querySelector("#richInput");
@@ -1298,7 +1314,7 @@ try:
 
     caption = PAYLOAD.get("caption") or ""
     if caption:
-        cap_json = json.dumps(caption, ensure_ascii=False)
+        cap_json = json.dumps(caption, ensure_ascii=True)
         run_js(f'''(() => {{
           const ri = document.querySelector("#richInput");
           if (!ri) return "no_ri";

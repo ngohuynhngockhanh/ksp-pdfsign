@@ -106,6 +106,23 @@ def test_validators_hosts_filename_attachment_and_idempotency():
     assert zalo.validate_idempotency_key("spx-86-thanh-20261231") == "spx-86-thanh-20261231"
 
 
+def test_build_remote_script_preserves_emoji_without_surrogates():
+    import base64 as _b64
+    import re as _re
+
+    script = zalo._build_remote_script({"text": "Hú Bro 😅 Mai 1/1 nhé!"}, "print(PAYLOAD['text'])")
+    # Must encode cleanly as UTF-8 and reconstruct exact supplementary-plane emoji
+    assert script.encode("utf-8")
+    m = _re.search(r'base64\.b64decode\("([A-Za-z0-9+/=]+)"\)', script)
+    assert m is not None
+    decoded = json.loads(_b64.b64decode(m.group(1)).decode("utf-8"))
+    assert decoded["text"] == "Hú Bro 😅 Mai 1/1 nhé!"
+    # Also ensure JS text_json with ensure_ascii=True produces valid ASCII without raw surrogates
+    js_lit = json.dumps(decoded["text"], ensure_ascii=True)
+    assert js_lit.encode("utf-8")
+    assert json.loads(js_lit) == "Hú Bro 😅 Mai 1/1 nhé!"
+
+
 def test_send_text_idempotency_allowlist_and_rate_limit(tmp_env):
     cfg = _make_settings(zalo_allowed_thread_ids="g4964393890029411107,self")
     db = dbmod._SessionLocal()
