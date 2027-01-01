@@ -162,6 +162,55 @@ class Document(Base):
     order: Mapped["Order | None"] = relationship(back_populates="documents")
 
 
+class DocumentOcrPage(Base):
+    """Per-page OCR/extracted text linked to a Vault Document (feeds documents_fts)."""
+
+    __tablename__ = "document_ocr_pages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    page_no: Mapped[int] = mapped_column(Integer, default=1)
+    ocr_text: Mapped[str] = mapped_column(Text, default="")
+    ocr_engine: Mapped[str] = mapped_column(String(64), default="")
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    rotation_applied: Mapped[int] = mapped_column(Integer, default=0)
+    has_red_stamp: Mapped[bool] = mapped_column(Boolean, default=False)
+    has_signature: Mapped[bool] = mapped_column(Boolean, default=False)
+    extracted_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class DocumentLink(Base):
+    """3-way / N-way link between a Vault Document and invoices, customs decls, orders, or other docs."""
+
+    __tablename__ = "document_links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    target_kind: Mapped[str] = mapped_column(String(40), index=True)
+    target_id: Mapped[int] = mapped_column(Integer, index=True)
+    link_role: Mapped[str] = mapped_column(String(32), default="supports")
+    match_score: Mapped[float] = mapped_column(Float, default=1.0)
+    matched_by: Mapped[str] = mapped_column(String(16), default="manual")
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class DocumentAuditFlag(Base):
+    """Quality/compliance note on a Vault Document (supports open / waived / resolved workflow)."""
+
+    __tablename__ = "document_audit_flags"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"), index=True)
+    rule_code: Mapped[str] = mapped_column(String(64), index=True)
+    severity: Mapped[str] = mapped_column(String(16), default="warn", index=True)
+    message: Mapped[str] = mapped_column(String(1000), default="")
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    waived_reason: Mapped[str] = mapped_column(String(500), default="")
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 class Share(Base):
     """Link chia se cong khai (khong can dang nhap) toi mot ho so, co han."""
 
@@ -2457,6 +2506,12 @@ def init_db() -> None:
     _seed_piecework_contracts()
     _seed_bidding_reviews()
     _seed_sanxuat_device_labels()
+    try:
+        from . import doc_index as _doc_index
+        with _SessionLocal() as _db:
+            _doc_index.ensure_fts_table(_db)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _seed_sanxuat_device_labels() -> None:

@@ -91,6 +91,9 @@ const definitions = [
   ['crm_document_sign', 'Prepare or execute a PDF digital-signature operation with secret redaction.', 'high_risk', 'prepare_execute', 'signing'],
   ['crm_document_verify', 'Verify a PDF signature and return integrity, trust, revocation, and coverage results.', 'read', 'read', 'signing'],
   ['crm_document_share', 'Prepare or execute an expiring document share link operation.', 'write', 'prepare_execute', 'documents'],
+  ['doc_index_search', 'Full-text Vietnamese accent-insensitive search across all vault documents, OCR pages, and audit flags.', 'read', 'read', 'documents'],
+  ['doc_index_get', 'Read a document bundle (metadata + OCR pages + links + audit flags), coverage report, audit flags, or canonical doc_type taxonomy.', 'read', 'read', 'documents'],
+  ['doc_index_write', 'Prepare or execute document link, unlink, audit flag create/waive/resolve, or FTS5 reindex operations.', 'write', 'prepare_execute', 'documents'],
   ['crm_orders', 'Read or mutate bounded CRM orders and document-order assignments.', 'write', 'prepare_execute', 'crm'],
   ['crm_users', 'Read users or prepare/execute scoped training-access and password operations.', 'high_risk', 'prepare_execute', 'crm'],
 

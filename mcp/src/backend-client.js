@@ -112,6 +112,16 @@ const READ_ROUTES = {
   crm_document_get: ({ args }) => [`/api/documents/${id(args)}`],
   crm_document_verify: ({ args }) => [`/api/documents/${id(args)}/verify`],
   crm_document_download: ({ args }) => [`/api/documents/${id(args)}/download`],
+  doc_index_search: ({ args }) => [
+    '/api/doc-index/search',
+    {
+      q: args.query || '',
+      limit: args.page_size,
+      offset: args.page && args.page_size ? (args.page - 1) * args.page_size : undefined,
+      ...(args.filters || {}),
+    },
+  ],
+  doc_index_get: ({ args }) => docIndexReadRoute(args),
   commercial_templates: () => ['/api/quote/templates'],
   commercial_products: () => ['/api/products'],
   commercial_settings: () => ['/api/settings'],
@@ -203,6 +213,14 @@ const MUTATION_ROUTES = {
   },
   crm_document_sign: { sign: ['POST', '/api/sign'] },
   crm_document_share: { create: ['POST', '/api/documents/{id}/share'] },
+  doc_index_write: {
+    link: ['POST', '/api/doc-index/documents/{id}/links'],
+    unlink: ['DELETE', '/api/doc-index/links/{id}'],
+    add_flag: ['POST', '/api/doc-index/documents/{id}/flags'],
+    update_flag: ['PATCH', '/api/doc-index/flags/{id}'],
+    reindex: ['POST', '/api/doc-index/documents/{id}/reindex'],
+    reindex_all: ['POST', '/api/doc-index/reindex-all'],
+  },
   crm_orders: { create: ['POST', '/api/orders'], delete: ['DELETE', '/api/orders/{id}'], assign: ['POST', '/api/documents/{id}/order'] },
   crm_users: { training_access: ['PATCH', '/api/users/{id}/training-access'], password: ['POST', '/api/users/{id}/password'] },
   commercial_generate: { quote: ['POST', '/api/quote/generate'], contract: ['POST', '/api/contract/generate'], bbbg: ['POST', '/api/bbbg/generate'], certificate: ['POST', '/api/factory-certificate/generate'] },
@@ -309,6 +327,15 @@ function segment(value) {
 function contractorRoute(args) {
   if (args.filters?.resource === 'profile' || args.id) return [`/api/bidding/contractors/${segment(args.id || args.query)}`]
   return ['/api/bidding/contractors/search', { query: args.query || '' }]
+}
+
+function docIndexReadRoute(args) {
+  const filters = args?.filters || {}
+  const resource = String(filters.resource || '').trim()
+  if (resource === 'coverage') return ['/api/doc-index/coverage', { year: filters.year }]
+  if (resource === 'flags') return ['/api/doc-index/flags', { status: filters.status, severity: filters.severity, rule_code: filters.rule_code, limit: args.page_size }]
+  if (resource === 'taxonomy') return ['/api/doc-index/taxonomy']
+  return [`/api/doc-index/documents/${id(args)}`]
 }
 
 function scannerReadRoute(args) {

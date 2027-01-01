@@ -58,3 +58,12 @@ Không expose qua MCP các webhook inbound, public share page, raw SQL, shell ho
 - `zalo_send` (high_risk `prepare_execute`): Gửi tin nhắn văn bản (`operation="send_text"`), gửi hồ sơ/PDF/ảnh từ KSP Vault (`operation="send_document"`, `payload.id=<doc_pk>`, ưu tiên bản ký số `prefer_signed=true`), hoặc dọn bản nháp ô nhập (`operation="clear_composer"`).
 - Mọi thao tác gửi đi qua cầu nối SSH + macOS `osascript` tới tab `https://chat.zalo.me` đang đăng nhập sẵn trên MacBook Pro (không trích xuất cookie/token, không vượt QR/CAPTCHA), bắt buộc khớp `thread_id` và tiêu đề `#header`, hỗ trợ `dry_run`, `idempotency_key`, giới hạn tốc độ và allowlist `zalo_allowed_thread_ids`.
 - Endpoint `POST /api/zalo/send-file` (multipart upload trực tiếp) chỉ mở trên REST quản trị/loopback, không mở qua MCP.
+
+
+## Full-Text Document Index (`doc_index_*` · `/api/doc-index/*`)
+
+| MCP Tool | Mode | REST Route | Purpose |
+| :--- | :---: | :--- | :--- |
+| `doc_index_search` | `read` | `GET /api/doc-index/search` | Vietnamese accent-insensitive FTS5 search across all Vault docs, OCR pages, and audit flags (`query`, `filters: { doc_type, customer_id, flag_status, has_ocr }`). |
+| `doc_index_get` | `read` | `GET /api/doc-index/documents/{id}` / `coverage` / `flags` / `taxonomy` | Document bundle (metadata + OCR pages + links + flags), or `filters: { resource: "coverage" | "flags" | "taxonomy" }`. |
+| `doc_index_write` | `prepare_execute` | `POST/PATCH/DELETE /api/doc-index/*` | Operations: `link`, `unlink`, `add_flag`, `update_flag` (`open`/`waived`/`resolved`), `reindex`, `reindex_all`. |

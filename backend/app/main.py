@@ -189,6 +189,7 @@ from .drive_api import router as drive_router  # noqa: E402
 from .ci_preview_api import router as ci_preview_router, start_ci_preview_sweeper  # noqa: E402
 from .brother_print_api import router as brother_print_router  # noqa: E402
 from .scanner_api import router as scanner_router  # noqa: E402
+from .doc_index_api import router as doc_index_router  # noqa: E402
 from .vneid_otp_api import router as vneid_otp_router  # noqa: E402
 from .hkd_contract_api import router as hkd_router  # noqa: E402
 from .zalo_api import router as zalo_router  # noqa: E402
@@ -212,6 +213,7 @@ app.include_router(ci_preview_router)
 app.include_router(brother_print_router)
 app.include_router(partner_debt_router)
 app.include_router(scanner_router)
+app.include_router(doc_index_router)
 app.include_router(vneid_otp_router)
 app.include_router(hkd_router)
 app.include_router(zalo_router)

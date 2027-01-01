@@ -37,23 +37,12 @@ import numpy as np
 from PIL import Image
 from sqlalchemy.orm import Session
 
-from . import ai, audit, classify, drive, nas, security_utils, storage, telegram
+from . import ai, audit, classify, doc_index, drive, nas, security_utils, storage, telegram
 from .config import Settings, get_settings, normalize_scanner_vision_model
 from .db import Customer, Document, Folder, JobRun, Order, get_session
+from .doc_taxonomy import CANONICAL_DOC_TYPES, CANONICAL_DOC_TYPE_SET, normalize_doc_type as _taxonomy_normalize_doc_type
 
 logger = logging.getLogger("ksp.scanner")
-
-CANONICAL_DOC_TYPES: tuple[str, ...] = (
-    "xuat_xuong",
-    "bbbg",
-    "bbnt",
-    "de_nghi_tt",
-    "hop_dong",
-    "bao_gia",
-    "hoa_don",
-    "khac",
-)
-CANONICAL_DOC_TYPE_SET = frozenset(CANONICAL_DOC_TYPES)
 
 ALLOWED_SOURCES = frozenset({"adf_duplex", "adf_simplex", "flatbed"})
 ALLOWED_COLOR_MODES = frozenset({"color", "gray", "lineart"})
@@ -304,22 +293,7 @@ def sanitize_pdf_filename(raw: str | None, *, fallback_dt: datetime | None = Non
 
 
 def normalize_doc_type(raw: str | None) -> str:
-    key = str(raw or "").strip().lower()
-    if key in CANONICAL_DOC_TYPE_SET:
-        return key
-    aliases = {
-        "hopdong": "hop_dong",
-        "contract": "hop_dong",
-        "baogia": "bao_gia",
-        "quote": "bao_gia",
-        "hoadon": "hoa_don",
-        "invoice": "hoa_don",
-        "denghitt": "de_nghi_tt",
-        "dntt": "de_nghi_tt",
-        "xuatxuong": "xuat_xuong",
-        "other": "khac",
-    }
-    return aliases.get(key, "khac")
+    return _taxonomy_normalize_doc_type(raw)
 
 
 def normalize_vision_model(raw: str | None) -> str:
@@ -1401,6 +1375,21 @@ def save_session_to_vault(
         clean_filename,
         f"pages={active_count} bytes={len(pdf_bytes)} type={eff_doc_type} session={session_id[:8]}",
     )
+
+    # Best-effort FTS5 full-text index update for instant searchability
+    try:
+        excerpt = ""
+        with _STATE_LOCK:
+            _m = _load_manifest(session_id, settings)
+            excerpt = str(_m.get("ocr_excerpt") or "").strip()
+        ocr_seed = (
+            [{"page_no": 1, "ocr_text": excerpt, "ocr_engine": str(_m.get("ocr_engine") or "scanner_ocr")}]
+            if excerpt
+            else None
+        )
+        doc_index.index_document(db, doc, ocr_pages=ocr_seed)
+    except Exception:  # noqa: BLE001
+        logger.debug("Best-effort FTS5 indexing for scanned doc #%s failed", doc.id)
 
     # Best-effort JobRun log cho Operations dashboard
     try:
