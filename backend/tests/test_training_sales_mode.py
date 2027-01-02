@@ -456,7 +456,7 @@ def _full_public_catalog() -> list[dict[str, object]]:
             "key": "datalogger",
             "name": "iNut Datalogger / iNut PC",
             "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
-            "aliases": ("inut datalogger", "datalogger", "inut pc"),
+            "aliases": ("inut datalogger", "data logger", "datalogger", "inut pc"),
             "price_text": "6.525.000đ",
             "source": "public-web",
         },
@@ -717,3 +717,100 @@ def test_sales_firewall_blocks_stale_prices_and_unauthorized_5pct_discount(stale
         {"answer": {"answer": stale_reply, "sourceBasis": "documentation-only"}},
     )
     assert fb_res["answer"]["sourceBasis"] == "guardrail"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Giá của iNut PLC Bridge v4.5.0 là bao nhiêu?",
+        "Cho mình hỏi giá của phần mềm iNut PLC Bridge v4.5.0 là bao nhiêu?",
+    ],
+)
+def test_plc_bridge_v450_price_fast_path_passes_sanitizers_on_web_and_facebook(question, monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    catalog = _full_public_catalog()
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: catalog)
+
+    web_reply = sales_assistant.local_reply(question, catalog)
+    fb_reply = facebook._local_facebook_reply(question)
+
+    assert web_reply == fb_reply
+    for token in (
+        "0đ",
+        "miễn phí",
+        "trọn đời",
+        "6.525.000đ",
+        "VAT 10%",
+        "https://inut.vn/solutions/p/datalogger-cong-nghiep",
+        "profile",
+    ):
+        assert token in web_reply
+    assert "chưa thấy giá" not in web_reply.casefold()
+
+    sanitized = sales_assistant.sanitize_result(
+        {"sessionId": "plc-v450", "answer": {"answer": web_reply, "sourceBasis": "documentation-only"}},
+        mode=sales_assistant.SALES_MODE,
+        entries=catalog,
+    )
+    assert sanitized["answer"]["sourceBasis"] == "documentation-only"
+    assert sanitized["answer"]["answer"] == web_reply
+
+    fb_safe_text, fb_safe_res = facebook._safe_facebook_answer(
+        {"answer": {"answer": fb_reply, "sourceBasis": "documentation-only"}},
+    )
+    assert fb_safe_res["answer"]["sourceBasis"] == "documentation-only"
+    assert fb_safe_text == fb_reply
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Giá của iNut Smartcity: Data Logger V1.1 là bao nhiêu?",
+        "Giá của iNut PC V2 là bao nhiêu?",
+    ],
+)
+def test_versioned_datalogger_and_inut_pc_price_queries_return_listed_price(question, monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    catalog = _full_public_catalog()
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: catalog)
+
+    web_reply = sales_assistant.local_reply(question, catalog)
+    fb_reply = facebook._local_facebook_reply(question)
+
+    assert web_reply == fb_reply
+    assert "6.525.000đ" in web_reply
+    assert "chưa thấy giá" not in web_reply.casefold()
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Module A76 và iNut PLC Bridge v4.5.0 giá bao nhiêu?",
+        "module A76 và iNut RS485 bao nhiêu tiền",
+    ],
+)
+def test_unknown_models_with_plc_bridge_or_rs485_stay_blocked(question, monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    catalog = _full_public_catalog()
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: catalog)
+
+    web_reply = sales_assistant.local_reply(question, catalog)
+    fb_reply = facebook._local_facebook_reply(question)
+
+    assert "chưa thấy giá" in web_reply.casefold()
+    assert "chưa thấy giá" in fb_reply.casefold()
+
+
+def test_non_plc_bridge_price_query_keeps_10_word_fast_path_limit(monkeypatch):
+    from app import facebook, facebook_catalog, sales_assistant
+
+    catalog = _full_public_catalog()
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **_: catalog)
+    long_rs485_q = "Cho mình hỏi giá của thiết bị iNut RS485 mới nhất là bao nhiêu vậy?"
+    assert len(long_rs485_q.split()) > 10
+
+    assert sales_assistant.local_reply(long_rs485_q, catalog) == ""
+    assert facebook._local_facebook_reply(long_rs485_q) == ""

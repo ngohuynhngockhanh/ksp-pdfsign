@@ -566,15 +566,21 @@ def _local_facebook_reply(
     ):
         catalog_question = f"{previous_entry['name']} {question}"
     entries = facebook_catalog.matching_products(catalog_question)
-    if (
+    word_count = len(question.split())
+    is_plain_price = (
         _is_price_request(question)
         and not _CUSTOM_ORDER_RE.search(question)
         and not sales_assistant._DEEP_TECHNICAL_RE.search(question)
-        and len(question.split()) <= 10
         and not facebook_catalog.has_concrete_problem(question)
+    )
+    if (
+        is_plain_price
+        and not direct_entries
+        and word_count <= 14
+        and facebook_catalog.is_pure_plc_bridge_price_or_info(question)
     ):
-        if not direct_entries and facebook_catalog.is_pure_plc_bridge_price_or_info(question):
-            return facebook_catalog.format_plc_bridge_reply()
+        return facebook_catalog.format_plc_bridge_reply()
+    if is_plain_price and word_count <= 10:
         has_unknown_terms = facebook_catalog.has_unknown_price_terms(catalog_question)
         if has_unknown_terms:
             return facebook_catalog.format_unknown_product_price(question)

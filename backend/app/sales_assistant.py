@@ -413,17 +413,23 @@ def local_reply(
     target = matches[0] if matches else page_entry
     if is_human_handoff_request(value):
         return facebook_catalog.format_human_handoff(target, has_session_phone=has_session_phone)
-    if (
+    word_count = len(value.split())
+    is_plain_price = (
         _is_price_request(value)
         and not _COMMERCIAL_INFO_RE.search(value)
         and not _LARGE_PROJECT_RE.search(value)
         and not _CUSTOM_RE.search(value)
         and not _DEEP_TECHNICAL_RE.search(value)
-        and len(value.split()) <= 10
         and not facebook_catalog.has_concrete_problem(value)
+    )
+    if (
+        is_plain_price
+        and not matches
+        and word_count <= 14
+        and facebook_catalog.is_pure_plc_bridge_price_or_info(value)
     ):
-        if not matches and facebook_catalog.is_pure_plc_bridge_price_or_info(value):
-            return facebook_catalog.format_plc_bridge_reply()
+        return facebook_catalog.format_plc_bridge_reply()
+    if is_plain_price and word_count <= 10:
         if facebook_catalog.has_unknown_price_terms(value):
             return facebook_catalog.format_unknown_product_price(value)
         price_targets = matches or ([page_entry] if page_entry else [])

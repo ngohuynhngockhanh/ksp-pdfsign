@@ -495,3 +495,77 @@ def test_unknown_price_stopwords_allow_colloquial_vietnamese_price_questions():
         "Shop ơi cái này giá nha?",
     ):
         assert not facebook_catalog.has_unknown_price_terms(q), f"Unexpected unknown term in {q!r}"
+
+
+def test_version_tokens_and_edition_qualifiers_handled_safely_in_price_matching():
+    from app import facebook_catalog
+
+    # Pure PLC Bridge queries with version numbers and edition words
+    for q in (
+        "Giá của iNut PLC Bridge v4.5.0 là bao nhiêu?",
+        "Cho mình hỏi giá của phần mềm iNut PLC Bridge v4.5.0 là bao nhiêu?",
+        "iNut PLC Bridge ver 4.5 miễn phí trọn đời không?",
+        "Giá phần mềm iNut PLC Bridge phiên bản mới nhất là bao nhiêu?",
+    ):
+        assert facebook_catalog.is_pure_plc_bridge_price_or_info(q), f"Expected pure PLC Bridge query: {q!r}"
+
+    # Mixed unknown items alongside PLC Bridge must still fail pure check
+    for q in (
+        "Module A76 và iNut PLC Bridge v4.5.0 giá bao nhiêu?",
+        "PLC Siemens S7-1200 và iNut PLC Bridge v4.5.0 giá bao nhiêu?",
+    ):
+        assert not facebook_catalog.is_pure_plc_bridge_price_or_info(q), f"Should reject mixed query: {q!r}"
+
+    # Known public products with version tokens & edition qualifiers must NOT be rejected
+    for q in (
+        "Giá của iNut Smartcity: Data Logger V1.1 là bao nhiêu?",
+        "Giá của iNut PC V1.1 là bao nhiêu?",
+        "Giá của iNut PC V2 là bao nhiêu?",
+        "Giá iNut Datalogger V2 là bao nhiêu?",
+        "Giá iNut RS485 bản WiFi bao nhiêu?",
+        "Giá iNut RS485 phiên bản 4G bao nhiêu?",
+    ):
+        assert not facebook_catalog.has_unknown_price_terms(q), f"Unexpected unknown term in {q!r}"
+
+    # Unknown hardware model codes must NEVER be stripped as version tokens
+    for q in (
+        "module A76 và iNut RS485 bao nhiêu tiền",
+        "Module A76 và iNut PLC Bridge v4.5.0 giá bao nhiêu?",
+        "PM5350 và iNut RS485 bao nhiêu tiền",
+        "FX3U và iNut PC V2 giá bao nhiêu",
+        "S7-1200 và iNut PC V1.1 giá bao nhiêu",
+        "Giá iNut Smartcity Pro là bao nhiêu?",
+    ):
+        assert facebook_catalog.has_unknown_price_terms(q), f"Should flag unknown model/product in {q!r}"
+
+
+def test_plc_bridge_reply_and_prompt_catalog_state_lifetime_free_with_hardware():
+    from app import facebook_catalog
+
+    reply = facebook_catalog.format_plc_bridge_reply()
+    for token in (
+        "0đ",
+        "miễn phí",
+        "trọn đời",
+        "6.525.000đ",
+        "VAT 10%",
+        "https://inut.vn/solutions/p/datalogger-cong-nghiep",
+        "profile",
+        "FUXA PRO 3,3 triệu",
+    ):
+        assert token in reply
+
+    prompt_catalog = facebook_catalog.format_prompt_catalog([
+        {
+            "key": "datalogger",
+            "name": "iNut Datalogger / iNut PC",
+            "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
+            "aliases": ("inut datalogger", "data logger", "datalogger", "inut pc"),
+            "price_text": "6.525.000đ",
+            "source": "public-web",
+        },
+    ])
+    assert (
+        "miễn phí 0đ trọn đời đi kèm thiết bị phần cứng iNut PC / Data Logger "
+        "(giá niêm yết từ 6.525.000đ đã gồm VAT 10%), bao gồm bản v4.5.0"
+    ) in prompt_catalog

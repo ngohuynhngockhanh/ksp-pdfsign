@@ -333,8 +333,15 @@ def suggested_products(question: str, entries: list[dict[str, Any]] | None = Non
     return best if best_score >= 1 else []
 
 
+_VERSION_TOKEN_RE = re.compile(r"(?<![a-z0-9])v(?:er(?:sion)?)?\s*\d+(?:\s+\d+)*(?![a-z0-9])")
 _PLC_BRIDGE_EXTRA_STOPWORDS = frozenset({
     "inut", "plc", "bridge", "phan", "mem", "windows", "nap", "code", "tu", "xa", "profile",
+    "phien", "ban", "ver", "version", "mien", "phi", "tron", "doi",
+    "smartcity", "smart", "city", "pc", "data", "logger", "datalogger",
+    "lap", "trinh", "debug", "moi", "nhat",
+})
+_PRODUCT_EDITION_STOPWORDS = frozenset({
+    "inut", "smartcity", "smart", "city", "phien", "ban", "ver", "version", "wifi", "4g", "pro",
 })
 
 
@@ -354,6 +361,7 @@ def is_pure_plc_bridge_price_or_info(question: str) -> bool:
     )
     for alias in aliases:
         remaining = re.sub(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", " ", remaining)
+    remaining = _VERSION_TOKEN_RE.sub(" ", remaining)
     remaining = re.sub(r"\b\d+(?:[.,]\d+)*\b", " ", remaining)
     allowed_words = _PRICE_QUERY_STOPWORDS | _PLC_BRIDGE_EXTRA_STOPWORDS
     unknown_terms = [term for term in remaining.split() if term not in allowed_words]
@@ -361,32 +369,43 @@ def is_pure_plc_bridge_price_or_info(question: str) -> bool:
 
 
 def format_plc_bridge_reply() -> str:
-    """Grounded technical-sales reply for iNut PLC Bridge (0đ bundled free with iNut PC)."""
+    """Grounded technical-sales reply for iNut PLC Bridge (0đ lifetime free with iNut PC)."""
     return (
-        "iNut PLC Bridge được tặng kèm miễn phí (0đ, không tốn thêm phí) khi mua thiết bị "
-        "iNut PC / Datalogger (https://inut.vn/solutions/p/datalogger-cong-nghiep) — đây là "
-        "phần mềm Windows chính thức của iNut kết nối bảo mật tới iNut PC để nạp code PLC từ xa, "
-        "hỗ trợ chọn nhiều profile (mỗi profile 1 iNut PC, mỗi iNut PC nạp nhiều PLC). "
-        "Bạn đang dùng dòng PLC nào và dự kiến kết nối bao nhiêu tủ/trạm để mình gợi ý mã iNut PC phù hợp?"
+        "Phần mềm Windows iNut PLC Bridge miễn phí 0đ trọn đời đi kèm thiết bị phần cứng "
+        "iNut PC / Data Logger (giá niêm yết từ 6.525.000đ đã gồm VAT 10%, bảo hành 12 tháng, "
+        "xuất HĐĐT — chi tiết tại https://inut.vn/solutions/p/datalogger-cong-nghiep). "
+        "Phần mềm kết nối bảo mật tới iNut PC để nạp code PLC từ xa, hỗ trợ chọn nhiều profile "
+        "(mỗi profile 1 iNut PC, mỗi iNut PC nạp nhiều PLC) và tặng kèm luôn bản quyền FUXA PRO "
+        "3,3 triệu + dựng SCADA mẫu miễn phí. Bạn đang dùng dòng PLC nào và dự kiến kết nối "
+        "bao nhiêu tủ/trạm để mình gợi ý mã iNut PC phù hợp?"
     )
 
 
 def has_unknown_price_terms(question: str) -> bool:
     """Reject a price question that mixes an allowlisted product with another item."""
-    remaining = _fold(question)
+    folded = _fold(question)
     aliases = sorted(
         {_fold(alias) for spec in PUBLIC_PRODUCT_SPECS for alias in spec["aliases"]},
         key=len,
         reverse=True,
     )
+    padded = f" {folded} "
+    has_known_product = any(f" {alias} " in padded for alias in aliases)
+    remaining = folded
     for alias in aliases:
         remaining = re.sub(
             rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])",
             " ",
             remaining,
         )
+    remaining = _VERSION_TOKEN_RE.sub(" ", remaining)
     remaining = re.sub(r"\b\d+(?:[.,]\d+)*\b", " ", remaining)
-    terms = [term for term in remaining.split() if term not in _PRICE_QUERY_STOPWORDS]
+    allowed_words = (
+        _PRICE_QUERY_STOPWORDS | _PRODUCT_EDITION_STOPWORDS
+        if has_known_product
+        else _PRICE_QUERY_STOPWORDS
+    )
+    terms = [term for term in remaining.split() if term not in allowed_words]
     return bool(terms)
 
 
@@ -590,7 +609,8 @@ def format_prompt_catalog(entries: list[dict[str, Any]] | None = None) -> str:
     )
 
     lines.append(
-        "- iNut PLC Bridge (phần mềm Windows tặng kèm miễn phí 0đ khi mua iNut PC / Datalogger): "
+        "- iNut PLC Bridge — phần mềm Windows miễn phí 0đ trọn đời đi kèm thiết bị phần cứng "
+        "iNut PC / Data Logger (giá niêm yết từ 6.525.000đ đã gồm VAT 10%), bao gồm bản v4.5.0: "
         "kết nối bảo mật nạp code PLC từ xa, hỗ trợ chọn nhiều profile "
         "(mỗi profile 1 iNut PC, mỗi iNut PC nạp nhiều PLC)."
     )

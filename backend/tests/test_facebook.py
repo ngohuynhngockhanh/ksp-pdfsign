@@ -1260,7 +1260,7 @@ def _sales_test_catalog() -> list[dict[str, object]]:
         "key": "datalogger",
         "name": "iNut Datalogger / iNut PC",
         "url": "https://inut.vn/solutions/p/datalogger-cong-nghiep",
-        "aliases": ("inut datalogger", "data logger", "datalogger"),
+        "aliases": ("inut datalogger", "data logger", "datalogger", "inut pc"),
         "price_text": "6.525.000đ",
         "source": "public-web",
     }, {
@@ -1881,3 +1881,77 @@ def test_facebook_worker_marks_fallback_status_and_alerts_telegram_on_ai_error(c
     assert stats["fallback"] >= 1
     assert stats["errors"] >= 1
     client.post("/api/logout")
+
+
+def test_facebook_worker_replies_locally_for_plc_bridge_v450_price(client, monkeypatch):
+    _settings(monkeypatch)
+    from app import facebook, facebook_api, facebook_catalog
+    from app.db import FacebookMessage, get_session
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
+    question = "Giá của iNut PLC Bridge v4.5.0 là bao nhiêu?"
+    assert facebook_api._record_inbound("100063494173321", "psid.plc-v450", "mid.plc-v450", question)
+
+    def forbidden_ask(*args, **kwargs):
+        raise AssertionError("iNut PLC Bridge v4.5.0 price query must resolve on the local fast-path")
+
+    sent: list[str] = []
+
+    class FakeMessenger:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def send_text(self, page_id, psid, text):
+            sent.append(text)
+            return {"message_id": "out.plc-v450"}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(facebook.training, "ask", forbidden_ask)
+    monkeypatch.setattr(facebook, "MessengerClient", FakeMessenger)
+    facebook.process_message("100063494173321", "psid.plc-v450", "mid.plc-v450", question)
+
+    assert len(sent) == 1
+    for token in ("0đ", "trọn đời", "6.525.000đ", "VAT 10%", "https://inut.vn/solutions/p/datalogger-cong-nghiep"):
+        assert token in sent[0]
+    assert "chưa thấy giá" not in sent[0].casefold()
+
+    fb_safe_text, fb_safe_res = facebook._safe_facebook_answer(
+        {"answer": {"answer": sent[0], "sourceBasis": "documentation-only"}},
+    )
+    assert fb_safe_res["answer"]["sourceBasis"] == "documentation-only"
+    assert fb_safe_text == sent[0]
+
+    generator = get_session()
+    db = next(generator)
+    inbound = db.query(FacebookMessage).filter_by(message_id="mid.plc-v450").one()
+    assert inbound.status == "replied"
+    assert inbound.hermes_latency_ms == 0
+    generator.close()
+
+
+def test_facebook_local_reply_versioned_products_and_mixed_unknown_regression(monkeypatch):
+    from app import facebook, facebook_catalog
+
+    monkeypatch.setattr(facebook_catalog, "fetch_public_catalog", lambda **kwargs: _sales_test_catalog())
+
+    for q in (
+        "Giá của iNut Smartcity: Data Logger V1.1 là bao nhiêu?",
+        "Giá của iNut PC V2 là bao nhiêu?",
+    ):
+        reply = facebook._local_facebook_reply(q)
+        assert "6.525.000đ" in reply
+        assert "chưa thấy giá" not in reply.casefold()
+
+    long_plc = facebook._local_facebook_reply(
+        "Cho mình hỏi giá của phần mềm iNut PLC Bridge v4.5.0 là bao nhiêu?"
+    )
+    assert "0đ" in long_plc and "trọn đời" in long_plc and "6.525.000đ" in long_plc
+
+    for blocked_q in (
+        "Module A76 và iNut PLC Bridge v4.5.0 giá bao nhiêu?",
+        "module A76 và iNut RS485 bao nhiêu tiền",
+    ):
+        blocked = facebook._local_facebook_reply(blocked_q)
+        assert "chưa thấy giá" in blocked.casefold()
