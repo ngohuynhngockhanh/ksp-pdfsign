@@ -1,6 +1,8 @@
 import type { WebLeadStatus } from "../../api";
 import type { IconName, StatusBadgeTone } from "../../components/ui";
 
+export const WEB_VAT_RATE = 10;
+
 export const STATUS_META: Record<
   WebLeadStatus,
   { label: string; tone: StatusBadgeTone; icon: IconName }
@@ -32,13 +34,213 @@ export const CANONICAL_SKUS: ReadonlyArray<{
   sku: string;
   productKey: string;
   label: string;
+  retailPriceVnd: number | null;
+  contactForPrice?: boolean;
 }> = [
-  { sku: "INUT-SC-DL10", productKey: "datalogger", label: "Datalogger DL10 (Tiêu chuẩn)" },
-  { sku: "INUT-SC-DL11", productKey: "datalogger", label: "Datalogger DL11 (Phổ biến)" },
-  { sku: "INUT-SC-DL20", productKey: "datalogger", label: "Datalogger DL20 (Cao cấp)" },
-  { sku: "INUT-SC-R4WF", productKey: "rs485", label: "RS485 Gateway WiFi" },
-  { sku: "INUT-SC-R4WF4G", productKey: "rs485", label: "RS485 Gateway WiFi + 4G" },
+  {
+    sku: "INUT-SC-DL10",
+    productKey: "datalogger",
+    label: "Data Logger V1 (Giá liên hệ)",
+    retailPriceVnd: null,
+    contactForPrice: true,
+  },
+  {
+    sku: "INUT-SC-DL11",
+    productKey: "datalogger",
+    label: "Data Logger V1.1 (Phổ biến)",
+    retailPriceVnd: 6_525_000,
+  },
+  {
+    sku: "INUT-SC-DL20",
+    productKey: "datalogger",
+    label: "Data Logger V2 (Cao cấp)",
+    retailPriceVnd: 9_135_000,
+  },
+  {
+    sku: "INUT-SC-R4WF",
+    productKey: "rs485",
+    label: "RS485 Gateway WiFi",
+    retailPriceVnd: 2_350_000,
+  },
+  {
+    sku: "INUT-SC-R4WF4G",
+    productKey: "rs485",
+    label: "RS485 Gateway WiFi + 4G",
+    retailPriceVnd: 3_295_000,
+  },
 ];
+
+export const CHANNEL_META: Record<
+  string,
+  { label: string; subtitle: string; tone: StatusBadgeTone; icon: IconName }
+> = {
+  youtube: {
+    label: "YouTube",
+    subtitle: "Video & liên kết mô tả YouTube",
+    tone: "danger",
+    icon: "video",
+  },
+  google_ads: {
+    label: "Google Ads",
+    subtitle: "Quảng cáo Google / GCLID",
+    tone: "warning",
+    icon: "megaphone",
+  },
+  google_organic: {
+    label: "Google Organic",
+    subtitle: "Tìm kiếm tự nhiên Google",
+    tone: "success",
+    icon: "search",
+  },
+  ai_search: {
+    label: "AI Search / ChatGPT",
+    subtitle: "ChatGPT, Perplexity, Claude, Gemini",
+    tone: "brand",
+    icon: "sparkles",
+  },
+  facebook_paid: {
+    label: "Facebook Ads",
+    subtitle: "Quảng cáo Facebook / Meta",
+    tone: "info",
+    icon: "megaphone",
+  },
+  facebook: {
+    label: "Facebook Organic",
+    subtitle: "Bài đăng & giới thiệu Facebook",
+    tone: "info",
+    icon: "share",
+  },
+  zalo: {
+    label: "Zalo",
+    subtitle: "Zalo OA / tin nhắn Zalo",
+    tone: "brand",
+    icon: "message-square",
+  },
+  referral: {
+    label: "Referral",
+    subtitle: "Liên kết từ website bên ngoài",
+    tone: "neutral",
+    icon: "external-link",
+  },
+  direct: {
+    label: "Trực tiếp (Direct)",
+    subtitle: "Nhập URL trực tiếp / không có referrer",
+    tone: "neutral",
+    icon: "compass",
+  },
+};
+
+export const SECTION_META: Record<
+  string,
+  { label: string; pathHint: string; tone: StatusBadgeTone; icon: IconName }
+> = {
+  home: {
+    label: "Trang chủ",
+    pathHint: "/",
+    tone: "neutral",
+    icon: "home",
+  },
+  landing_datalogger: {
+    label: "Landing Datalogger",
+    pathHint: "/solutions/p/datalogger-cong-nghiep",
+    tone: "brand",
+    icon: "cpu",
+  },
+  landing_rs485: {
+    label: "Landing RS485",
+    pathHint: "/solutions/p/rs485-gateway",
+    tone: "info",
+    icon: "radio",
+  },
+  smartcity: {
+    label: "Smartcity",
+    pathHint: "/smartcity",
+    tone: "brand",
+    icon: "building-2",
+  },
+  solutions: {
+    label: "Giải pháp khác",
+    pathHint: "/solutions/*",
+    tone: "info",
+    icon: "layers",
+  },
+  news: {
+    label: "Tin tức & Bài viết",
+    pathHint: "/news/*",
+    tone: "success",
+    icon: "book-open",
+  },
+  tour: {
+    label: "Tour 3D",
+    pathHint: "/tour/*",
+    tone: "warning",
+    icon: "compass",
+  },
+  lab: {
+    label: "Lab & Demo",
+    pathHint: "/lab/*",
+    tone: "info",
+    icon: "activity",
+  },
+  platform: {
+    label: "Nền tảng iNut",
+    pathHint: "/platform/*",
+    tone: "brand",
+    icon: "layout-dashboard",
+  },
+  case_studies: {
+    label: "Dự án thực tế",
+    pathHint: "/case-studies/*",
+    tone: "success",
+    icon: "briefcase",
+  },
+  resources: {
+    label: "Tài liệu & Tài nguyên",
+    pathHint: "/resources/*",
+    tone: "neutral",
+    icon: "folder-open",
+  },
+  contact: {
+    label: "Liên hệ",
+    pathHint: "/contact/*",
+    tone: "warning",
+    icon: "phone",
+  },
+  trust_partners: {
+    label: "Đối tác & Tin cậy",
+    pathHint: "/partners, /trust",
+    tone: "neutral",
+    icon: "shield-check",
+  },
+  other: {
+    label: "Trang khác",
+    pathHint: "Khác",
+    tone: "neutral",
+    icon: "globe",
+  },
+};
+
+export function resolveChannelMeta(channel: string) {
+  return (
+    CHANNEL_META[channel] ?? {
+      label: channel || "Khác",
+      subtitle: "",
+      tone: "neutral" as StatusBadgeTone,
+      icon: "globe" as IconName,
+    }
+  );
+}
+
+export function resolveSectionMeta(section: string) {
+  return (
+    SECTION_META[section] ?? {
+      label: section || "Trang khác",
+      pathHint: "",
+      tone: "neutral" as StatusBadgeTone,
+      icon: "globe" as IconName,
+    }
+  );
+}
 
 export const EVENT_META: Record<
   string,
@@ -57,6 +259,8 @@ export interface SkuDemandRow {
   sku: string;
   label: string;
   productKey: string;
+  retailPriceVnd?: number | null;
+  contactForPrice?: boolean;
   selects: number;
   leads: number;
   totalQuantity: number;
@@ -66,6 +270,21 @@ export interface SkuDemandRow {
 export function fmtVnd(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value) || value <= 0) return "—";
   return `${Math.round(value).toLocaleString("vi-VN")} đ`;
+}
+
+export function fmtLeadPrice(
+  value: number | null | undefined,
+  sku?: string | null,
+): string {
+  if (value != null && Number.isFinite(value) && value > 0) {
+    return fmtVnd(value);
+  }
+  const normSku = (sku || "").trim().toUpperCase();
+  const spec = CANONICAL_SKUS.find((item) => item.sku === normSku);
+  if (spec?.contactForPrice) {
+    return "Giá liên hệ";
+  }
+  return "—";
 }
 
 export function fmtPct(value: number | null | undefined): string {

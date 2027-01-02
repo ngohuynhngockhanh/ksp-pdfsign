@@ -77,6 +77,7 @@ def admin_web_ads_overview(
     days: int = Query(30, ge=1, le=365),
     product_key: str = Query(""),
     utm_campaign: str = Query(""),
+    exclude_bots: bool = Query(True),
     user: CurrentUser = Depends(require_admin),
     db: Session = Depends(get_session),
 ):
@@ -85,6 +86,7 @@ def admin_web_ads_overview(
         days=days,
         product_key=product_key,
         utm_campaign=utm_campaign,
+        exclude_bots=exclude_bots,
     )
 
 
@@ -293,6 +295,8 @@ def admin_web_ads_daily_digest(
         "summary": {
             "days": effective_days,
             "totals": overview["totals"],
+            "top_channels": overview["by_channel"][:5],
+            "top_sections": overview["by_section"][:5],
             "top_campaigns": overview["by_campaign"][:5],
             "top_skus": overview["by_sku"][:5],
             "message": message,

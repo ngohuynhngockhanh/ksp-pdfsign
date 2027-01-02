@@ -10,6 +10,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlparse
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -50,9 +51,9 @@ ALLOWED_LEAD_STATUSES = frozenset({
     "lost",
 })
 
-RETAIL_MULTIPLIER = 1.25
-WEB_VAT_RATE = 8
-WEB_VAT_DIVISOR = 1.0 + (WEB_VAT_RATE / 100.0)
+RETAIL_MULTIPLIER = 1.0
+WEB_VAT_RATE = 10
+WEB_VAT_DIVISOR = 1.10
 
 SKU_CATALOG: dict[str, dict[str, Any]] = {
     "INUT-SC-DL10": {
@@ -60,41 +61,162 @@ SKU_CATALOG: dict[str, dict[str, Any]] = {
         "name": "iNut Smartcity: Data Logger V1",
         "product_key": "datalogger",
         "dvt": "Bộ",
-        "base_price": 3_750_000,
-        "retail_price": round(3_750_000 * RETAIL_MULTIPLIER),
+        "contact_for_price": True,
+        "base_price": 0,
+        "retail_price": 0,
     },
     "INUT-SC-DL11": {
         "code": "INUT-SC-DL11",
         "name": "iNut Smartcity: Data Logger V1.1",
         "product_key": "datalogger",
         "dvt": "Bộ",
-        "base_price": 5_000_000,
-        "retail_price": round(5_000_000 * RETAIL_MULTIPLIER),
+        "contact_for_price": False,
+        "base_price": 6_525_000,
+        "retail_price": 6_525_000,
     },
     "INUT-SC-DL20": {
         "code": "INUT-SC-DL20",
         "name": "iNut Smartcity: Data Logger V2",
         "product_key": "datalogger",
         "dvt": "Bộ",
-        "base_price": 7_000_000,
-        "retail_price": round(7_000_000 * RETAIL_MULTIPLIER),
+        "contact_for_price": False,
+        "base_price": 9_135_000,
+        "retail_price": 9_135_000,
     },
     "INUT-SC-R4WF": {
         "code": "INUT-SC-R4WF",
         "name": "iNut Smartcity: RS485 WIFI",
         "product_key": "rs485",
         "dvt": "Bộ",
-        "base_price": 1_800_000,
-        "retail_price": round(1_800_000 * RETAIL_MULTIPLIER),
+        "contact_for_price": False,
+        "base_price": 2_350_000,
+        "retail_price": 2_350_000,
     },
     "INUT-SC-R4WF4G": {
         "code": "INUT-SC-R4WF4G",
         "name": "iNut Smartcity: RS485 WIFI/4G",
         "product_key": "rs485",
         "dvt": "Bộ",
-        "base_price": 2_525_000,
-        "retail_price": round(2_525_000 * RETAIL_MULTIPLIER),
+        "contact_for_price": False,
+        "base_price": 3_295_000,
+        "retail_price": 3_295_000,
     },
+}
+
+_BOT_UA_TOKENS: tuple[str, ...] = (
+    "headless",
+    "playwright",
+    "puppeteer",
+    "selenium",
+    "lighthouse",
+    "chrome-lighthouse",
+    "googlebot",
+    "adsbot-google",
+    "google-inspectiontool",
+    "bingbot",
+    "baiduspider",
+    "yandex",
+    "duckduckbot",
+    "slurp",
+    "facebookexternalhit",
+    "meta-externalagent",
+    "facebot",
+    "twitterbot",
+    "linkedinbot",
+    "bytespider",
+    "petalbot",
+    "ahrefsbot",
+    "semrushbot",
+    "mj12bot",
+    "dotbot",
+    "gptbot",
+    "oai-searchbot",
+    "chatgpt-user",
+    "claudebot",
+    "anthropic-ai",
+    "perplexitybot",
+    "ccbot",
+    "applebot",
+    "spider",
+    "crawler",
+    "curl/",
+    "python-requests",
+    "python-urllib",
+    "go-http-client",
+    "axios/",
+    "node-fetch",
+    "undici",
+    "uptimerobot",
+    "pingdom",
+)
+
+_LOOPBACK_IPS: frozenset[str] = frozenset({
+    "127.0.0.1",
+    "::1",
+    "localhost",
+    "::ffff:127.0.0.1",
+})
+
+_SYNTHETIC_CAMPAIGN_PREFIXES: tuple[str, ...] = (
+    "e2e",
+    "smoke",
+    "playwright",
+    "qa-test",
+)
+
+_AI_SEARCH_HOSTS: tuple[str, ...] = (
+    "chatgpt.com",
+    "chat.openai.com",
+    "openai.com",
+    "perplexity.ai",
+    "claude.ai",
+    "gemini.google.com",
+    "copilot.microsoft.com",
+)
+
+_AI_SEARCH_SOURCES: frozenset[str] = frozenset({
+    "chatgpt",
+    "chatgpt.com",
+    "chat.openai.com",
+    "openai",
+    "openai.com",
+    "perplexity",
+    "perplexity.ai",
+    "claude",
+    "claude.ai",
+    "gemini",
+    "gemini.google.com",
+    "copilot",
+    "copilot.microsoft.com",
+})
+
+_CHANNEL_LABELS: dict[str, str] = {
+    "youtube": "YouTube",
+    "google_ads": "Google Ads",
+    "google_organic": "Google Organic",
+    "ai_search": "AI Search / ChatGPT",
+    "facebook_paid": "Facebook Ads",
+    "facebook": "Facebook",
+    "zalo": "Zalo",
+    "referral": "Referral",
+    "direct": "Direct",
+}
+
+_SECTION_LABELS: dict[str, str] = {
+    "home": "Trang chủ",
+    "landing_datalogger": "Landing Datalogger",
+    "landing_rs485": "Landing RS485",
+    "smartcity": "Smartcity",
+    "solutions": "Giải pháp",
+    "news": "Tin tức (/news/*)",
+    "tour": "Tour 3D (/tour)",
+    "lab": "Lab (/lab)",
+    "platform": "Nền tảng (/platform)",
+    "case_studies": "Dự án (/case-studies)",
+    "resources": "Tài nguyên (/resources)",
+    "contact": "Liên hệ (/contact)",
+    "trust_partners": "Đối tác & Tin cậy",
+    "other": "Trang khác",
 }
 
 DEFAULT_SKU_BY_PRODUCT: dict[str, str] = {
@@ -250,9 +372,10 @@ def compute_sku_pricing(
 ) -> dict[str, Any] | None:
     """Compute canonical SKU pricing.
 
-    Website catalog prices already include 8% VAT. Quote drafts back out the
-    pre-VAT unit price (don_gia = round(unit_price_incl_vat / 1.08)) with
-    thue_suat=8 so KSP quote totals match the website's VAT-inclusive total.
+    Website catalog prices already include 10% VAT. Quote drafts back out the
+    pre-VAT unit price (don_gia = round(unit_price_incl_vat / 1.10)) with
+    thue_suat=10 so KSP quote totals match the website's VAT-inclusive total.
+    Contact-for-quote SKUs (e.g. INUT-SC-DL10) always return zero unit price.
     """
     code = _clean_str(sku, 64).upper()
     spec = SKU_CATALOG.get(code)
@@ -267,20 +390,30 @@ def compute_sku_pricing(
     else:
         eff_discount = max(0.0, min(float(discount_percent or 0.0), 100.0))
 
-    retail = int(spec["retail_price"])
-    after_coupon = round(retail * (1.0 - eff_discount / 100.0)) if eff_discount > 0 else retail
-    volume_pct = 5.0 if qty >= 3 else 0.0
-    unit_price_incl_vat = round(after_coupon * (1.0 - volume_pct / 100.0)) if volume_pct > 0 else after_coupon
-    quoted_total_incl_vat = int(unit_price_incl_vat * qty)
-    unit_price_excl_vat = round(unit_price_incl_vat / WEB_VAT_DIVISOR)
-    subtotal = int(unit_price_excl_vat * qty)
-    vat = round(subtotal * (WEB_VAT_RATE / 100.0))
+    contact_for_price = bool(spec.get("contact_for_price", False))
+    retail = 0 if contact_for_price else int(spec["retail_price"])
+    if contact_for_price:
+        volume_pct = 0.0
+        unit_price_incl_vat = 0
+        quoted_total_incl_vat = 0
+        unit_price_excl_vat = 0
+        subtotal = 0
+        vat = 0
+    else:
+        after_coupon = round(retail * (1.0 - eff_discount / 100.0)) if eff_discount > 0 else retail
+        volume_pct = 5.0 if qty >= 3 else 0.0
+        unit_price_incl_vat = round(after_coupon * (1.0 - volume_pct / 100.0)) if volume_pct > 0 else after_coupon
+        quoted_total_incl_vat = int(unit_price_incl_vat * qty)
+        unit_price_excl_vat = round(unit_price_incl_vat / WEB_VAT_DIVISOR)
+        subtotal = int(unit_price_excl_vat * qty)
+        vat = round(subtotal * (WEB_VAT_RATE / 100.0))
     return {
         "sku": code,
         "sku_name": spec["name"],
         "product_key": spec["product_key"],
         "dvt": spec["dvt"],
-        "base_price": int(spec["base_price"]),
+        "contact_for_price": contact_for_price,
+        "base_price": 0 if contact_for_price else int(spec["base_price"]),
         "retail_price": retail,
         "coupon_code": coupon,
         "discount_percent": eff_discount,
@@ -295,6 +428,186 @@ def compute_sku_pricing(
         "total_vnd": int(subtotal + vat),
         "is_dealer_tier": qty >= 10,
     }
+
+
+# ---------------------------------------------------------------------------
+# Bot / Synthetic Filtering, Traffic Channel & Page Section Classification
+# ---------------------------------------------------------------------------
+def is_bot_or_synthetic_event(ev: WebAdEvent) -> bool:
+    """Return True if event matches a crawler/headless UA, loopback IP, webdriver/synthetic flag, or QA campaign."""
+    ua = (ev.user_agent or "").strip().lower()
+    if ua and any(tok in ua for tok in _BOT_UA_TOKENS):
+        return True
+
+    ip = (ev.client_ip or "").strip().lower()
+    if ip in _LOOPBACK_IPS:
+        return True
+
+    raw_meta = ev.meta_json or ""
+    if raw_meta:
+        try:
+            meta = json.loads(raw_meta)
+        except (TypeError, ValueError):
+            meta = None
+        if isinstance(meta, dict) and (
+            meta.get("webdriver") is True or meta.get("synthetic") is True
+        ):
+            return True
+
+    camp = (ev.utm_campaign or "").strip().lower()
+    if camp and camp.startswith(_SYNTHETIC_CAMPAIGN_PREFIXES):
+        return True
+
+    return False
+
+
+def _extract_host(url_or_host: str) -> str:
+    raw = (url_or_host or "").strip()
+    if not raw:
+        return ""
+    candidate = raw if "://" in raw else f"https://{raw}"
+    try:
+        return (urlparse(candidate).hostname or "").strip().lower()
+    except ValueError:
+        return ""
+
+
+def _host_matches(host: str, domain: str) -> bool:
+    return bool(host) and (host == domain or host.endswith(f".{domain}"))
+
+
+def classify_traffic_channel(
+    utm_source: str = "",
+    utm_medium: str = "",
+    utm_campaign: str = "",
+    gclid: str = "",
+    fbclid: str = "",
+    referrer: str = "",
+) -> tuple[str, str]:
+    """Infer (channel_key, effective_source) from UTM params, click IDs, and referrer."""
+    src = (utm_source or "").strip().lower()
+    med = (utm_medium or "").strip().lower()
+    camp = (utm_campaign or "").strip()
+    has_gclid = bool((gclid or "").strip())
+    has_fbclid = bool((fbclid or "").strip())
+
+    ref_host = _extract_host(referrer)
+    ref_domain = ref_host[4:] if ref_host.startswith("www.") else ref_host
+    is_internal = (
+        not ref_host
+        or ref_domain == "inut.vn"
+        or ref_domain.endswith(".inut.vn")
+        or ref_host in _LOOPBACK_IPS
+    )
+    ext_host = "" if is_internal else ref_host
+    ext_domain = "" if is_internal else ref_domain
+
+    # 1. YouTube
+    if (
+        src in {"youtube", "yt"}
+        or ext_host in {"youtube.com", "youtu.be", "m.youtube.com", "www.youtube.com"}
+        or _host_matches(ext_host, "youtube.com")
+        or _host_matches(ext_host, "youtu.be")
+    ):
+        return ("youtube", src or "youtube.com")
+
+    # 2. Google Ads
+    if has_gclid or ("google" in src and med in {"cpc", "ppc", "paid", "ads"}):
+        return ("google_ads", src or "google")
+
+    # 3. AI Search (checked before Google Organic so gemini.google.com resolves to ai_search)
+    if src in _AI_SEARCH_SOURCES or any(_host_matches(src, h) for h in _AI_SEARCH_HOSTS):
+        return ("ai_search", src)
+    if ext_host and any(_host_matches(ext_host, h) for h in _AI_SEARCH_HOSTS):
+        return ("ai_search", ext_domain or ext_host)
+
+    # 4. Google Organic
+    if ("google." in ext_host) or src == "google":
+        return ("google_organic", "google")
+
+    # 5. Facebook
+    if (
+        has_fbclid
+        or src in {"fb", "facebook", "meta"}
+        or _host_matches(ext_host, "facebook.com")
+        or _host_matches(ext_host, "fb.com")
+    ):
+        is_paid = med in {"paid", "cpc", "ads"} or bool(camp)
+        return ("facebook_paid" if is_paid else "facebook", src or "facebook.com")
+
+    # 6. Zalo
+    if "zalo" in src or "zalo.me" in ext_host or _host_matches(ext_host, "zalo.vn"):
+        return ("zalo", "zalo")
+
+    # 7. Other external referrer host
+    if ext_host:
+        return ("referral", ext_domain or ext_host)
+
+    # 8. Custom non-major utm_source without external referrer
+    if src and src not in {"direct", "(direct)"}:
+        return ("referral", src)
+
+    # 9. Direct
+    return ("direct", "(direct)")
+
+
+def classify_page_section(page_path: str) -> str:
+    """Group site-wide page_path into canonical section bucket (stripping /vi or /en prefix)."""
+    path = (page_path or "").strip()
+    if "://" in path:
+        try:
+            path = urlparse(path).path or "/"
+        except ValueError:
+            pass
+    path = path.split("?", 1)[0].split("#", 1)[0].strip().lower()
+    if not path:
+        return "home"
+    if not path.startswith("/"):
+        path = f"/{path}"
+    while "//" in path:
+        path = path.replace("//", "/")
+    if len(path) > 1:
+        path = path.rstrip("/")
+
+    for loc_prefix in ("/vi", "/en"):
+        if path == loc_prefix:
+            path = "/"
+            break
+        if path.startswith(f"{loc_prefix}/"):
+            path = path[len(loc_prefix):] or "/"
+            break
+
+    if path in {"", "/"}:
+        return "home"
+    if path == "/solutions/p/datalogger-cong-nghiep" or path.startswith("/solutions/p/datalogger-cong-nghiep/"):
+        return "landing_datalogger"
+    if path == "/solutions/p/rs485-gateway" or path.startswith("/solutions/p/rs485-gateway/"):
+        return "landing_rs485"
+    if path == "/smartcity" or path.startswith("/smartcity/"):
+        return "smartcity"
+    if path == "/solutions" or path.startswith("/solutions/"):
+        return "solutions"
+    if path == "/news" or path.startswith("/news/"):
+        return "news"
+    if path == "/tour" or path.startswith("/tour/"):
+        return "tour"
+    if path == "/lab" or path.startswith("/lab/"):
+        return "lab"
+    if path == "/platform" or path.startswith("/platform/"):
+        return "platform"
+    if path == "/case-studies" or path.startswith("/case-studies/"):
+        return "case_studies"
+    if path == "/resources" or path.startswith("/resources/"):
+        return "resources"
+    if path == "/contact" or path.startswith("/contact/"):
+        return "contact"
+    if (
+        path in {"/partners", "/trust"}
+        or path.startswith("/partners/")
+        or path.startswith("/trust/")
+    ):
+        return "trust_partners"
+    return "other"
 
 
 # ---------------------------------------------------------------------------
@@ -438,7 +751,7 @@ def record_ad_event(
     db.add(event)
 
     should_alert = False
-    if event_type in {"click_call", "click_zalo"}:
+    if event_type in {"click_call", "click_zalo"} and not is_bot_or_synthetic_event(event):
         if take_click_alert_slot(visitor_id, event_type, page_path):
             should_alert = True
             event.notified = True
@@ -557,7 +870,9 @@ def record_web_lead(
         product_key = product_key or pricing["product_key"]
         product_name = product_name or pricing["sku_name"]
         discount_percent = pricing["discount_percent"]
-        if quoted_price_vnd <= 0:
+        if pricing["contact_for_price"]:
+            quoted_price_vnd = 0.0
+        elif quoted_price_vnd <= 0:
             quoted_price_vnd = float(pricing["quoted_total_incl_vat_vnd"])
     elif not coupon_code:
         discount_percent = 0.0
@@ -690,7 +1005,9 @@ def format_lead_telegram_message(
 
     price_parts = []
     if lead.quoted_price_vnd and lead.quoted_price_vnd > 0:
-        price_parts.append(f"Tạm tính (đã gồm VAT 8%): <b>{_fmt_vnd(lead.quoted_price_vnd)}đ</b>")
+        price_parts.append(f"Tạm tính (đã gồm VAT {WEB_VAT_RATE}%): <b>{_fmt_vnd(lead.quoted_price_vnd)}đ</b>")
+    elif lead.sku and SKU_CATALOG.get(lead.sku.upper(), {}).get("contact_for_price"):
+        price_parts.append("Giá: <b>Liên hệ theo cấu hình dự án</b>")
     if lead.coupon_code:
         disc = f" (-{int(lead.discount_percent)}%)" if lead.discount_percent else ""
         price_parts.append(f"Mã: <code>{_esc(lead.coupon_code)}</code>{disc}")
@@ -925,7 +1242,18 @@ def build_overview(
     days: int = 30,
     product_key: str = "",
     utm_campaign: str = "",
+    exclude_bots: bool = True,
 ) -> dict[str, Any]:
+    """Build site-wide analytics & conversion funnel overview.
+
+    When exclude_bots=True (default), bot/crawler/synthetic QA events are
+    excluded from all human metrics and their counts are reported in
+    totals['bot_pageviews_filtered'] and totals['bot_events_filtered'].
+    When exclude_bots=False, all events are included in metrics while
+    bot_pageviews_filtered / bot_events_filtered are 0 and
+    bot_pageviews_detected / bot_events_detected still report the detected
+    bot/synthetic volume for transparency.
+    """
     days = max(1, min(int(days or 30), 365))
     now_naive = _utc_now_naive()
     since = now_naive - timedelta(days=days)
@@ -944,20 +1272,38 @@ def build_overview(
         )
     )
 
+    filter_source_events = (
+        [ev for ev in all_events if not is_bot_or_synthetic_event(ev)]
+        if exclude_bots
+        else all_events
+    )
     available_products = sorted({
-        *(ev.product_key for ev in all_events if ev.product_key),
+        *(ev.product_key for ev in filter_source_events if ev.product_key),
         *(ld.product_key for ld in all_leads if ld.product_key),
     })
     available_campaigns = sorted({
-        *(ev.utm_campaign for ev in all_events if ev.utm_campaign),
+        *(ev.utm_campaign for ev in filter_source_events if ev.utm_campaign),
         *(ld.utm_campaign for ld in all_leads if ld.utm_campaign),
     })
 
-    events = [
+    matching_events = [
         ev for ev in all_events
         if (not pk_filter or (ev.product_key or "").lower() == pk_filter)
         and (not camp_filter or (ev.utm_campaign or "") == camp_filter)
     ]
+    bot_events = [ev for ev in matching_events if is_bot_or_synthetic_event(ev)]
+    bot_events_detected = len(bot_events)
+    bot_pageviews_detected = sum(1 for ev in bot_events if ev.event_type == "pageview")
+
+    if exclude_bots:
+        events = [ev for ev in matching_events if not is_bot_or_synthetic_event(ev)]
+        bot_events_filtered = bot_events_detected
+        bot_pageviews_filtered = bot_pageviews_detected
+    else:
+        events = matching_events
+        bot_events_filtered = 0
+        bot_pageviews_filtered = 0
+
     leads = [
         ld for ld in all_leads
         if (not pk_filter or (ld.product_key or "").lower() == pk_filter)
@@ -974,8 +1320,12 @@ def build_overview(
 
     # Campaign buckets keyed by (utm_campaign, utm_source)
     camp_buckets: dict[tuple[str, str], dict[str, Any]] = {}
+    # Channel buckets keyed by channel_key
+    channel_buckets: dict[str, dict[str, Any]] = {}
     # Page buckets keyed by page_path
     page_buckets: dict[str, dict[str, Any]] = {}
+    # Section buckets keyed by section_key
+    section_buckets: dict[str, dict[str, Any]] = {}
     # SKU buckets keyed by sku
     sku_buckets: dict[str, dict[str, Any]] = {}
     # Daily buckets keyed by YYYY-MM-DD
@@ -994,8 +1344,25 @@ def build_overview(
             "leads": 0,
         }
 
-    def _get_camp(camp: str, src: str, med: str = "") -> dict[str, Any]:
-        c_key = (camp or "(direct)", src or "(direct)")
+    def _get_camp(
+        camp: str,
+        src: str,
+        med: str = "",
+        *,
+        channel: str = "direct",
+        effective_source: str = "(direct)",
+    ) -> dict[str, Any]:
+        clean_camp = (camp or "").strip()
+        clean_src = (src or "").strip()
+        if not clean_camp and not clean_src and channel != "direct":
+            c_key = ("(organic)", effective_source or "(direct)")
+        elif not clean_camp and clean_src and channel != "direct":
+            c_key = ("(organic)", clean_src)
+        else:
+            c_key = (
+                clean_camp or "(direct)",
+                clean_src or (effective_source if channel != "direct" else "(direct)"),
+            )
         bucket = camp_buckets.get(c_key)
         if bucket is None:
             bucket = {
@@ -1012,6 +1379,22 @@ def build_overview(
             camp_buckets[c_key] = bucket
         elif med and not bucket["utm_medium"]:
             bucket["utm_medium"] = med
+        return bucket
+
+    def _get_channel(channel_key: str) -> dict[str, Any]:
+        ch = channel_key or "direct"
+        bucket = channel_buckets.get(ch)
+        if bucket is None:
+            bucket = {
+                "channel": ch,
+                "pageviews": 0,
+                "visitors": set(),
+                "price_views": 0,
+                "call_clicks": 0,
+                "zalo_clicks": 0,
+                "leads": 0,
+            }
+            channel_buckets[ch] = bucket
         return bucket
 
     def _get_page(path: str, pk: str = "") -> dict[str, Any]:
@@ -1031,6 +1414,22 @@ def build_overview(
             page_buckets[p_key] = bucket
         elif pk and not bucket["product_key"]:
             bucket["product_key"] = pk
+        return bucket
+
+    def _get_section(section_key: str) -> dict[str, Any]:
+        sec = section_key or "other"
+        bucket = section_buckets.get(sec)
+        if bucket is None:
+            bucket = {
+                "section": sec,
+                "pageviews": 0,
+                "visitors": set(),
+                "price_views": 0,
+                "call_clicks": 0,
+                "zalo_clicks": 0,
+                "leads": 0,
+            }
+            section_buckets[sec] = bucket
         return bucket
 
     def _get_sku(sku_code: str, pk: str = "") -> dict[str, Any]:
@@ -1053,27 +1452,50 @@ def build_overview(
     for ev in events:
         if ev.visitor_id:
             unique_visitors_set.add(ev.visitor_id)
-        cb = _get_camp(ev.utm_campaign, ev.utm_source, ev.utm_medium)
+        ch_key, eff_src = classify_traffic_channel(
+            ev.utm_source,
+            ev.utm_medium,
+            ev.utm_campaign,
+            ev.gclid,
+            ev.fbclid,
+            ev.referrer,
+        )
+        sec_key = classify_page_section(ev.page_path)
+        cb = _get_camp(
+            ev.utm_campaign,
+            ev.utm_source,
+            ev.utm_medium,
+            channel=ch_key,
+            effective_source=eff_src,
+        )
+        chb = _get_channel(ch_key)
         pb = _get_page(ev.page_path, ev.product_key)
+        secb = _get_section(sec_key)
         day_key = (ev.created_at.date() if ev.created_at else today_date).isoformat()
         dbucket = daily_buckets.get(day_key)
 
         if ev.visitor_id:
             cb["visitors"].add(ev.visitor_id)
+            chb["visitors"].add(ev.visitor_id)
             pb["visitors"].add(ev.visitor_id)
+            secb["visitors"].add(ev.visitor_id)
             if dbucket is not None:
                 dbucket["visitors"].add(ev.visitor_id)
 
         if ev.event_type == "pageview":
             pageviews += 1
             cb["pageviews"] += 1
+            chb["pageviews"] += 1
             pb["pageviews"] += 1
+            secb["pageviews"] += 1
             if dbucket is not None:
                 dbucket["pageviews"] += 1
         elif ev.event_type == "view_price":
             price_views += 1
             cb["price_views"] += 1
+            chb["price_views"] += 1
             pb["price_views"] += 1
+            secb["price_views"] += 1
             if dbucket is not None:
                 dbucket["price_views"] += 1
         elif ev.event_type == "select_sku":
@@ -1085,28 +1507,51 @@ def build_overview(
         elif ev.event_type == "click_call":
             call_clicks += 1
             cb["call_clicks"] += 1
+            chb["call_clicks"] += 1
             pb["call_clicks"] += 1
+            secb["call_clicks"] += 1
             if dbucket is not None:
                 dbucket["call_clicks"] += 1
         elif ev.event_type == "click_zalo":
             zalo_clicks += 1
             cb["zalo_clicks"] += 1
+            chb["zalo_clicks"] += 1
             pb["zalo_clicks"] += 1
+            secb["zalo_clicks"] += 1
             if dbucket is not None:
                 dbucket["zalo_clicks"] += 1
 
     for ld in leads:
         if ld.visitor_id:
             unique_visitors_set.add(ld.visitor_id)
-        cb = _get_camp(ld.utm_campaign, ld.utm_source, ld.utm_medium)
+        ch_key, eff_src = classify_traffic_channel(
+            ld.utm_source,
+            ld.utm_medium,
+            ld.utm_campaign,
+            ld.gclid,
+            ld.fbclid,
+            ld.referrer,
+        )
+        sec_key = classify_page_section(ld.page_path or "/")
+        cb = _get_camp(
+            ld.utm_campaign,
+            ld.utm_source,
+            ld.utm_medium,
+            channel=ch_key,
+            effective_source=eff_src,
+        )
         cb["leads"] += 1
-        if ld.visitor_id:
-            cb["visitors"].add(ld.visitor_id)
-
+        chb = _get_channel(ch_key)
+        chb["leads"] += 1
         pb = _get_page(ld.page_path or "/", ld.product_key)
         pb["leads"] += 1
+        secb = _get_section(sec_key)
+        secb["leads"] += 1
         if ld.visitor_id:
+            cb["visitors"].add(ld.visitor_id)
+            chb["visitors"].add(ld.visitor_id)
             pb["visitors"].add(ld.visitor_id)
+            secb["visitors"].add(ld.visitor_id)
 
         day_key = (ld.created_at.date() if ld.created_at else today_date).isoformat()
         dbucket = daily_buckets.get(day_key)
@@ -1140,6 +1585,21 @@ def build_overview(
     ]
     by_campaign.sort(key=lambda r: (r["leads"], r["pageviews"], r["price_views"]), reverse=True)
 
+    by_channel = [
+        {
+            "channel": b["channel"],
+            "pageviews": b["pageviews"],
+            "unique_visitors": len(b["visitors"]),
+            "price_views": b["price_views"],
+            "call_clicks": b["call_clicks"],
+            "zalo_clicks": b["zalo_clicks"],
+            "leads": b["leads"],
+            "conversion_rate": _pct(b["leads"], b["pageviews"]),
+        }
+        for b in channel_buckets.values()
+    ]
+    by_channel.sort(key=lambda r: (r["leads"], r["pageviews"], r["price_views"]), reverse=True)
+
     by_page = [
         {
             "page_path": b["page_path"],
@@ -1156,6 +1616,22 @@ def build_overview(
         for b in page_buckets.values()
     ]
     by_page.sort(key=lambda r: (r["pageviews"], r["leads"]), reverse=True)
+
+    by_section = [
+        {
+            "section": b["section"],
+            "pageviews": b["pageviews"],
+            "unique_visitors": len(b["visitors"]),
+            "price_views": b["price_views"],
+            "call_clicks": b["call_clicks"],
+            "zalo_clicks": b["zalo_clicks"],
+            "leads": b["leads"],
+            "visit_to_price_rate": _pct(b["price_views"], b["pageviews"]),
+            "visit_to_lead_rate": _pct(b["leads"], b["pageviews"]),
+        }
+        for b in section_buckets.values()
+    ]
+    by_section.sort(key=lambda r: (r["pageviews"], r["leads"]), reverse=True)
 
     by_sku = [
         {
@@ -1186,6 +1662,7 @@ def build_overview(
 
     return {
         "days": days,
+        "exclude_bots": exclude_bots,
         "totals": {
             "pageviews": pageviews,
             "unique_visitors": len(unique_visitors_set),
@@ -1198,7 +1675,13 @@ def build_overview(
             "visit_to_price_rate": _pct(price_views, pageviews),
             "price_to_lead_rate": _pct(leads_count, price_views),
             "visit_to_lead_rate": _pct(leads_count, pageviews),
+            "bot_pageviews_filtered": bot_pageviews_filtered,
+            "bot_events_filtered": bot_events_filtered,
+            "bot_pageviews_detected": bot_pageviews_detected,
+            "bot_events_detected": bot_events_detected,
         },
+        "by_channel": by_channel,
+        "by_section": by_section,
         "by_campaign": by_campaign,
         "by_page": by_page,
         "by_sku": by_sku,
@@ -1214,14 +1697,36 @@ def format_daily_digest_message(overview: dict[str, Any], *, public_base_url: st
     days = overview["days"]
     t = overview["totals"]
     header = "Báo cáo phễu Ads & Leads (24h qua)" if days == 1 else f"Báo cáo phễu Ads & Leads ({days} ngày qua)"
+    bot_filtered_pv = int(t.get("bot_pageviews_filtered") or 0)
+    bot_note = f" · đã lọc {bot_filtered_pv} bot" if bot_filtered_pv > 0 else ""
     lines = [
         f"📊 <b>{_esc(header)}</b>",
         "",
-        f"• Lượt xem: <b>{t['pageviews']}</b> ({t['unique_visitors']} khách duy nhất)",
+        f"• Lượt xem: <b>{t['pageviews']}</b> ({t['unique_visitors']} khách duy nhất{bot_note})",
         f"• Xem bảng giá: <b>{t['price_views']}</b> ({t['visit_to_price_rate']}% Visit→Price)",
         f"• Chọn SKU: <b>{t['sku_selects']}</b> · Gọi: <b>{t['call_clicks']}</b> · Zalo: <b>{t['zalo_clicks']}</b>",
         f"• Lead gửi form: <b>{t['leads']}</b> (Price→Lead: {t['price_to_lead_rate']}% · Visit→Lead: {t['visit_to_lead_rate']}%)",
     ]
+    top_channels = overview.get("by_channel", [])[:5]
+    if top_channels:
+        lines.append("")
+        lines.append("🌐 <b>Top nguồn truy cập:</b>")
+        for ch in top_channels:
+            ch_label = _CHANNEL_LABELS.get(ch["channel"], ch["channel"])
+            lines.append(
+                f"  - {_esc(ch_label)}: {ch['pageviews']} xem · {ch['unique_visitors']} khách · "
+                f"<b>{ch['leads']} lead</b> ({ch['conversion_rate']}%)"
+            )
+    top_sections = overview.get("by_section", [])[:5]
+    if top_sections:
+        lines.append("")
+        lines.append("🗂️ <b>Top nhóm trang:</b>")
+        for sec in top_sections:
+            sec_label = _SECTION_LABELS.get(sec["section"], sec["section"])
+            lines.append(
+                f"  - {_esc(sec_label)}: {sec['pageviews']} xem · {sec['price_views']} giá · "
+                f"<b>{sec['leads']} lead</b>"
+            )
     top_campaigns = overview.get("by_campaign", [])[:5]
     if top_campaigns:
         lines.append("")
@@ -1336,6 +1841,7 @@ def build_draft_quote_from_lead(db: Session, lead: WebLead) -> dict[str, Any]:
         discount_percent=lead.discount_percent,
     )
 
+    contact_for_price = bool(pricing and pricing.get("contact_for_price"))
     if pricing:
         item_name = f"{pricing['sku_name']} ({pricing['sku']})"
         unit_price = pricing["unit_price_vnd"]
@@ -1365,8 +1871,13 @@ def build_draft_quote_from_lead(db: Session, lead: WebLead) -> dict[str, Any]:
 
     note_lines: list[str] = [
         f"Báo giá từ Website Lead #{lead.id} ({lead.name})",
-        "Giá niêm yết trên website đã gồm VAT 8% (đơn giá trong báo giá đã tách trước thuế 8%).",
+        f"Giá niêm yết trên website đã gồm VAT {WEB_VAT_RATE}% (đơn giá trong báo giá đã tách trước thuế {WEB_VAT_RATE}%).",
     ]
+    if contact_for_price:
+        if pricing and pricing["sku"] == "INUT-SC-DL10":
+            note_lines.append("INUT-SC-DL10 (Data Logger V1): Giá liên hệ theo cấu hình dự án.")
+        elif pricing:
+            note_lines.append(f"{pricing['sku']} ({pricing['sku_name']}): Giá liên hệ theo cấu hình dự án.")
     if coupon_code:
         disc_str = f" (-{int(discount_pct)}%)" if discount_pct > 0 else ""
         note_lines.append(f"Áp dụng mã ưu đãi: {coupon_code}{disc_str}")
@@ -1390,6 +1901,7 @@ def build_draft_quote_from_lead(db: Session, lead: WebLead) -> dict[str, Any]:
         "customer_address": customer_address,
         "customer_tax_code": customer_tax_code,
         "sku": pricing["sku"] if pricing else lead.sku,
+        "contact_for_price": contact_for_price,
         "coupon_code": coupon_code,
         "discount_percent": discount_pct,
         "volume_discount_percent": volume_pct,

@@ -17,7 +17,7 @@ import {
   STATUS_META,
   STATUS_ORDER,
   fmtDateTime,
-  fmtVnd,
+  fmtLeadPrice,
   resolveLeadStatus,
   zaloUrl,
 } from "./webAdsMeta";
@@ -203,7 +203,7 @@ export function WebAdsLeadsTable({
                             )}
                           </div>
                           <div className="ui-text-brand ui-tabular">
-                            {fmtVnd(lead.quoted_price_vnd)}
+                            {fmtLeadPrice(lead.quoted_price_vnd, lead.sku)}
                           </div>
                           {lead.coupon_code && (
                             <div>
@@ -355,7 +355,7 @@ export function WebAdsLeadsTable({
                     <MobileCardRow label="SĐT" value={displayPhone} mono />
                     <MobileCardRow
                       label="Giá dự kiến"
-                      value={fmtVnd(lead.quoted_price_vnd)}
+                      value={fmtLeadPrice(lead.quoted_price_vnd, lead.sku)}
                       mono
                     />
                   </MobileCardGrid>

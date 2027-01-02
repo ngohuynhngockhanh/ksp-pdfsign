@@ -1156,6 +1156,33 @@ export interface WebAdsTotals {
   visit_to_price_rate: number;
   price_to_lead_rate: number;
   visit_to_lead_rate: number;
+  bot_pageviews_filtered?: number;
+  bot_events_filtered?: number;
+  bot_pageviews_detected?: number;
+  bot_events_detected?: number;
+}
+
+export interface WebAdsChannelRow {
+  channel: string;
+  pageviews: number;
+  unique_visitors: number;
+  price_views: number;
+  call_clicks: number;
+  zalo_clicks: number;
+  leads: number;
+  conversion_rate: number;
+}
+
+export interface WebAdsSectionRow {
+  section: string;
+  pageviews: number;
+  unique_visitors: number;
+  price_views: number;
+  call_clicks: number;
+  zalo_clicks: number;
+  leads: number;
+  visit_to_price_rate: number;
+  visit_to_lead_rate: number;
 }
 
 export interface WebAdsCampaignRow {
@@ -1206,7 +1233,10 @@ export interface WebAdsDailyRow {
 
 export interface WebAdsOverview {
   days: number;
+  exclude_bots?: boolean;
   totals: WebAdsTotals;
+  by_channel?: WebAdsChannelRow[];
+  by_section?: WebAdsSectionRow[];
   by_campaign: WebAdsCampaignRow[];
   by_page: WebAdsPageRow[];
   by_sku: WebAdsSkuRow[];
@@ -1342,9 +1372,12 @@ export interface WebAdsDraftQuote {
   customer_address: string;
   customer_tax_code: string;
   sku: string;
+  contact_for_price?: boolean;
   coupon_code: string;
   discount_percent: number;
   volume_discount_percent: number;
+  vat_rate?: number;
+  unit_price_incl_vat_vnd?: number;
   items: WebAdsDraftQuoteItem[];
   subtotal_vnd: number;
   vat_vnd: number;
@@ -1355,6 +1388,8 @@ export interface WebAdsDraftQuote {
 export interface WebAdsDailyDigestSummary {
   days: number;
   totals: WebAdsTotals;
+  top_channels?: WebAdsChannelRow[];
+  top_sections?: WebAdsSectionRow[];
   top_campaigns: WebAdsCampaignRow[];
   top_skus: WebAdsSkuRow[];
   message: string;
@@ -4764,11 +4799,13 @@ export const api = {
     days?: number;
     product_key?: string;
     utm_campaign?: string;
+    exclude_bots?: boolean;
   }) {
     const sp = new URLSearchParams();
     if (params?.days) sp.set("days", String(params.days));
     if (params?.product_key) sp.set("product_key", params.product_key);
     if (params?.utm_campaign) sp.set("utm_campaign", params.utm_campaign);
+    sp.set("exclude_bots", params?.exclude_bots === false ? "false" : "true");
     const qs = sp.toString();
     return req<WebAdsOverview>(`/api/web-ads/overview${qs ? `?${qs}` : ""}`);
   },

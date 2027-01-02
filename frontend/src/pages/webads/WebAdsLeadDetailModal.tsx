@@ -19,7 +19,7 @@ import {
   STATUS_ORDER,
   extractAiAnswerText,
   fmtDateTime,
-  fmtVnd,
+  fmtLeadPrice,
   phoneDigits,
   resolveLeadStatus,
   zaloUrl,
@@ -192,7 +192,7 @@ export function WebAdsLeadDetailModal({
                 <div className="ui-row-between">
                   <span className="ui-muted">Giá dự kiến</span>
                   <span className="ui-text-brand ui-tabular">
-                    {fmtVnd(detail.quoted_price_vnd)}
+                    {fmtLeadPrice(detail.quoted_price_vnd, detail.sku)}
                   </span>
                 </div>
                 <div className="ui-row-between">

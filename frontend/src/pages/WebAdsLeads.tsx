@@ -56,6 +56,7 @@ export function WebAdsLeads({
   const [productKey, setProductKey] = useState<string>("");
   const [utmCampaign, setUtmCampaign] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("");
+  const [excludeBots, setExcludeBots] = useState<boolean>(true);
   const [searchInput, setSearchInput] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [offset, setOffset] = useState<number>(0);
@@ -100,6 +101,7 @@ export function WebAdsLeads({
           days,
           product_key: productKey || undefined,
           utm_campaign: utmCampaign || undefined,
+          exclude_bots: excludeBots,
         }),
         api.webAdsLeads({
           status: statusFilter || undefined,
@@ -121,7 +123,7 @@ export function WebAdsLeads({
     } finally {
       setLoading(false);
     }
-  }, [days, productKey, utmCampaign, statusFilter, searchQuery, offset, toast]);
+  }, [days, productKey, utmCampaign, statusFilter, excludeBots, searchQuery, offset, toast]);
 
   useEffect(() => {
     loadAll();
@@ -306,6 +308,16 @@ export function WebAdsLeads({
     }, 1600);
   }
 
+  const channels = useMemo(
+    () => (Array.isArray(overview?.by_channel) ? overview.by_channel : []),
+    [overview?.by_channel],
+  );
+
+  const sections = useMemo(
+    () => (Array.isArray(overview?.by_section) ? overview.by_section : []),
+    [overview?.by_section],
+  );
+
   const campaigns = useMemo(
     () => (Array.isArray(overview?.by_campaign) ? overview.by_campaign : []),
     [overview?.by_campaign],
@@ -318,13 +330,14 @@ export function WebAdsLeads({
       ? overview.filters.utm_campaigns
       : [];
     for (const c of filterCampaigns) {
-      if (c && c !== "(direct)" && c !== "direct") names.add(c);
+      if (c && c !== "(direct)" && c !== "direct" && c !== "(organic)") names.add(c);
     }
     for (const row of campaigns) {
       if (
         row.utm_campaign &&
         row.utm_campaign !== "(direct)" &&
-        row.utm_campaign !== "direct"
+        row.utm_campaign !== "direct" &&
+        row.utm_campaign !== "(organic)"
       ) {
         names.add(row.utm_campaign);
       }
@@ -343,6 +356,8 @@ export function WebAdsLeads({
         sku: item.sku,
         label: item.label,
         productKey: item.productKey,
+        retailPriceVnd: item.retailPriceVnd,
+        contactForPrice: item.contactForPrice,
         selects: 0,
         leads: 0,
         totalQuantity: 0,
@@ -437,12 +452,12 @@ export function WebAdsLeads({
       },
       {
         id: "analytics",
-        label: "Chiến dịch & SKU",
+        label: "Nguồn, Trang & SKU",
         icon: "bar-chart",
-        badge: campaigns.length,
+        badge: channels.length || campaigns.length,
       },
     ],
-    [leadsTotal, campaigns.length],
+    [leadsTotal, channels.length, campaigns.length],
   );
 
   const activeFilterCount = [
@@ -467,7 +482,7 @@ export function WebAdsLeads({
         variant="compact"
         icon="trending-up"
         title="Ads & Lead Website"
-        subtitle="Phễu chuyển đổi quảng cáo iNut.vn, tín hiệu xem giá và chăm sóc Lead tạo báo giá PDF."
+        subtitle="Thống kê toàn site iNut.vn theo nguồn truy cập, nhóm trang, lọc bot/crawler và chăm sóc Lead tạo báo giá PDF."
         actions={
           <>
             <AppButton
@@ -589,14 +604,47 @@ export function WebAdsLeads({
                 </option>
               ))}
             </select>
+
+            <label
+              className="ui-check-label"
+              title="Tự động ẩn bot, crawler, headless browser và lượt kiểm thử E2E/Playwright khỏi thống kê"
+            >
+              <input
+                type="checkbox"
+                checked={excludeBots}
+                onChange={(e) => setExcludeBots(e.target.checked)}
+              />
+              <span>Ẩn bot / crawler</span>
+            </label>
           </>
         }
         actions={
-          utmCampaign ? (
-            <StatusBadge tone="brand" size="sm" icon="target">
-              UTM: {utmCampaign}
-            </StatusBadge>
-          ) : undefined
+          <div className="ui-row">
+            {excludeBots ? (
+              <StatusBadge
+                tone={(totals?.bot_pageviews_filtered ?? 0) > 0 ? "info" : "neutral"}
+                size="sm"
+                icon="shield-check"
+                title={`Tổng sự kiện bot/synthetic đã lọc: ${(totals?.bot_events_filtered ?? 0).toLocaleString("vi-VN")}`}
+              >
+                Đã lọc {(totals?.bot_pageviews_filtered ?? 0).toLocaleString("vi-VN")} lượt bot
+              </StatusBadge>
+            ) : (
+              <StatusBadge
+                tone="warning"
+                size="sm"
+                icon="bot"
+                title="Đang gộp cả lượt truy cập bot/crawler vào số liệu"
+              >
+                Đang gồm {(totals?.bot_pageviews_detected ?? 0).toLocaleString("vi-VN")} lượt bot
+              </StatusBadge>
+            )}
+            {utmCampaign && (
+              <StatusBadge tone="brand" size="sm" icon="target">
+                UTM: {utmCampaign}
+              </StatusBadge>
+            )}
+          </div>
         }
       />
 
@@ -641,9 +689,12 @@ export function WebAdsLeads({
         <SkeletonBlock variant="card" lines={4} />
       ) : (
         <WebAdsAnalyticsSection
+          channels={channels}
+          sections={sections}
           campaigns={campaigns}
           skuRows={skuRows}
           maxSkuDemand={maxSkuDemand}
+          totalPageviews={totals?.pageviews ?? 0}
           utmCampaign={utmCampaign}
           loading={loading && !overview}
           emptyCampaigns={
